@@ -6,8 +6,12 @@ import {
 import {
   DEFAULT_TOPIC_FACETS,
   DEFAULT_TOPIC_RULE_NAME,
+  TOPICS_MODEL_SLOTS,
+  type TopicsModelSettings,
+  type TopicsModelSlotName,
 } from "@langfuse/shared/topics";
 import { type JudgeModel } from "@/src/features/evals/v2/judgeModel";
+import type { RouterOutputs } from "@/src/utils/api";
 
 /** @knipignore Keeps the setup dialog stories in sync with the production question sequence. */
 export const TOPIC_SETUP_QUESTIONS = DEFAULT_TOPIC_FACETS.map(({ name }) => ({
@@ -75,6 +79,24 @@ export function defaultTopicMapName(filter: FilterState) {
 
 export function topicSetupMapName(draft: TopicSetupDraft) {
   return draft.name ?? defaultTopicMapName(draft.filter);
+}
+
+export type TopicLiveMapPolicy = Pick<
+  RouterOutputs["topics"]["modelSettings"],
+  "maxSamplingRate"
+>;
+
+/** Apply the same limits to the controls, estimates and submitted values. */
+export function topicLiveMapLimits(
+  policy: TopicLiveMapPolicy,
+  samplePercent: number,
+) {
+  // Organization rates use whole percentage points.
+  const maxSamplePercent = Math.round((policy.maxSamplingRate ?? 1) * 100);
+  return {
+    maxSamplePercent,
+    samplePercent: Math.min(samplePercent, maxSamplePercent),
+  };
 }
 
 // Best family first; within a family the highest version wins (6.1 over 6).
@@ -185,7 +207,6 @@ export function topicProviderGroups(
     .filter(([, models]) => models.length > 0);
 }
 
-/** @internal */
 export function pickRecommendedTopicModel(
   slot: "summary" | "embedding" | "clustering",
   providerGroups: Array<[string, string[]]>,
@@ -230,6 +251,34 @@ export function resolveTopicModelSlot(
     topicModelsFor(connection, kind, savedModel).includes(model.model)
     ? { provider: model.provider, model: model.model }
     : null;
+}
+
+type TopicModels = Pick<TopicsModelSettings, TopicsModelSlotName>;
+
+export function topicModelsReady(models: TopicModels) {
+  return TOPICS_MODEL_SLOTS.every((slot) => Boolean(models[slot]));
+}
+
+/** Organization connections need not be visible or selectable in the project. */
+export function resolveTopicModels(
+  stored: TopicsModelSettings & { managedByOrganization: boolean },
+  draft: TopicModels,
+  connections: TopicSetupConnection[],
+) {
+  if (stored.managedByOrganization) {
+    const { summary, embedding, clustering } = stored;
+    return { summary, embedding, clustering };
+  }
+  return {
+    summary: resolveTopicModelSlot(draft.summary, connections, "chat"),
+    embedding: resolveTopicModelSlot(
+      draft.embedding,
+      connections,
+      "embedding",
+      stored.embedding,
+    ),
+    clustering: resolveTopicModelSlot(draft.clustering, connections, "chat"),
+  };
 }
 
 export function initialTopicSetupDraft(input: {
@@ -312,7 +361,7 @@ export function canLeaveTopicQuestions(input: {
   return (
     input.canWrite &&
     input.questions.some((question) => question.enabled) &&
-    Boolean(input.summary && input.embedding && input.clustering)
+    topicModelsReady(input)
   );
 }
 

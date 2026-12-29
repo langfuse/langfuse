@@ -190,6 +190,13 @@ export const EvalJobExecutionEventSchema = z.union([
     transcriptS3Path: z.string(),
     ...evalJobExecutionFields,
   }),
+  z.object({
+    type: z.literal("session-transcript"),
+    sessionId: z.string(),
+    revision: z.string(),
+    transcriptS3Path: z.string(),
+    ...evalJobExecutionFields,
+  }),
   // Observation-based eval execution payload shared by LLM-as-judge and code eval queues.
   z.object({
     type: z.literal("observation").optional(),
@@ -521,6 +528,7 @@ export type RetryBaggage = z.infer<typeof RetryBaggage>;
 export enum QueueName {
   TopicsUpdate = "topics-update",
   TopicsSetup = "topics-setup",
+  TopicsWindowAssignment = "topic-assignment-queue",
   TraceUpsert = "trace-upsert", // Ingestion pipeline adds events on each Trace upsert
   TraceDelete = "trace-delete",
   ProjectDelete = "project-delete",
@@ -545,7 +553,6 @@ export enum QueueName {
   BlobStorageIntegrationQueue = "blobstorage-integration-queue",
   BlobStorageIntegrationProcessingQueue = "blobstorage-integration-processing-queue",
   CoreDataS3ExportQueue = "core-data-s3-export-queue",
-  MeteringDataPostgresExportQueue = "metering-data-postgres-export-queue",
   DataRetentionQueue = "data-retention-queue",
   DataRetentionProcessingQueue = "data-retention-processing-queue",
   BatchActionQueue = "batch-action-queue",
@@ -567,6 +574,7 @@ export enum QueueName {
 export enum QueueJobs {
   Topics = "topics",
   TopicsRuleRefit = "topics-rule-refit",
+  TopicsWindowAssignment = "topics-window-assignment",
   TopicsSetup = "topics-setup",
   TraceUpsert = "trace-upsert",
   TraceDelete = "trace-delete",
@@ -591,7 +599,6 @@ export enum QueueJobs {
   BlobStorageIntegrationProcessingJob = "blobstorage-integration-processing-job",
   BlobStorageIntegrationOrgProcessingJob = "blobstorage-integration-org-processing-job",
   CoreDataS3ExportJob = "core-data-s3-export-job",
-  MeteringDataPostgresExportJob = "metering-data-postgres-export-job",
   DataRetentionJob = "data-retention-job",
   DataRetentionProcessingJob = "data-retention-processing-job",
   BatchActionProcessingJob = "batch-action-processing-job",
@@ -608,20 +615,27 @@ export enum QueueJobs {
   V4LegacyApiUsageJob = "v4-legacy-api-usage-job",
   TopicsTraceJob = "topics-trace-job",
   EventsDispatchJob = "events-dispatch-job",
+  EventsDispatchSessionJob = "events-dispatch-session-job",
 }
 
-export const EventsDispatchTraceSchema = z.object({
-  projectId: z.string(),
-  traceId: z.string(),
+/** Readiness fields of a dispatched trace or session; items list their IDs first. */
+export const EventsDispatchSchema = z.object({
   minStart: z.number(),
   maxStart: z.number(),
   revision: z.string(),
-  // Rule IDs recorded at ingestion and prior per-trace failures.
+  // Rule IDs recorded at ingestion.
   ruleIds: z.array(z.string()).optional(),
-  failedCount: z.number().int().nonnegative().optional(),
-  // Dispatcher estimate of the trace's retained serialized event bytes; describes the read on its span.
-  serializedEventBytes: z.number().nonnegative().optional(),
 });
+
+export const EventsDispatchTraceSchema = z
+  .object({ projectId: z.string(), traceId: z.string() })
+  .extend(EventsDispatchSchema.shape)
+  .extend({
+    // Prior per-trace failures.
+    failedCount: z.number().int().nonnegative().optional(),
+    // Dispatcher estimate of the trace's retained serialized event bytes; describes the read on its span.
+    serializedEventBytes: z.number().nonnegative().optional(),
+  });
 
 /** One trace's Topics summaries, from the transcript stored for this revision. */
 export const TopicsTraceEventSchema = z.object({
@@ -651,6 +665,26 @@ export const EventsDispatchEventSchema = z.object({
   }),
 });
 
+export const EventsDispatchSessionSchema = z
+  .object({ projectId: z.string(), sessionId: z.string() })
+  .extend(EventsDispatchSchema.shape)
+  .extend({
+    // Prior per-session failures.
+    failedCount: z.number().int().nonnegative(),
+    // Dispatcher estimate of the session's retained serialized event bytes.
+    serializedEventBytes: z.number().nonnegative(),
+  });
+
+/** Ready sessions with the rule IDs recorded at ingestion; shares the trace batches' queue. */
+export const EventsDispatchSessionEventSchema = z.object({
+  timestamp: z.coerce.date(),
+  id: z.string(),
+  name: z.literal(QueueJobs.EventsDispatchSessionJob),
+  payload: z.object({
+    sessions: z.array(EventsDispatchSessionSchema).min(1),
+  }),
+});
+
 export type TQueueJobTypes = {
   // A snapshot's fit (job name `topics`) or a rule's refit.
   [QueueName.TopicsUpdate]:
@@ -666,6 +700,18 @@ export type TQueueJobTypes = {
         name: QueueJobs.TopicsRuleRefit;
         payload: { projectId: string; runId: string };
       };
+  [QueueName.TopicsWindowAssignment]: {
+    timestamp: Date;
+    id: string;
+    name: QueueJobs.TopicsWindowAssignment;
+    // Progress is stored on the job: the stable cut and how far back from the window's end it is assigned.
+    payload: {
+      projectId: string;
+      runId: string;
+      sampleBound?: string | null;
+      through?: string;
+    };
+  };
   [QueueName.TopicsSetup]: {
     timestamp: Date;
     id: string;
@@ -742,7 +788,9 @@ export type TQueueJobTypes = {
     name: QueueJobs.TopicsTraceJob;
     retryBaggage?: RetryBaggage;
   };
-  [QueueName.EventsDispatch]: z.infer<typeof EventsDispatchEventSchema>;
+  [QueueName.EventsDispatch]:
+    | z.infer<typeof EventsDispatchEventSchema>
+    | z.infer<typeof EventsDispatchSessionEventSchema>;
   [QueueName.CodeEvalExecution]: {
     timestamp: Date;
     id: string;

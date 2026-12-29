@@ -1,6 +1,7 @@
 import { redis } from "./redis";
 import { env } from "../../env";
-import { logger, traceException, recordIncrement } from "../";
+import { recordIncrement, traceException } from "../instrumentation";
+import { logger } from "../logger";
 
 const TTL_SECONDS = 86400; // 24 hours
 

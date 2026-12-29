@@ -180,6 +180,7 @@ export const OrganizationUsageBreakdown = ({ orgId }: { orgId: string }) => {
     legendPosition: "below",
     legendSummary: "sum",
     legendInteraction: "toggle",
+    utcLabels: true,
   });
   const content: Visualization = (() => {
     if (breakdown.isError)

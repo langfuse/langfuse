@@ -180,6 +180,8 @@ jobs:
           ref: ${{ github.event_name == 'push' && github.sha || '' }}
           filters: .github/ci-paths.yml
 
+  # Covers the default features. Clippy and tests with --features fips run in
+  # _tests-fips.yml; here only the runtime image build and smoke test use fips.
   tests-ai-gateway:
     timeout-minutes: 20
     runs-on: blacksmith-4vcpu-ubuntu-2404
@@ -198,9 +200,7 @@ jobs:
       - name: Check Rust formatting
         run: cargo fmt --all -- --check
       - name: Lint Rust targets
-        run: |
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --all-targets --features fips -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
       - uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8 # v2.87.28
         with:
           tool: cargo-machete@0.9.2,cargo-deny@0.20.2
@@ -213,9 +213,7 @@ jobs:
       - name: Check Rust dependency bans, licenses, and sources
         run: cargo deny --locked check bans licenses sources
       - name: Run Rust tests
-        run: |
-          cargo test --locked
-          cargo test --locked --features fips
+        run: cargo test --locked
       # Persistent layer cache, so the toolchain and compiled-dependency layers
       # are reused until the Dockerfile, Cargo.toml or Cargo.lock change.
       - name: Setup Blacksmith Builder

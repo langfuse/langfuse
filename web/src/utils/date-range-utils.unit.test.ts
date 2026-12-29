@@ -5,9 +5,50 @@ import { describe, expect, it } from "vitest";
 import {
   DASHBOARD_AGGREGATION_OPTIONS,
   DEFAULT_DASHBOARD_AGGREGATION_SELECTION,
+  TABLE_AGGREGATION_OPTIONS,
+  TIME_RANGES,
+  dashboardDefaultDateRangeSchema,
   rangeToString,
   resolveTimeRange,
 } from "@/src/utils/date-range-utils";
+
+describe("tracing time-range presets", () => {
+  it("includes every Home preset, in the same order, through Past 1 year", () => {
+    const homePresets = [...DASHBOARD_AGGREGATION_OPTIONS];
+    const tracingPresets = TABLE_AGGREGATION_OPTIONS.filter((option) =>
+      homePresets.includes(
+        option as (typeof DASHBOARD_AGGREGATION_OPTIONS)[number],
+      ),
+    );
+
+    expect(tracingPresets).toEqual(homePresets);
+    expect(TABLE_AGGREGATION_OPTIONS.at(-1)).toBe("last1Year");
+    expect(TIME_RANGES.last1Year).toMatchObject({
+      label: "Past 1 year",
+      abbreviation: "1y",
+    });
+    expect(
+      resolveTimeRange(
+        { urlValue: "1y", storedValue: null },
+        TABLE_AGGREGATION_OPTIONS,
+        "last1Day",
+      ),
+    ).toEqual({ range: "last1Year" });
+  });
+});
+
+describe("dashboardDefaultDateRangeSchema", () => {
+  it.each([
+    ["90d", true],
+    ["1700000000000-1700000000001", true],
+    ["1700000000000-1700000000000", false],
+    ["5abc-9", false],
+  ])("validates %s as %s", (token, valid) => {
+    expect(dashboardDefaultDateRangeSchema.safeParse(token).success).toBe(
+      valid,
+    );
+  });
+});
 
 describe("resolveTimeRange (presence-XOR)", () => {
   const allowed = DASHBOARD_AGGREGATION_OPTIONS;
@@ -44,6 +85,16 @@ describe("resolveTimeRange (presence-XOR)", () => {
         fallback,
       ),
     ).toEqual({ range: fallback });
+  });
+
+  it("prefers a saved view default over the stored preference, but not over the URL", () => {
+    const sources = { viewDefault: "7d", storedValue: "30d" };
+    expect(resolveTimeRange(sources, allowed, fallback)).toEqual({
+      range: "last7Days",
+    });
+    expect(
+      resolveTimeRange({ ...sources, urlValue: "90d" }, allowed, fallback),
+    ).toEqual({ range: "last90Days" });
   });
 
   it("treats an empty-string URL value as absent", () => {

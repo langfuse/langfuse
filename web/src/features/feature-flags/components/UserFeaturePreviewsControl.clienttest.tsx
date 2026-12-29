@@ -291,6 +291,7 @@ describe("UserFeaturePreviewsControl", () => {
     });
     expect(sessionSwitch).toBeEnabled();
     fireEvent.click(sessionSwitch);
+    expect(await screen.findByRole("alert")).toHaveTextContent("denied");
     expect(mocks.mutate).toHaveBeenCalledTimes(2);
   });
 });

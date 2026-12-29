@@ -14,12 +14,12 @@ import {
   createInnerTRPCContext,
   createTRPCRouter,
   protectedOrganizationProcedure,
-  protectedProjectProcedureWithoutTracing,
+  protectedProjectProcedure,
 } from "@/src/server/api/trpc";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 const activityRouter = createTRPCRouter({
-  project: protectedProjectProcedureWithoutTracing
+  project: protectedProjectProcedure
     .input(z.object({ projectId: z.string() }))
     .query(() => ({ ok: true })),
   organization: protectedOrganizationProcedure

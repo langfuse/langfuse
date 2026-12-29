@@ -9,6 +9,7 @@ import { scoreAnalyticsRouter } from "@/src/features/score-analytics/server/scor
 import { dashboardRouter } from "@/src/features/dashboard/server/dashboard-router";
 import { projectsRouter } from "@/src/features/projects/server/projectsRouter";
 import { projectApiKeysRouter } from "@/src/features/public-api/server/projectApiKeyRouter";
+import { apiKeysRouter } from "@/src/features/apiKeys/server/trpc";
 import { membersRouter } from "@/src/features/rbac/server/membersRouter";
 import { groupsRouter } from "@/src/features/groups/server/groupsRouter";
 import { userRouter } from "@/src/server/api/routers/users";
@@ -74,6 +75,7 @@ import { inAppAgentRouter } from "@/src/features/in-app-agent/server/router";
 import { v4TransitionRouter } from "@/src/features/v4/server/v4TransitionRouter";
 import { aiGatewayRouter } from "@/src/features/ai-gateway/server/router";
 import { topicsRouter } from "@/src/features/topics/server/topicsRouter";
+import { organizationTopicsRouter } from "@/src/features/topics/server/organizationTopicsRouter";
 import { skillRouter } from "@/src/features/skills/server/skill-router";
 import { featureEnablementRequestsRouter } from "@/src/features/feature-enablement-requests/server/router";
 
@@ -100,6 +102,7 @@ export const appRouter = createTRPCRouter({
   dashboard: dashboardRouter,
   organizations: organizationsRouter,
   organizationUsage: organizationUsageRouter,
+  apiKeys: apiKeysRouter,
   organizationApiKeys: organizationApiKeysRouter,
   verifiedDomain: verifiedDomainRouter,
   ssoConfig: ssoConfigRouter,
@@ -126,6 +129,7 @@ export const appRouter = createTRPCRouter({
   llmApiKey: llmApiKeyRouter,
   organizationLlmApiKey: organizationLlmApiKeyRouter,
   organizationModels: organizationModelRouter,
+  organizationTopics: organizationTopicsRouter,
   llmSchemas: llmSchemaRouter,
   llmTools: llmToolRouter,
   public: publicRouter,

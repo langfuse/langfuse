@@ -56,7 +56,7 @@ exports[`golden: events filter options, filtered > getEventsFilterOptionsForColu
             )(toString(ifNull(e.user_id, '')), (e.user_id IS NOT NULL) AND (length(e.user_id) > 0)) AS userIdTopOptions,
             approx_top_kIf(
                 {param1:UInt64}
-            )(toString(ifNull(COALESCE(nullIf(e.trace_name, ''), if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)), '')), COALESCE(nullIf(e.trace_name, ''), if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)) IS NOT NULL) AS traceNameTopOptions,
+            )(toString(ifNull(coalesce(nullIf(e.trace_name, ''), if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)), '')), coalesce(nullIf(e.trace_name, ''), if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)) IS NOT NULL) AS traceNameTopOptions,
             approx_top_kIf(
                 {param1:UInt64}
             )(tuple(toString(ifNull(e.experiment_id, '')), toString(ifNull(e.experiment_name, ''))), (e.experiment_id IS NOT NULL) AND (length(e.experiment_id) > 0)) AS experimentIdTopOptions,
@@ -278,7 +278,7 @@ exports[`golden: events filter options, filtered > getEventsFilterOptionsForColu
             )(toString(ifNull(e.user_id, '')), (e.user_id IS NOT NULL) AND (length(e.user_id) > 0)) AS userIdTopOptions,
             approx_top_kIf(
                 {param3:UInt64}
-            )(toString(ifNull(COALESCE(nullIf(e.trace_name, ''), if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)), '')), COALESCE(nullIf(e.trace_name, ''), if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)) IS NOT NULL) AS traceNameTopOptions,
+            )(toString(ifNull(coalesce(nullIf(e.trace_name, ''), if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)), '')), coalesce(nullIf(e.trace_name, ''), if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)) IS NOT NULL) AS traceNameTopOptions,
             approx_top_kIf(
                 {param3:UInt64}
             )(tuple(toString(ifNull(e.experiment_id, '')), toString(ifNull(e.experiment_name, ''))), (e.experiment_id IS NOT NULL) AND (length(e.experiment_id) > 0)) AS experimentIdTopOptions,
@@ -512,7 +512,7 @@ exports[`golden: events.getEventsExactFilterOptionsForColumns > filter=native+ob
                 [
                     toString(
                         ifNull(
-                            COALESCE(
+                            coalesce(
                                 nullIf(e.trace_name, ''),
                                 if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
                             ),
@@ -521,7 +521,7 @@ exports[`golden: events.getEventsExactFilterOptionsForColumns > filter=native+ob
                     )
                 ],
                 [toUInt64(1)],
-                COALESCE(
+                coalesce(
                     nullIf(e.trace_name, ''),
                     if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
                 ) IS NOT NULL
@@ -684,7 +684,7 @@ exports[`golden: events.getEventsExactFilterOptionsForColumns > scope=scoredTrac
                 [
                     toString(
                         ifNull(
-                            COALESCE(
+                            coalesce(
                                 nullIf(e.trace_name, ''),
                                 if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
                             ),
@@ -693,7 +693,7 @@ exports[`golden: events.getEventsExactFilterOptionsForColumns > scope=scoredTrac
                     )
                 ],
                 [toUInt64(1)],
-                COALESCE(
+                coalesce(
                     nullIf(e.trace_name, ''),
                     if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
                 ) IS NOT NULL
@@ -857,7 +857,7 @@ exports[`golden: events.getEventsExactFilterOptionsForColumns > scope=unset — 
                 [
                     toString(
                         ifNull(
-                            COALESCE(
+                            coalesce(
                                 nullIf(e.trace_name, ''),
                                 if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
                             ),
@@ -866,7 +866,7 @@ exports[`golden: events.getEventsExactFilterOptionsForColumns > scope=unset — 
                     )
                 ],
                 [toUInt64(1)],
-                COALESCE(
+                coalesce(
                     nullIf(e.trace_name, ''),
                     if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
                 ) IS NOT NULL

@@ -1,3 +1,4 @@
+import { EyeOff } from "@langfuse/icons";
 import { type ComponentProps, useMemo } from "react";
 import { type TopicDisplay } from "../prepare-topic-display";
 import { railItems, type RailItem } from "../TopicGroupRail";
@@ -133,13 +134,7 @@ function GroupOverlay({ items }: { items: RailItem[] }) {
               onClick={item.onClick}
               className="text-muted-foreground hover:bg-accent hover:text-foreground flex w-full min-w-0 items-center gap-1.5 rounded-sm px-1.5 py-1 text-left"
             >
-              {item.color && (
-                <span
-                  aria-hidden
-                  className="size-2 shrink-0 rounded-full"
-                  style={{ backgroundColor: item.color }}
-                />
-              )}
+              <EyeOff size="sm" aria-hidden />
               <span className="text-foreground truncate" title={item.name}>
                 {item.name}
               </span>

@@ -396,8 +396,10 @@ unchanged. Inference routes drop request query strings: the Anthropic SDK's
 their status and body. Gateway errors use the namespace's native envelope:
 `{"error":{"message":"...","type":"...","param":null,"code":"..."},"request_id":"..."}`
 for OpenAI and `{"type":"error","error":{"type":"...","message":"..."},"request_id":"..."}`
-for Anthropic, where `request_id` is the gateway request ID and the
-error type follows the status (`authentication_error`, `permission_error`,
+for Anthropic, where a guardrail's 400 also carries
+`"details":{"error_code":"dlp_request_denied"}`, which stops Claude Code from resending the
+request. `request_id` is the gateway request ID and the error type follows the
+status (`authentication_error`, `permission_error`,
 `not_found_error`, `request_too_large`, `invalid_request_error`, `overloaded_error`,
 `api_error`).
 
@@ -476,6 +478,21 @@ Counters live in the same dedicated Redis at `LANGFUSE_AI_GATEWAY_REDIS_URL`, un
 For 2026-07-28 clients, the gateway caches the last confirmed upstream protocol version for up to 24 hours in `LANGFUSE_AI_GATEWAY_REDIS_URL`. It uses one `gateway-mcp-protocol:` key per organization, upstream server, configuration revision and, for user credentials, user. The value is just the protocol version, never credentials, sessions or tool results.
 
 On a cache miss or when Redis is unavailable, the gateway negotiates before calling a tool. It never retries a tool call to detect the protocol. A 2025-11-25 upstream still gets a fresh session handshake on each request.
+
+## MCP guardrails
+
+Guardrails check the fields listed in `GUARDED_METHODS` in [`src/mcp/guardrails.rs`](src/mcp/guardrails.rs):
+
+| Message | Checked |
+| --- | --- |
+| `tools/call` request | Every string value in `params.arguments`. `Mcp-Param-*` headers follow the redacted arguments. |
+| `tools/call` response | `content[].text`, `content[].resource.text`, `structuredContent` and `error.message`. A match in an object key or number of `structuredContent` blocks, because it cannot be redacted. |
+
+Everything else passes unchecked: tool names, `_meta`, keys and numbers in arguments, images, resource links, questions from the server, and the user's answers to them. A new MCP field is unchecked until it is added to the list.
+
+Task results are not checked. Unless all response guardrails only log, the gateway refuses `tasks/get`, `tasks/result` and `tools/call` requests that ask for a task (`params.task`). A server can still start a task on its own, but the client cannot fetch its result.
+
+A response that cannot be read, for example because it is compressed, larger than 16 MiB or nested more than 32 levels deep, is blocked unless all response guardrails only log.
 
 ## Langfuse uploads
 
@@ -684,8 +701,8 @@ The gateway also recognizes correlation headers emitted by coding agents:
 
 | Agent       | Session source                                                                                          | Turn source                          |
 | ----------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| Claude Code | `x-claude-code-session-id`                                                                              | Not available                        |
-| Codex       | `thread_id` in the Codex turn snapshot                                                                  | `turn_id` in the Codex turn snapshot |
+| Claude Code | `x-claude-code-session-id`                                                                              | `x-claude-code-prompt-id`            |
+| Codex       | `session_id` in the Codex turn snapshot, falling back to `thread_id`                                    | `root_turn_id`, or else `turn_id`    |
 | OpenCode    | `x-opencode-session`, falling back to `x-session-id` or `x-session-affinity` for an OpenCode user agent | `x-opencode-request`                 |
 | Pi          | `x-session-id`, `session_id`, `x-session-affinity`, or `x-client-request-id` for a Pi user agent        | Not available                        |
 
@@ -695,12 +712,25 @@ execution into one trace. A valid `traceparent` always wins trace identity; expl
 Langfuse session and trace-name headers or baggage always win their respective
 attributes. Agent headers never infer a user ID.
 
+Claude Code sends `x-claude-code-prompt-id` to a custom base URL only when
+`CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` is set. Without it and without a `traceparent`,
+each Claude Code request starts its own trace.
+
+A subagent's generations join the turn's trace with a `parentSpanId` that matches no span.
+They show up at the top level of the trace, but only the main agent's requests set the
+trace's input and output. `langfuse.internal.is_app_root` keeps them visible in root filters.
+
 Original identifiers remain searchable in generation metadata under `agent.*`.
 This includes `agent.name`, `agent.project_id`, `agent.session_id`,
 `agent.thread_id`, `agent.turn_id`, `agent.id`, `agent.parent_id`, and
-`agent.parent_session_id` when the source agent provides them. Codex's
-routing-oriented `session_id` is retained as metadata, while its
-conversation-oriented `thread_id` supplies the Langfuse session.
+`agent.parent_session_id` when the source agent provides them. A Codex
+subagent has its own `thread_id` and `turn_id` but shares the main agent's `session_id`
+and `root_turn_id`, so its generations join the main turn's trace and session.
+
+Codex also sends the snapshot in `params._meta["x-codex-turn-metadata"]` of MCP requests,
+so its tool calls join the trace of the turn that made them. That copy has no
+`root_turn_id`: a subagent's tool calls join the session but keep a separate trace.
+MCP calls get the same `parentSpanId` and `is_app_root` as subagent generations.
 
 Codex sends its turn snapshot canonically in the request body as
 `client_metadata["x-codex-turn-metadata"]`; the `x-codex-turn-metadata` header and the
@@ -955,8 +985,8 @@ async fn example(web_base_url: &str, service_key: &str, gateway_key: &str)
 
 After extracting the model, inference sends
 `POST <base path>/api/internal/ai-gateway/v1/resolve` with
-`Authorization: Bearer <gateway key>`, the Web v1 HMAC header, and exactly
-`{"apiFormat":"<format>","model":"<model>"}`, where the format is the one the public route serves
+`Authorization: Bearer <gateway key>`, the Web v2 HMAC header (binding timestamp, method, app-relative path/query, credential hash, and body hash), and exactly
+`{"apiFormat":"<format>","model":"<model>","requestBytes":<bytes>}`, where the format is the one the public route serves
 (`openai.chat-completions` for `/openai/v1/chat/completions`, `openai.decisions` for `/openai/v1/decisions`, `openai.embeddings` for `/openai/v1/embeddings`, `openai.responses` for the other `/openai/v1` routes). The client neither receives nor
 parses an inference request body. Reuse the resolver across requests: its connection
 pool is shared, while credentials and execution contexts stay request-local.
@@ -1034,7 +1064,7 @@ cargo test --locked
 - `transport/mod.rs`: per-format header policies, bounded byte relay and response lifetime.
 - `resolution/mod.rs`: trusted base URL configuration and bounded Web HTTP client.
 - `resolution/contracts.rs`: strict Web response validation and immutable execution context.
-- `resolution/signing.rs`: Web v1 HMAC; a literal shared fixture pins byte compatibility.
+- `resolution/signing.rs`: Web v2 HMAC; a literal shared fixture pins byte compatibility.
 - `tests/support`: local ephemeral-port HTTP servers with injected Axum routers.
   `fake_dependency_records_requests_and_returns_scripted_response` demonstrates
   configurable status/body/headers and request recording. Specialized provider

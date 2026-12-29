@@ -475,6 +475,123 @@ describe("ClickHouse migration preparation", () => {
     expect(result.stderr).toContain("hardcoded ON CLUSTER clause");
   });
 
+  describe("replica wait level", () => {
+    // Migration versions must be contiguous, so fill 0001..N-1 with no-ops.
+    function writeMigrationsEndingWith(version: number, sql: string): string {
+      const sourceDirectory = createTemporaryDirectory(
+        "langfuse-clickhouse-replica-sync-",
+      );
+      for (let current = 1; current <= version; current += 1) {
+        const prefix = String(current).padStart(4, "0");
+        const content = current === version ? sql : "SELECT 1;\n";
+        writeFileSync(join(sourceDirectory, `${prefix}_m.up.sql`), content);
+        writeFileSync(join(sourceDirectory, `${prefix}_m.down.sql`), content);
+      }
+      return sourceDirectory;
+    }
+
+    function render(
+      sourceDirectory: string,
+      mode: MigrationMode,
+      replicaSync?: string,
+    ) {
+      const env = { ...process.env };
+      delete env.CLICKHOUSE_MIGRATION_REPLICA_SYNC;
+      if (replicaSync !== undefined) {
+        env.CLICKHOUSE_MIGRATION_REPLICA_SYNC = replicaSync;
+      }
+      const result = spawnSync(
+        "node",
+        [
+          join(scriptsDirectory, "prepare-migrations.mjs"),
+          "render",
+          sourceDirectory,
+          mode,
+          "default",
+        ],
+        { encoding: "utf8", env },
+      );
+      if (result.status === 0) {
+        temporaryDirectories.push(result.stdout.trim());
+      }
+      return result;
+    }
+
+    const placeholderMigration =
+      "ALTER TABLE t {CLICKHOUSE_CLUSTER_CLAUSE} ADD COLUMN c String SETTINGS alter_sync = {CLICKHOUSE_REPLICA_SYNC};\n" +
+      "ALTER TABLE t {CLICKHOUSE_CLUSTER_CLAUSE} UPDATE c = 'x' WHERE 1 SETTINGS mutations_sync = {CLICKHOUSE_REPLICA_SYNC};\n";
+
+    it.each([
+      [undefined, "2"],
+      ["", "2"],
+      ["2", "2"],
+      ["3", "3"],
+    ])(
+      "renders CLICKHOUSE_MIGRATION_REPLICA_SYNC=%s as %s in both modes",
+      (replicaSync, level) => {
+        const sourceDirectory = writeMigrationsEndingWith(
+          64,
+          placeholderMigration,
+        );
+
+        for (const mode of ["clustered", "unclustered"] as const) {
+          const result = render(sourceDirectory, mode, replicaSync);
+          expect(result.status, result.stderr).toBe(0);
+          const rendered = readFileSync(
+            join(result.stdout.trim(), "0064_m.up.sql"),
+            "utf8",
+          );
+          expect(rendered).toContain(`SETTINGS alter_sync = ${level};`);
+          expect(rendered).toContain(`SETTINGS mutations_sync = ${level};`);
+        }
+      },
+    );
+
+    it.each(["1", "4", "all"])(
+      "rejects CLICKHOUSE_MIGRATION_REPLICA_SYNC=%s",
+      (replicaSync) => {
+        const sourceDirectory = writeMigrationsEndingWith(
+          64,
+          placeholderMigration,
+        );
+
+        const result = render(sourceDirectory, "unclustered", replicaSync);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain("CLICKHOUSE_MIGRATION_REPLICA_SYNC");
+      },
+    );
+
+    it.each([
+      "alter_sync = 2",
+      "mutations_sync=2",
+      "alter_sync = 3",
+      "alter_sync = '2'",
+      "replication_alter_partitions_sync = 2",
+    ])("rejects a literal %s in new migrations", (setting) => {
+      const sourceDirectory = writeMigrationsEndingWith(
+        64,
+        `ALTER TABLE t {CLICKHOUSE_CLUSTER_CLAUSE} ADD COLUMN c String SETTINGS ${setting};\n`,
+      );
+
+      for (const mode of ["clustered", "unclustered"] as const) {
+        const result = render(sourceDirectory, mode);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain("{CLICKHOUSE_REPLICA_SYNC}");
+      }
+    });
+
+    it("keeps accepting literal levels in shipped migrations", () => {
+      const sourceDirectory = writeMigrationsEndingWith(
+        63,
+        "ALTER TABLE t {CLICKHOUSE_CLUSTER_CLAUSE} ADD COLUMN c String SETTINGS alter_sync = 2;\n",
+      );
+
+      for (const mode of ["clustered", "unclustered"] as const) {
+        expect(render(sourceDirectory, mode).status).toBe(0);
+      }
+    });
+  });
+
   it("keeps every canonical migration renderable in both modes", () => {
     for (const mode of ["clustered", "unclustered"] as const) {
       const result = spawnSync(

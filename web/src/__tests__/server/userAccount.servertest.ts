@@ -9,13 +9,18 @@ import { createOrgMembership } from "@langfuse/shared/memberships";
 import { createApiKey } from "@langfuse/shared/src/server";
 import { OrganizationId, SystemRoleId, UserId } from "@langfuse/shared/rbac";
 import { env } from "@/src/env.mjs";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { userAccountRouter } from "@/src/server/api/routers/userAccount";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import { getFeaturePreviewOptOutFlag } from "@/src/features/feature-flags/utils";
 import { INTERNAL_FEATURE_FLAG } from "@/src/features/feature-flags/available-flags";
 import { getSessionLoginAt } from "@/src/features/auth/lib/sessionExpiration";
 import { getAuthOptions } from "@/src/server/auth";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+
+const testRouter = createTRPCRouter({ userAccount: userAccountRouter });
 
 describe("userAccountRouter.setFeaturePreviewEnabled", () => {
   const originalCloudRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
@@ -553,6 +558,6 @@ async function createCaller({
     userId,
     email: user.email!,
     session,
-    caller: appRouter.createCaller({ ...ctx, prisma }),
+    caller: testRouter.createCaller({ ...ctx, prisma }),
   };
 }

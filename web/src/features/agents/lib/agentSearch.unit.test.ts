@@ -254,3 +254,22 @@ it("opens the same agent rows without inheriting saved Tracing filters or hidden
   expect(params.get("showAllEnvironments")).toBe("true");
   expect(params.get("agent")).toBe("Researcher");
 });
+
+it("still suggests list, number, and date fields once agent fields restrict their operators", () => {
+  const labels = (registry: typeof EVENTS_FIELD_REGISTRY) =>
+    flattenOptions(
+      planInputCompletions(
+        {
+          input: "",
+          caret: 0,
+          observed: {},
+          recents: [],
+          currentQueryText: "",
+        },
+        registry,
+      ),
+    ).map((option) => option.label);
+  expect(labels(withAgentSearchField(EVENTS_FIELD_REGISTRY))).toEqual(
+    expect.arrayContaining(EVENTS_FIELD_REGISTRY.fields.map(({ id }) => id)),
+  );
+});

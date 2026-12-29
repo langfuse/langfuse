@@ -14,20 +14,28 @@ import { GatewayPlaceholder } from "@/src/features/ai-gateway/components/Gateway
 export type GatewayAnalyticsMcpEmptyStateProps = {
   docsHref: string;
 } & (
+  | { variant: "noMcpServers"; onAddServer: () => void }
+  | { variant: "noMcpServersReadOnly"; mcpGatewayHref: string }
   | {
-      variant: "noMcpServers";
-      canManageGateway: boolean;
-      mcpGatewayHref: string;
-    }
-  | {
-      variant: "noKeys";
-      gatewayKeysHref: string;
-    }
-  | {
-      variant: "createFirstKey";
+      /** Managers add a gateway key; members create their own first key. */
+      variant: "noKeys" | "createFirstKey";
       onCreateKey: () => void;
     }
 );
+
+const DESCRIPTIONS: Record<
+  GatewayAnalyticsMcpEmptyStateProps["variant"],
+  string
+> = {
+  noMcpServers:
+    "Call volume, error rate, and latency show up here once agents call MCP tools through the gateway. Add an MCP server, then connect your client.",
+  noMcpServersReadOnly:
+    "Call volume, error rate, and latency show up here once agents call MCP tools through the gateway. Ask your organization admin to add an MCP server.",
+  noKeys:
+    "Call volume, error rate, and latency show up here once agents call MCP tools through the gateway. Add a gateway key, then connect your MCP client.",
+  createFirstKey:
+    "Call volume, error rate, and latency show up here once agents call MCP tools through the gateway. Create a gateway key, then connect your MCP client.",
+};
 
 /** Overview MCP tab before any MCP server or gateway key exists. */
 export function GatewayAnalyticsMcpEmptyState(
@@ -36,7 +44,7 @@ export function GatewayAnalyticsMcpEmptyState(
   return (
     <GatewayPlaceholder.Frame
       title="Send your first MCP call"
-      description={getDescription(props)}
+      description={DESCRIPTIONS[props.variant]}
     >
       <GatewayPlaceholder.Actions>
         <Button variant="outline" text="Read the docs" href={props.docsHref} />
@@ -77,6 +85,10 @@ function PrimaryAction({
   switch (props.variant) {
     case "noMcpServers":
       return (
+        <Button text="Add MCP server" icon={Plus} onClick={props.onAddServer} />
+      );
+    case "noMcpServersReadOnly":
+      return (
         <Button
           text="Go to MCP Gateway"
           icon={ArrowUpRight}
@@ -87,26 +99,13 @@ function PrimaryAction({
       return (
         <Button
           text="Add gateway key"
-          icon={ArrowUpRight}
-          href={props.gatewayKeysHref}
+          icon={Plus}
+          onClick={props.onCreateKey}
         />
       );
     case "createFirstKey":
       return (
         <Button text="Create my key" icon={Plus} onClick={props.onCreateKey} />
       );
-  }
-}
-
-function getDescription(props: GatewayAnalyticsMcpEmptyStateProps) {
-  switch (props.variant) {
-    case "noMcpServers":
-      return props.canManageGateway
-        ? "Call volume, error rate, and latency show up here once agents call MCP tools through the gateway. Add an MCP server, then connect your client."
-        : "Call volume, error rate, and latency show up here once agents call MCP tools through the gateway. Ask your organization admin to add an MCP server.";
-    case "noKeys":
-      return "Call volume, error rate, and latency show up here once agents call MCP tools through the gateway. Add a gateway key, then connect your MCP client.";
-    case "createFirstKey":
-      return "Call volume, error rate, and latency show up here once agents call MCP tools through the gateway. Create a gateway key, then connect your MCP client.";
   }
 }

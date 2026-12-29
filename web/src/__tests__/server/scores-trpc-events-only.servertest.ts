@@ -34,8 +34,11 @@ const eventsTableAvailable = vi.hoisted(() => {
 import type { Session } from "next-auth";
 import { ScoreConfigDataType } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { scoresRouter } from "@/src/server/api/routers/scores";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import {
   createEvent,
   createEventsCh,
@@ -45,6 +48,8 @@ import { env } from "@langfuse/shared/src/env";
 import waitForExpect from "wait-for-expect";
 import { randomUUID } from "crypto";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+
+const testRouter = createTRPCRouter({ scores: scoresRouter });
 
 // Skip on environments without the events_full dev table (azure / redis-cluster
 // CI). Mirrors the gating used across the other events-table server tests.
@@ -74,7 +79,7 @@ maybe(
     });
 
     const ctx = createInnerTRPCContext({ session, headers: {} });
-    const caller = appRouter.createCaller({ ...ctx, prisma });
+    const caller = testRouter.createCaller({ ...ctx, prisma });
 
     // Seed a single root event for a session into the events table and wait until
     // the session's traces are resolvable through the events-table reader the

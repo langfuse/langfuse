@@ -105,11 +105,10 @@ import {
 } from "@/src/components/table/hooks/usePaginationWindowPin";
 import {
   type TableDateRange,
-  TABLE_AGGREGATION_OPTIONS,
   rangeToString,
 } from "@/src/utils/date-range-utils";
 import { TableHeaderControls } from "@/src/components/table/TableHeaderControls";
-import { TimeRangePicker } from "@/src/components/date-picker";
+import { TableTimeRangePicker } from "@/src/components/table/TableTimeRangePicker";
 import { DataTableRefreshButton } from "@/src/components/table/DataTableRefreshButton";
 import { MobileFiltersSheet } from "@/src/features/events/components/MobileFiltersSheet";
 import { useIsMobile } from "@/src/hooks/use-mobile";
@@ -139,6 +138,7 @@ import {
   detailPageListKeys,
   useDetailPageLists,
 } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
+import { stepsBetweenTraces } from "@/src/features/navigate-detail-pages/detailNavigationNeighbors";
 import { useTableViewManager } from "@/src/components/table/table-view-presets/hooks/useTableViewManager";
 import {
   demoteViewOnUserFilterEdit,
@@ -1213,6 +1213,9 @@ export default function ObservationsEventsTable({
   // === Auto-switch to observation mode when trace view is empty ===
   // (commented out along with view mode toggle)
 
+  // Embedded tables pass their own filters and keep one-row steps.
+  const navigateBetweenTraces =
+    externalFilterState === undefined && stepsBetweenTraces(filterState);
   useEffect(() => {
     if (observations.status === "success") {
       setDetailPageList(
@@ -1223,11 +1226,13 @@ export default function ObservationsEventsTable({
             traceId: o?.traceId || "",
             ...(o?.startTime ? { timestamp: o?.startTime.toISOString() } : {}),
           },
+          navigationGroup:
+            navigateBetweenTraces && o?.traceId ? o.traceId : undefined,
         })) ?? [],
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [observations.status, observations.rows]);
+  }, [observations.status, observations.rows, navigateBetweenTraces]);
 
   // Record the visible rows' metadata paths into the persisted per-project
   // suggestions map (read above into observedMetadataPaths). Same sampling as
@@ -2346,12 +2351,10 @@ export default function ObservationsEventsTable({
               headerControls={
                 showToolbar && (
                   <div className="flex min-w-0 flex-wrap items-center gap-1">
-                    <TimeRangePicker
+                    <TableTimeRangePicker
                       compact
                       timeRange={timeRange}
-                      onTimeRangeChange={setTimeRange}
-                      timeRangePresets={TABLE_AGGREGATION_OPTIONS}
-                      className="my-0"
+                      setTimeRange={setTimeRange}
                     />
                     <DataTableRefreshButton
                       compact

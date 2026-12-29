@@ -36,6 +36,11 @@ vi.mock("next-auth/react", async (importOriginal) => ({
   useSession: () => ({ status: "unauthenticated", data: null }),
 }));
 
+vi.mock("@sentry/nextjs", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  getReplay: vi.fn(),
+}));
+
 vi.mock("posthog-js", () => ({
   default: {
     init: initMock,
@@ -91,7 +96,7 @@ describe("PostHog session replay privacy", () => {
     initMock.mockReset();
   });
 
-  it("blocks observed search values outside the masked input", () => {
+  it("blocks observed search values outside the masked input", async () => {
     function ControlledQueryInput() {
       const controller = useQueryInputController();
       return (
@@ -133,7 +138,9 @@ describe("PostHog session replay privacy", () => {
     fireEvent.focus(screen.getByRole("combobox", { name: "Query" }));
 
     expect(
-      screen.getByText("private-search-value").closest(".ph-no-capture"),
+      (await screen.findByText("private-search-value")).closest(
+        ".ph-no-capture",
+      ),
     ).not.toBeNull();
   });
 
@@ -273,6 +280,7 @@ describe("PostHog session replay privacy", () => {
       </>,
     );
 
+    await screen.findByText("Top paths");
     await import("@/src/pages/_app");
     const config = initMock.mock.calls[0]![1] as Partial<PostHogConfig>;
     expect(window.location.href).toContain(agentSentinel);

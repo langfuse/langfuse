@@ -203,8 +203,25 @@ export function getGatewayPatternSuggestions<TMeta = undefined>(
     .slice(0, MAX_ITEM_SUGGESTIONS)
     .map(toItemSuggestion);
 
+  // Enter picks the first option: an exact name, then the word itself, then partial matches.
+  // A name shared by several items is not exact, so Enter does not pick just one of them.
+  const isSharedItemName = exactItems.length > 1;
+  const exactSources = sources.filter(
+    ({ pattern }) => pattern.toLowerCase() === `${prefix}${needle}:*`,
+  );
+  const exactMatches = exactItems.length > 0 ? exactItems : exactSources;
+  const itemNamePatterns =
+    needle !== options.allSearchText &&
+    (allMatch.length > 0 || sources.length > 0 || isSharedItemName)
+      ? wordPatterns.map((pattern) => ({ kind: "pattern" as const, pattern }))
+      : [];
+  const leadingMatches = options.matchItemNameOnly
+    ? [...(isSharedItemName ? [] : exactMatches), ...itemNamePatterns]
+    : [];
+
   const matches = dedupeSuggestions(
     [
+      ...leadingMatches,
       ...allMatch,
       ...sources,
       ...virtualPrefixMatches,

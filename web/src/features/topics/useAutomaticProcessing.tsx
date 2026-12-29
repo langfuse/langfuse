@@ -2,6 +2,7 @@ import { getEvaluatorBlockMetadata } from "@langfuse/shared";
 import { type TopicRule } from "@langfuse/shared/topics";
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { type AutomaticProcessingState } from "./prepare-topics-actions";
+import { topicModelsReady } from "./topic-setup-flow";
 
 type StoredSettings = RouterOutputs["topics"]["modelSettings"];
 
@@ -59,6 +60,8 @@ function automaticProcessingState(
   stored: StoredSettings | undefined,
 ): AutomaticProcessingState {
   if (!stored || stored.enabled === null) return { status: "unconfigured" };
+  if (stored.managedByOrganization && !topicModelsReady(stored))
+    return { status: "paused", shortLabel: "Organization models unavailable" };
   if (stored.blockMessage)
     return {
       status: "paused",

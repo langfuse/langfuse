@@ -11,15 +11,12 @@ import {
 import {
   createOrgProjectAndApiKey,
   isValidJSONSchema,
+  DatasetSchemaValidator,
   DatasetItemValidator,
   getDatasetItems,
   createDatasetItemFilterState,
 } from "@langfuse/shared/src/server";
 import { validateFieldAgainstSchema } from "@langfuse/shared";
-
-process.env.LANGFUSE_DATASET_SERVICE_READ_FROM_VERSIONED_IMPLEMENTATION =
-  "true";
-process.env.LANGFUSE_DATASET_SERVICE_WRITE_TO_VERSIONED_IMPLEMENTATION = "true";
 
 // Test schemas
 const TEST_SCHEMAS = {
@@ -94,6 +91,33 @@ const DATA = {
 // ============================================================================
 
 describe("Unit Tests - isValidJSONSchema", () => {
+  it("only resolves schema references through own properties at save and use time", () => {
+    for (const $ref of [
+      "isPrototypeOf",
+      "propertyIsEnumerable",
+      "#/isPrototypeOf",
+      "#/definitions/%74oString",
+    ]) {
+      const schema = { definitions: {}, $ref };
+      expect(isValidJSONSchema(schema)).toBe(false);
+      expect(
+        () => new DatasetSchemaValidator({ inputSchema: schema }),
+      ).toThrow();
+      expect(
+        () => new DatasetSchemaValidator({ expectedOutputSchema: schema }),
+      ).toThrow();
+    }
+
+    const schema = {
+      definitions: { toString: { type: "string" } },
+      $ref: "#/definitions/toString",
+    };
+    expect(isValidJSONSchema(schema)).toBe(true);
+    const validator = new DatasetSchemaValidator({ inputSchema: schema });
+    expect(validator.validateInput("ok").isValid).toBe(true);
+    expect(validator.validateInput(42).isValid).toBe(false);
+  });
+
   it("should return true for valid JSON Schema", () => {
     expect(isValidJSONSchema(TEST_SCHEMAS.simpleText)).toBe(true);
     expect(isValidJSONSchema(TEST_SCHEMAS.chatMessages)).toBe(true);

@@ -109,21 +109,30 @@ describe("matchesGatewayPatterns", () => {
       itemPlural: "tools",
       itemSingular: "tool",
       sourceSingular: "server",
+      ...options,
     };
     const describeToolPattern = (pattern: string) =>
       describeGatewayPattern(pattern, nouns);
-    expect([include, exclude, "*search*"].map(describeToolPattern)).toEqual([
+    expect(
+      [include, exclude, "*search*", "-search*"].map(describeToolPattern),
+    ).toEqual([
       'Include tools whose tool name contains "search"',
       'Exclude tools whose tool name contains "search"',
-      'Include tools whose server or tool name contains "search"',
+      'Include tools whose tool name contains "search"',
+      "Exclude tools matching search* from any server",
     ]);
 
-    const suggest = (query: string, servers: string[], patterns: string[]) =>
+    const suggest = (
+      query: string,
+      servers: string[],
+      patterns: string[],
+      slugs = tools,
+    ) =>
       getGatewayPatternSuggestions(
         query,
         {
           sources: servers.map((name) => ({ name, isCatalogUnknown: false })),
-          items: tools
+          items: slugs
             .filter((slug) => servers.includes(slug.split(":")[0]!))
             .map((slug) => ({
               slug,
@@ -142,13 +151,48 @@ describe("matchesGatewayPatterns", () => {
     ]);
     expect(
       suggest("search", ["github", "elasticsearch"], []).slice(0, 2),
-    ).toEqual(["elasticsearch:*", "*:*search*"]);
+    ).toEqual(["*:*search*", "elasticsearch:*"]);
     expect(
       suggest("-search", ["github", "elasticsearch"], []).slice(0, 2),
-    ).toEqual(["-elasticsearch:*", "-*:*search*"]);
+    ).toEqual(["-*:*search*", "-elasticsearch:*"]);
     expect(suggest("delete", ["github"], [])).toEqual([
       "github:delete_repo",
       "*:*delete*",
+    ]);
+
+    const rankedTools = [
+      "github-enterprise:list_repos",
+      "github:delete",
+      "github:delete_repo",
+      "github:create_issue",
+      "elasticsearch:drop_cluster",
+      "linear:linear",
+      "linear:list_items",
+      "notion:fetch",
+      "slack:fetch",
+    ];
+    const servers = [
+      ...new Set(rankedTools.map((slug) => slug.split(":")[0]!)),
+    ];
+    const firstSuggestion = (query: string) =>
+      suggest(query, servers, [], rankedTools)[0];
+    const firstByQuery = {
+      delete: "github:delete",
+      GitHub: "github:*",
+      linear: "linear:linear",
+      fetch: "*:*fetch*",
+      search: "*:*search*",
+      dele: "*:*dele*",
+      create: "github:create_issue",
+      unknown: "*:*unknown*",
+    };
+    for (const [query, pattern] of Object.entries(firstByQuery)) {
+      expect(firstSuggestion(query)).toBe(pattern);
+      expect(firstSuggestion(`-${query}`)).toBe(`-${pattern}`);
+    }
+    expect(["all", "All tools"].map(firstSuggestion)).toEqual([
+      "*:*all*",
+      null,
     ]);
   });
 });

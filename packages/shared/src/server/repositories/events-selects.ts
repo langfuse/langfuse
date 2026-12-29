@@ -1,14 +1,18 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
-import type {
-  Expression,
-  ExpressionBuilder,
-  SelectCallback,
-  SelectExpression,
-  SelectQueryBuilder,
-  Selection,
+import {
+  expressionBuilder,
+  type Expression,
+  type ExpressionBuilder,
+  type SelectCallback,
+  type SelectExpression,
+  type SelectQueryBuilder,
+  type Selection,
 } from "kysely";
 
-import { renderClickhouseSelections } from "../query-ast/compile";
+import {
+  renderClickhouseExpression,
+  renderClickhouseSelections,
+} from "../query-ast/compile";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import {
   anyIf,
@@ -747,6 +751,14 @@ export const eventsMetricsSecondsSelects = scopedToEvents(
 /** {@link traceAggregationSelects} as SQL text, keyed by output name. */
 export const TRACE_AGGREGATION_SQL = renderEventsSelects((eb) =>
   traceAggregationSelects(TRACE_AGGREGATION_FIELDS)(eb),
+);
+
+/**
+ * {@link eventsTraceNameAggregate} as SQL text, without an output name, for
+ * raw-SQL builders that group events read as `e` by trace.
+ */
+export const EVENTS_TRACE_NAME_AGGREGATE_SQL = renderClickhouseExpression(
+  eventsTraceNameAggregate(expressionBuilder<EventsDb, "e">()),
 );
 
 /** Every session aggregate as SQL text, keyed by field. */

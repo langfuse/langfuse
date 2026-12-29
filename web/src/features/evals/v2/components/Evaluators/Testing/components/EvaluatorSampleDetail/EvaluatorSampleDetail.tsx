@@ -193,7 +193,7 @@ export function EvaluatorSampleDetail({
               </TracePresentationProvider>
             </div>
           ) : (
-            <div className="text-muted-foreground flex min-h-0 flex-1 items-center justify-center p-6 text-sm">
+            <div className="text-muted-foreground flex min-h-0 flex-1 items-center justify-center p-6 text-base">
               No samples in this time range.
             </div>
           )}

@@ -7,7 +7,9 @@
  */
 
 import {
+  SEARCH_MATCH_LIMIT,
   searchInTree,
+  narrowSearchMatches,
   getMatchCountsPerNode,
   highlightText,
 } from "./searchJson";
@@ -91,6 +93,79 @@ describe("searchJson", () => {
       expect(matches.length).toBe(2); // Two matches (both "hello")
     });
 
+    it("stops after the match limit on a repeated needle", () => {
+      const tree = buildTreeFromJSON(
+        { blob: "a".repeat(7_000) },
+        { rootKey: "root", initialExpansion: true },
+      );
+
+      const matches = searchInTree(tree, "a", { caseSensitive: false });
+
+      expect(matches.length).toBe(SEARCH_MATCH_LIMIT);
+      expect(matches.length).toBeLessThan(7_000);
+      expect(matches[0]).toMatchObject({
+        matchType: "value",
+        highlightStart: 0,
+        highlightEnd: 1,
+        matchedText: "a",
+      });
+      expect(matches[1]?.highlightStart).toBe(1);
+    });
+
+    it("still searches later values after one value hits the match limit", () => {
+      const tree = buildTreeFromJSON(
+        { blob: "a".repeat(7_000), tail: "tail-marker" },
+        { rootKey: "root", initialExpansion: true },
+      );
+
+      const matches = searchInTree(tree, "a", { caseSensitive: false });
+
+      expect(
+        matches.some((match) => String(match.rowId).includes("tail")),
+      ).toBe(true);
+    });
+
+    it("narrows an extended query to the same hits as a fresh search", () => {
+      const tree = buildTreeFromJSON(
+        { name: "John", note: "johnny joined" },
+        { rootKey: "root", initialExpansion: true },
+      );
+
+      const broad = searchInTree(tree, "jo", { caseSensitive: false });
+      const narrowed = narrowSearchMatches(tree, "jo", broad, "joh");
+      const fresh = searchInTree(tree, "joh", { caseSensitive: false });
+
+      expect(narrowed).toEqual(fresh);
+    });
+
+    it("keeps a hit whose lowercase form is longer than the original", () => {
+      const tree = buildTreeFromJSON(
+        { city: "İstanbul" },
+        { rootKey: "root", initialExpansion: true },
+      );
+
+      const broad = searchInTree(tree, "İstanbu", { caseSensitive: false });
+      const narrowed = narrowSearchMatches(tree, "İstanbu", broad, "İstanbul");
+      const fresh = searchInTree(tree, "İstanbul", { caseSensitive: false });
+
+      expect(broad.length).toBeGreaterThan(0);
+      expect(narrowed).toEqual(fresh);
+    });
+
+    it("keeps a final-sigma hit when the query grows by Σ", () => {
+      const tree = buildTreeFromJSON(
+        { word: "ΟΔΟΣ" },
+        { rootKey: "root", initialExpansion: true },
+      );
+
+      const broad = searchInTree(tree, "ΟΔΟ", { caseSensitive: false });
+      const narrowed = narrowSearchMatches(tree, "ΟΔΟ", broad, "ΟΔΟΣ");
+      const fresh = searchInTree(tree, "ΟΔΟΣ", { caseSensitive: false });
+
+      expect(broad.length).toBeGreaterThan(0);
+      expect(narrowed).toEqual(fresh);
+    });
+
     it("should return empty array for empty query", () => {
       const tree = buildTreeFromJSON(
         { data: "test" },
@@ -141,7 +216,7 @@ describe("searchJson", () => {
       }
     });
 
-    it("should return all zeros for no matches", () => {
+    it("returns no counts when nothing matches", () => {
       const tree = buildTreeFromJSON(
         { data: "value" },
         { rootKey: "root", initialExpansion: true },
@@ -153,12 +228,8 @@ describe("searchJson", () => {
       const counts = getMatchCountsPerNode(tree, matches);
 
       expect(matches.length).toBe(0);
-      // Map is not empty - it initializes all nodes with 0
-      expect(counts.size).toBeGreaterThan(0);
-      // But all counts should be 0
-      Array.from(counts.values()).forEach((count) => {
-        expect(count).toBe(0);
-      });
+      // No matches means no counts. The row badge treats a missing count as zero.
+      expect(counts.size).toBe(0);
     });
   });
 

@@ -25,15 +25,15 @@ use crate::{
     test_support::{FakeServer, ingestion_token, upload_json},
 };
 
-struct TestGateway {
-    url: String,
-    telemetry: Option<Telemetry>,
+pub(super) struct TestGateway {
+    pub(super) url: String,
+    pub(super) telemetry: Option<Telemetry>,
     shutdown: Option<oneshot::Sender<()>>,
     task: JoinHandle<std::io::Result<()>>,
 }
 
 impl TestGateway {
-    async fn start(control_plane_url: &str) -> Self {
+    pub(super) async fn start(control_plane_url: &str) -> Self {
         Self::start_with_redis(control_plane_url, None).await
     }
 
@@ -104,12 +104,12 @@ fn post_json(client: &reqwest::Client, url: &str, body: &Value) -> reqwest::Requ
         .body(body.to_string())
 }
 
-async fn read_json(response: reqwest::Response) -> Value {
+pub(super) async fn read_json(response: reqwest::Response) -> Value {
     let bytes = response.bytes().await.unwrap();
     serde_json::from_slice(&bytes).unwrap()
 }
 
-fn mcp_resolve_payload(
+pub(super) fn mcp_resolve_payload(
     upstream_url: &str,
     disabled_capabilities: &[&str],
     ingestion_mode: &str,
@@ -310,7 +310,7 @@ async fn send_mcp_2026(client: &reqwest::Client, endpoint: &str, payload: &Value
     read_json(res).await
 }
 
-fn span_string_attr<'a>(span: &'a Value, key: &str) -> Option<&'a str> {
+pub(super) fn span_string_attr<'a>(span: &'a Value, key: &str) -> Option<&'a str> {
     span["attributes"]
         .as_array()?
         .iter()
@@ -560,6 +560,57 @@ async fn traces_tool_call_with_otlp_and_propagates_meta_traceparent() {
     let output = span_string_attr(span, "langfuse.observation.output").unwrap();
     assert!(output.contains("Sunny 22C"));
     assert!(!output.contains("strip-me"));
+}
+
+#[tokio::test]
+async fn codex_tool_calls_of_one_turn_share_a_trace_and_session() {
+    let uploaded_spans = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let (_upstream, web) = start_trace_test_servers(Arc::clone(&uploaded_spans)).await;
+    let gateway = TestGateway::start(&web.url).await;
+    let client = reqwest::Client::new();
+
+    let mut trace_ids = Vec::new();
+    for id in 1..=2 {
+        let res = post_json(
+            &client,
+            &format!("{}/mcp/docs", gateway.url),
+            &json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "method": "tools/call",
+                "params": {
+                    "name": "get_weather",
+                    "arguments": {"city": "Berlin"},
+                    "_meta": {"x-codex-turn-metadata": {
+                        "session_id": "session", "thread_id": "session", "turn_id": "turn"
+                    }}
+                }
+            }),
+        )
+        .header("x-api-key", "lg_test_key")
+        .header("mcp-protocol-version", "2026-07-28")
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        trace_ids.push(res.headers()["langfuse-trace-id"].clone());
+    }
+    assert_eq!(trace_ids[0], trace_ids[1]);
+
+    if let Some(telemetry) = &gateway.telemetry {
+        telemetry
+            .shutdown(Instant::now() + Duration::from_secs(2))
+            .await;
+    }
+    let batches = uploaded_spans.lock().unwrap();
+    let span = &batches[0]["resourceSpans"][0]["scopeSpans"][0]["spans"][0];
+    assert_eq!(span_string_attr(span, "session.id"), Some("codex:session"));
+    // A parentless span would replace the turn's input and output on the trace.
+    assert!(span["parentSpanId"].is_string());
+    assert_eq!(
+        span_string_attr(span, "langfuse.internal.is_app_root"),
+        Some("true")
+    );
 }
 
 #[tokio::test]
@@ -2823,7 +2874,7 @@ async fn enforces_mcp_tool_access_policies_on_tools_list_and_tools_call() {
     assert!(seen_calls.lock().unwrap().is_empty());
 }
 
-fn json_ok(body: &Value) -> Response<Body> {
+pub(super) fn json_ok(body: &Value) -> Response<Body> {
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "application/json")
@@ -2970,7 +3021,7 @@ async fn start_virtual_support_stack() -> VirtualTestStack {
                     "disabled_capabilities": [], "tools": ["search_issues"],
                 },
             ]);
-            let excludes = if key == "lg_deny_sentry" { json!(["support-tools:sentry__*"]) } else { json!([]) };
+            let excludes = if key == "lg_deny_sentry" { json!(["sentry:*"]) } else { json!([]) };
             json_ok(&virtual_resolve_payload(
                 "support-tools",
                 &json!("Use these read-only tools to triage tickets."),
@@ -3037,6 +3088,8 @@ async fn virtual_mcp_server_discovers_lists_routes_and_enforces_allowlist_and_au
     assert_virtual_tool_list(&list, &["linear__list_issues", "sentry__search_issues"]);
     let filtered = list_tools("lg_deny_sentry", 3).await;
     assert_virtual_tool_list(&filtered, &["linear__list_issues"]);
+    let blocked = send("lg_deny_sentry", MODERN, json!({"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": {"name": "sentry__search_issues", "arguments": {}}}).to_string()).await;
+    assert_eq!(blocked["error"]["data"]["code"], "mcp_tool_not_allowed");
 
     // 3. tools/call rewrites name, preserves big ints, sets unprefixed Mcp-Name, and rejects unpicked tools.
     let call = send("lg_ready", "2026-07-28", r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"linear__list_issues","arguments":{"amount":20000000000000000000001}}}"#.to_owned()).await;

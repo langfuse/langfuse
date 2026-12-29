@@ -7,10 +7,10 @@ use std::fmt;
 use axum::body::Bytes;
 use reqwest::Url;
 use secrecy::SecretString;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 
 use crate::guardrails::external::{
-    ExternalCallFailure, ExternalGuardrailClient, ExternalOutcome, ExternalPayload,
+    ExternalBlock, ExternalCallFailure, ExternalGuardrailClient, ExternalOutcome, ExternalPayload,
 };
 
 const MODERATION_MODEL: &str = "omni-moderation-latest";
@@ -18,7 +18,8 @@ const MODERATION_PATH: &str = "/v1/moderations";
 const MIN_RESPONSE_BYTES: usize = 64 * 1024;
 /// Upper bound for one input's result (categories, scores and applied input types).
 const MAX_RESULT_BYTES: usize = 4 * 1024;
-const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+/// Bounds the size of the reply, which has one result per input.
+const MAX_INPUTS: usize = 1024;
 
 /// Configuration for an external `OpenAI` Moderation guardrail resolved from Web.
 #[derive(Clone)]
@@ -37,14 +38,22 @@ impl fmt::Debug for OpenAiModerationGuardrail {
     }
 }
 
-/// Serializes `blocks` into one moderation request with one input per block.
-pub(crate) fn serialize_blocks(blocks: &[&str]) -> Option<Bytes> {
+/// Serializes `blocks` into one moderation request with one input per block. Above
+/// `MAX_INPUTS` neighbouring blocks share an input, as only the overall verdict counts.
+pub(crate) fn serialize_blocks(blocks: &[ExternalBlock<'_>]) -> Option<Bytes> {
     serde_json::to_vec(&ModerationRequest {
         model: MODERATION_MODEL,
-        input: blocks,
+        input: blocks
+            .chunks(blocks_per_input(blocks.len()))
+            .map(JoinedBlocks)
+            .collect(),
     })
     .ok()
     .map(Bytes::from)
+}
+
+fn blocks_per_input(blocks: usize) -> usize {
+    blocks.div_ceil(MAX_INPUTS).max(1)
 }
 
 pub(crate) async fn evaluate_one(
@@ -76,9 +85,8 @@ async fn moderate(
     let url = origin
         .and_then(|origin| Url::parse(&format!("{origin}{MODERATION_PATH}")).ok())
         .ok_or(ExternalCallFailure::InvalidUrl)?;
-    let response_limit = MIN_RESPONSE_BYTES
-        .max(payload.blocks.saturating_mul(MAX_RESULT_BYTES))
-        .min(MAX_RESPONSE_BYTES);
+    let inputs = payload.blocks.div_ceil(blocks_per_input(payload.blocks));
+    let response_limit = MIN_RESPONSE_BYTES.max(inputs.saturating_mul(MAX_RESULT_BYTES));
     let content_length = payload.body.len();
     let body = client
         .post_json(
@@ -92,7 +100,7 @@ async fn moderate(
     let parsed: ModerationResponse =
         serde_json::from_slice(&body).map_err(|_| ExternalCallFailure::InvalidResponse)?;
     // A short result list would leave some inputs unscreened.
-    if parsed.results.len() != payload.blocks {
+    if parsed.results.len() != inputs {
         return Err(ExternalCallFailure::InvalidResponse);
     }
     if parsed.results.iter().any(|result| result.flagged) {
@@ -113,7 +121,27 @@ fn moderation_origin(region: &str) -> Option<&'static str> {
 #[derive(Serialize)]
 struct ModerationRequest<'a> {
     model: &'static str,
-    input: &'a [&'a str],
+    input: Vec<JoinedBlocks<'a>>,
+}
+
+struct JoinedBlocks<'a>(&'a [ExternalBlock<'a>]);
+
+impl fmt::Display for JoinedBlocks<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (index, block) in self.0.iter().enumerate() {
+            if index > 0 {
+                formatter.write_str("\n")?;
+            }
+            formatter.write_str(block.text)?;
+        }
+        Ok(())
+    }
+}
+
+impl Serialize for JoinedBlocks<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
 }
 
 #[derive(Deserialize)]
@@ -184,6 +212,7 @@ mod tests {
             name: id.into(),
             action: GuardrailAction::Block,
             scope: GuardrailScope::LastTurn,
+            runs_on: GuardrailLocation::all(),
             redaction_label: None,
             kind: GuardrailKind::External(ExternalGuardrail::OpenAiModeration(sample_config(
                 api_key,
@@ -202,6 +231,50 @@ mod tests {
     fn debug_redacts_api_key() {
         let debug = format!("{:?}", sample_config("sk-moderation-secret"));
         assert!(!debug.contains("sk-moderation-secret"));
+    }
+
+    #[tokio::test]
+    async fn many_blocks_share_inputs_and_are_all_screened() {
+        let server = crate::test_support::FakeServer::start(|request| async move {
+            let body = request.into_body().collect().await.unwrap().to_bytes();
+            let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            let results: Vec<String> = json["input"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|input| {
+                    // Pads each result to the size the reply limit allows for.
+                    let flagged = input.as_str().unwrap().contains("bad");
+                    format!(r#"{{"flagged":{flagged},"pad":"{}"}}"#, "x".repeat(3_500))
+                })
+                .collect();
+            Response::new(Body::from(format!(
+                r#"{{"results":[{}]}}"#,
+                results.join(",")
+            )))
+        })
+        .await;
+        let client = ExternalGuardrailClient::for_test(server.url.clone(), Duration::from_secs(5));
+        let guardrail = sample_guardrail("g1", "key");
+
+        for (last, expected) in [
+            ("fine", ExternalOutcome::None),
+            ("bad", ExternalOutcome::Blocked),
+        ] {
+            let mut blocks = vec![ExternalBlock::user("ok"); 2_500];
+            blocks.push(ExternalBlock::user(last));
+            let payloads = ExternalPayloads::for_guardrails(
+                &[&guardrail],
+                &blocks,
+                GuardrailLocation::Response,
+            );
+            assert_eq!(
+                client
+                    .evaluate_many(&[&guardrail], &payloads, "org-1")
+                    .await,
+                [expected]
+            );
+        }
     }
 
     #[tokio::test]

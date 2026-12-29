@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -181,8 +182,10 @@ describe("MonitorForm inline feedback", () => {
       "Couldn't suggest a title. Enter one yourself.",
     );
 
-    fireEvent.change(screen.getByDisplayValue("High latency"), {
-      target: { value: "Custom latency alert" },
+    await act(async () => {
+      fireEvent.change(screen.getByDisplayValue("High latency"), {
+        target: { value: "Custom latency alert" },
+      });
     });
 
     expect(

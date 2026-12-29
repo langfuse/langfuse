@@ -16,7 +16,10 @@ use crate::{
     aws_sigv4::{AwsSigV4Auth, sign_post},
     guardrails::{
         GuardrailLocation,
-        external::{ExternalCallFailure, ExternalGuardrailClient, ExternalOutcome},
+        external::{
+            ExternalBlock, ExternalCallFailure, ExternalGuardrailClient, ExternalOutcome,
+            is_tool_output,
+        },
     },
 };
 
@@ -64,16 +67,21 @@ impl fmt::Debug for BedrockGuardrail {
 }
 
 /// Serializes `blocks` into the AWS Bedrock `ApplyGuardrail` JSON request body
-/// as `source: "INPUT"` for requests and `"OUTPUT"` for responses.
-pub(crate) fn serialize_blocks(blocks: &[&str], location: GuardrailLocation) -> Option<Bytes> {
-    let source = match location {
-        GuardrailLocation::Request => "INPUT",
-        GuardrailLocation::Response => "OUTPUT",
+/// as `source: "INPUT"` for requests and tool output, and `"OUTPUT"` for model
+/// responses. Bedrock only looks for prompt attacks in `INPUT`.
+pub(crate) fn serialize_blocks(
+    blocks: &[ExternalBlock<'_>],
+    location: GuardrailLocation,
+) -> Option<Bytes> {
+    let source = if location == GuardrailLocation::Request || is_tool_output(blocks) {
+        "INPUT"
+    } else {
+        "OUTPUT"
     };
     let content = blocks
         .iter()
-        .map(|text| GuardrailContentBlock {
-            text: GuardrailTextBlock { text },
+        .map(|block| GuardrailContentBlock {
+            text: GuardrailTextBlock { text: block.text },
         })
         .collect();
     serde_json::to_vec(&ApplyGuardrailRequest { source, content })
@@ -341,6 +349,7 @@ mod tests {
     use crate::guardrails::{
         Guardrail, GuardrailAction, GuardrailKind, GuardrailLocation, GuardrailScope,
         external::{ExternalBlock, ExternalFailureKind, ExternalGuardrail, ExternalPayloads},
+        text::Speaker,
     };
     use axum::{body::Body, http::Response};
     use http_body_util::BodyExt;
@@ -361,6 +370,7 @@ mod tests {
             name: id.into(),
             action: GuardrailAction::Block,
             scope: GuardrailScope::LastTurn,
+            runs_on: GuardrailLocation::all(),
             redaction_label: None,
             kind: GuardrailKind::External(ExternalGuardrail::Bedrock(sample_config(
                 guardrail_id,
@@ -466,6 +476,19 @@ mod tests {
         }"#;
         let parsed: ApplyGuardrailResponse = serde_json::from_str(blocked_word_with_nulls).unwrap();
         assert_eq!(extract_external_outcome(parsed), ExternalOutcome::Blocked);
+    }
+
+    #[test]
+    fn tool_results_are_sent_as_input_and_model_responses_as_output() {
+        for (speaker, expected) in [(Speaker::Tool, "INPUT"), (Speaker::Assistant, "OUTPUT")] {
+            let blocks = [ExternalBlock {
+                text: "hello",
+                speaker,
+            }];
+            let body = serialize_blocks(&blocks, GuardrailLocation::Response).unwrap();
+            let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(json["source"], expected);
+        }
     }
 
     #[tokio::test]
@@ -597,6 +620,7 @@ mod tests {
             name: "g-sigv4".into(),
             action: GuardrailAction::Enforce,
             scope: GuardrailScope::LastTurn,
+            runs_on: GuardrailLocation::all(),
             redaction_label: None,
             kind: GuardrailKind::External(ExternalGuardrail::Bedrock(config)),
         };

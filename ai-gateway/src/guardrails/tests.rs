@@ -47,6 +47,7 @@ fn guardrail(id: &str, action: GuardrailAction, patterns: &[&str]) -> Guardrail 
         name: format!("{id} name"),
         action,
         scope: GuardrailScope::LastTurn,
+        runs_on: GuardrailLocation::all(),
         redaction_label: None,
         kind: GuardrailKind::Regex {
             patterns: patterns
@@ -69,6 +70,7 @@ fn bedrock_enforce_guardrail(id: &str) -> Guardrail {
         name: format!("{id} name"),
         action: GuardrailAction::Enforce,
         scope: GuardrailScope::LastTurn,
+        runs_on: GuardrailLocation::all(),
         redaction_label: None,
         kind: GuardrailKind::External(ExternalGuardrail::Bedrock(BedrockGuardrail {
             guardrail_id: "abc123def".into(),
@@ -496,10 +498,9 @@ fn bedrock_enforce_applies_anonymized_outputs_and_blocks_on_block_or_failure() {
         let blocking = outcome.blocking().expect("expected blocking finding");
         assert_eq!(blocking.id, "br");
         assert_eq!(blocking.action, GuardrailAction::Block);
-        assert_eq!(
-            outcome.rejection().map(|r| r.error_code()),
-            Some(expected_code)
-        );
+        let rejection = outcome.rejection().unwrap();
+        assert_eq!(rejection.error_code(), expected_code);
+        assert_eq!(rejection.is_final(), expected_code == "guardrail_blocked");
     }
 }
 
@@ -533,6 +534,7 @@ fn external_blocks_keep_the_chat_role_of_their_text() {
         name: "lk".into(),
         action: GuardrailAction::Log,
         scope,
+        runs_on: GuardrailLocation::all(),
         redaction_label: None,
         kind: GuardrailKind::External(ExternalGuardrail::Lakera(LakeraGuardrail {
             region: "eu".into(),
@@ -904,11 +906,12 @@ fn check_response_local(
     apply_local_response_guardrails(
         guardrails,
         parsed.as_ref(),
+        Speaker::Assistant,
         crate::config::DEFAULT_GUARDRAIL_MAX_SCAN_BYTES,
         None,
     )
     .unwrap()
-    .finalize_response(guardrails, parsed, None)
+    .finalize_response(guardrails, GuardrailLocation::Response, parsed, None)
     .unwrap()
 }
 
@@ -1240,6 +1243,7 @@ fn redact_scan_budget_fails_closed_and_span_scratch_respects_memory_budget() {
     );
     let rejection = outcome.rejection().unwrap();
     assert_eq!(rejection.error_code(), "guardrail_evaluation_failed");
+    assert!(rejection.is_final());
 
     // 2. Dense 1-byte matches on 64 KiB with a 1-byte label ("X") would need only
     //    ~128 KiB for the output buffer (fitting inside 512 KiB), but ~2.5 MiB for

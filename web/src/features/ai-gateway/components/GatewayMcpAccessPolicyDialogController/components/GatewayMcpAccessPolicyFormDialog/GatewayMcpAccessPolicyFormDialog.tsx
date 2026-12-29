@@ -34,14 +34,19 @@ import {
   GATEWAY_DEFAULT_EVERYONE_LABEL,
   GATEWAY_TARGET_MAX_ASSIGNMENTS,
 } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
+import { formatVirtualMcpToolName } from "@/src/features/ai-gateway/fns/formatVirtualMcpToolName";
 import type { GatewayPatternNouns } from "@/src/features/ai-gateway/fns/gatewayPatterns/describeGatewayWordMatch";
 import {
   getGatewayPatternSuggestions,
   type GatewayPatternCatalog,
   type GatewayPatternSuggestion,
 } from "@/src/features/ai-gateway/fns/gatewayPatterns/getGatewayPatternSuggestions";
-import { matchesGatewayPatterns } from "@/src/features/ai-gateway/fns/gatewayPatterns/matchesGatewayPatterns";
-import type { GatewayMcpAccessCatalog } from "@/src/features/ai-gateway/types/gatewayMcpAccessPolicy";
+import { isGatewayMcpToolAllowed } from "@/src/features/ai-gateway/fns/gatewayPatterns/isGatewayMcpToolAllowed";
+import { toTypedGatewayPattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/toTypedGatewayPattern";
+import {
+  type GatewayMcpAccessCatalog,
+  GatewayMcpEffectivePolicySchema,
+} from "@/src/features/ai-gateway/types/gatewayMcpAccessPolicy";
 import { GatewayMcpToolPatternsRequiredIncludeFormSchema } from "@/src/features/ai-gateway/types/gatewayMcpToolPatternsSchema";
 import { createGatewayTargetsFormSchema } from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
 
@@ -49,6 +54,7 @@ const TOOL_PATTERN_NOUNS: GatewayPatternNouns = {
   itemSingular: "tool",
   itemPlural: "tools",
   sourceSingular: "server",
+  matchItemNameOnly: true,
 };
 
 const EMPTY_CATALOG: GatewayMcpAccessCatalog = { servers: [] };
@@ -169,33 +175,56 @@ export function GatewayMcpAccessPolicyFormDialog({
   );
 
   const getSuggestions = useCallback(
-    (query: string): GatewayPatternSuggestionOption[] =>
-      getGatewayPatternSuggestions(query, patternCatalog, patterns, {
-        allSearchText: "all tools",
-        allowAllWhenNonEmpty: true,
-        maxEmptyExamples: 3,
-        matchItemNameOnly: true,
-      }).map((suggestion) => ({
+    (query: string): GatewayPatternSuggestionOption[] => {
+      const options = { matchItemNameOnly: true };
+      // Suggestions match over `server:tool`, so entries without a server need `*:`.
+      const scopedPatterns = patterns.flatMap(
+        (pattern) => toTypedGatewayPattern(pattern, options) ?? [],
+      );
+      return getGatewayPatternSuggestions(
+        query,
+        patternCatalog,
+        scopedPatterns,
+        {
+          ...options,
+          allSearchText: "all tools",
+          allowAllWhenNonEmpty: true,
+          maxEmptyExamples: 3,
+        },
+      ).map((suggestion) => ({
         pattern: suggestion.pattern,
         icon: toMcpSuggestionIcon(suggestion),
-      })),
+      }));
+    },
     [patternCatalog, patterns],
   );
 
   const previewItems = useMemo<AllowedGatewayPreviewItem[] | undefined>(() => {
     if (!catalog) return undefined;
-    const hasInclude = patterns.some((pattern) => !pattern.startsWith("-"));
-    return catalog.servers.flatMap((server) =>
-      server.tools.map((toolName) => {
-        const slug = `${server.name}:${toolName}`;
-        return {
-          slug,
-          primaryLabel: toolName,
-          secondaryLabel: server.name,
-          allowed: hasInclude && matchesGatewayPatterns(patterns, slug),
-        };
-      }),
-    );
+    const policy = GatewayMcpEffectivePolicySchema.parse({ patterns });
+    return catalog.servers.flatMap((server) => {
+      const sources = server.virtualSources ?? [
+        { serverName: server.name, tools: server.tools },
+      ];
+      return sources.flatMap(({ serverName: sourceServerName, tools }) =>
+        tools.map((toolName) => {
+          const label = server.virtualSources
+            ? formatVirtualMcpToolName(sourceServerName, toolName)
+            : toolName;
+          return {
+            slug: `${server.name}:${label}`,
+            primaryLabel: label,
+            secondaryLabel: server.name,
+            allowed: isGatewayMcpToolAllowed({
+              policy,
+              serverName: server.name,
+              sourceServerName,
+              toolName,
+            }),
+          };
+        }),
+      );
+    });
   }, [catalog, patterns]);
 
   const unavailableServerNames = useMemo(
@@ -290,7 +319,6 @@ export function GatewayMcpAccessPolicyFormDialog({
                   name="patterns"
                   patterns={value}
                   allLabel="All tools"
-                  matchItemNameOnly
                   placeholder="Add servers, tools or patterns"
                   emptyMessage="No matching servers or tools."
                   nouns={TOOL_PATTERN_NOUNS}

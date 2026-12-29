@@ -24,8 +24,13 @@ import {
   UserId,
 } from "@langfuse/shared/rbac";
 import { getRoleAssignmentsForPrincipal } from "@langfuse/shared/rbac/server";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { projectsRouter } from "@/src/features/projects/server/projectsRouter";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
+
+const testRouter = createTRPCRouter({ projects: projectsRouter });
 
 async function createOrg(label: string) {
   const orgId = uuidv4();
@@ -92,7 +97,7 @@ function makeCaller({
     })),
   });
   const ctx = createInnerTRPCContext({ session, headers: {} });
-  return appRouter.createCaller({ ...ctx, prisma });
+  return testRouter.createCaller({ ...ctx, prisma });
 }
 
 describe("projectsRouter CHB project lifecycle events", () => {

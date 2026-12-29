@@ -24,6 +24,8 @@ import {
   getTracesCountFromEventsTableForPublicApi,
 } from "@langfuse/shared/src/server";
 import { v4 } from "uuid";
+import { hasAccess } from "@/src/features/rbac/utils/checkAccess";
+import { recordDroppedPublicFlags } from "@/src/features/traces/server/fns/recordDroppedPublicFlags";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import {
   generateTracesForPublicApi,
@@ -54,7 +56,7 @@ export default withMiddlewares(
       rejectInEventsOnlyMode: true,
       isLegacyTraceWrite: true,
       deprecation: LEGACY_WRITES_DEPRECATION,
-      fn: async ({ body, auth, req, res }) => {
+      fn: async ({ body, auth, ctx, req, res }) => {
         const event = {
           id: v4(),
           type: eventTypes.TRACE_CREATE,
@@ -63,6 +65,19 @@ export default withMiddlewares(
         };
         if (!event.body.id) {
           event.body.id = v4();
+        }
+        const { projectId, orgId } = auth.scope;
+        if (
+          event.body.public &&
+          !hasAccess({ ctx, projectId, action: "objects:publish" })
+        ) {
+          event.body.public = undefined;
+          recordDroppedPublicFlags({
+            route: "POST /api/public/traces",
+            count: 1,
+            projectId,
+            orgId,
+          });
         }
         const result = await processEventBatch([event], auth, {
           maxInputBytes: config.api.bodyParser.sizeLimit,

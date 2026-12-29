@@ -1,5 +1,6 @@
 /* eslint-disable @repo/export-rules */
 import {
+  EvalTargetObject,
   findUnreadableVariables,
   isTranscriptTargetObject,
   TRANSCRIPT_EVAL_COLUMN,
@@ -10,11 +11,17 @@ import isEqual from "lodash/isEqual";
 import type { EvaluatorTargetObject } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
 import type { VariableFieldState } from "@/src/features/evals/v2/types/variableMapping";
 
-/** A trace variable's default binding: the first thread's messages. */
-export const TRANSCRIPT_DEFAULT_FIELD: VariableFieldState = {
-  selectedColumnId: TRANSCRIPT_EVAL_COLUMN,
-  jsonSelector: "$[0].messages",
-};
+/** A variable's default binding: the first thread's messages of a trace, all threads of a session. */
+export const TRANSCRIPT_DEFAULT_FIELDS = {
+  [EvalTargetObject.TRACE_TRANSCRIPT]: {
+    selectedColumnId: TRANSCRIPT_EVAL_COLUMN,
+    jsonSelector: "$[0].messages",
+  },
+  [EvalTargetObject.SESSION_TRANSCRIPT]: {
+    selectedColumnId: TRANSCRIPT_EVAL_COLUMN,
+    jsonSelector: null,
+  },
+} satisfies Partial<Record<EvalTargetObject, VariableFieldState>>;
 
 /**
  * A transcript rule reads only threads: a threads mapping keeps its JSON path,
@@ -47,7 +54,7 @@ export function variableFieldsForTarget(
       variable,
       field.selectedColumnId === TRANSCRIPT_EVAL_COLUMN
         ? field
-        : TRANSCRIPT_DEFAULT_FIELD,
+        : TRANSCRIPT_DEFAULT_FIELDS[targetObject],
     ]),
   );
 }

@@ -320,6 +320,10 @@ impl InferenceService {
         self.telemetry.clone()
     }
 
+    pub(crate) fn guardrails(&self) -> &crate::guardrails::Guardrails {
+        &self.guardrails
+    }
+
     pub(crate) fn mcp_client(&self) -> &reqwest_middleware::ClientWithMiddleware {
         self.provider.mcp_client()
     }
