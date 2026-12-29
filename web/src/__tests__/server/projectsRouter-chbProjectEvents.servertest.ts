@@ -139,6 +139,41 @@ describe("projectsRouter CHB project lifecycle events", () => {
     expect(project?.orgId).toBe(targetOrgId);
   });
 
+  it.each([true, false])(
+    "clears the source gateway only when transferring its ingestion project (selected: %s)",
+    async (selected) => {
+      const sourceOrgId = await createOrg("Source");
+      const targetOrgId = await createOrg("Target");
+      const projectId = await createProject(sourceOrgId);
+      const ingestionProjectId = selected
+        ? projectId
+        : await createProject(sourceOrgId);
+      const user = await createUserInOrgs([sourceOrgId, targetOrgId]);
+      await prisma.gatewayConfig.create({
+        data: {
+          organizationId: sourceOrgId,
+          defaultIngestionProjectId: ingestionProjectId,
+          ingestionMode: "USAGE",
+        },
+      });
+      const caller = makeCaller({
+        userId: user.id,
+        orgIds: [sourceOrgId, targetOrgId],
+        projectId,
+      });
+
+      await caller.projects.transfer({ projectId, targetOrgId });
+
+      await expect(
+        prisma.gatewayConfig.findUnique({
+          where: { organizationId: sourceOrgId },
+        }),
+      ).resolves.toMatchObject({
+        defaultIngestionProjectId: selected ? null : ingestionProjectId,
+      });
+    },
+  );
+
   it("emits a create on project creation", async () => {
     const orgId = await createOrg("CHB Create Org");
     const user = await createUserInOrgs([orgId]);
