@@ -190,7 +190,7 @@ function selectedKeys(name: string, window: InclusiveTimeWindow) {
   const named = lowerEventsPredicate(eb, agentScopePredicate(name));
   const source = getClickhouseKysely()
     .selectFrom("events as e")
-    .$call(within(column("e.start_time"), window, { bind: "utc" }))
+    .$call(within(column("e.start_time"), window))
     .where("e.trace_id", "!=", literal(""));
   // A trace can still have multiple versions of an observation until
   // background merges finish. Carry the winning version into the outer read.

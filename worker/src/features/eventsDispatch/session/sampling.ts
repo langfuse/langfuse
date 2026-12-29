@@ -5,15 +5,24 @@ import {
 } from "@langfuse/shared/src/server";
 import { isDispatchSampled } from "../../evaluation/deterministicSampling";
 import { isEventsDispatchEnabled } from "../config";
+import {
+  getSessionExperimentSamplingRate,
+  isSessionExperimentProject,
+} from "./experiment";
 import type { SessionSpanActivity } from "./recording";
 
 const MAX_SESSION_ID_LENGTH = 200;
 
-/** The share of the project's sessions admitted to session recording. */
+/**
+ * The share of the project's sessions admitted to session recording: the
+ * largest rate of its session rules on the allowlist, the experiment's rate off it.
+ */
 export async function resolveSessionDispatchSamplingRate(
   projectId: string,
 ): Promise<number> {
   if (!isEventsDispatchEnabled()) return 0;
+  if (isSessionExperimentProject(projectId))
+    return getSessionExperimentSamplingRate();
   try {
     return await getSessionEvalsProcessingSampling(projectId);
   } catch (error) {

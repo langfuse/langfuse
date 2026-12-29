@@ -819,6 +819,7 @@ export { scoresTableUiColumnDefinitionsFromEvents } from "./tableMappings/mapSco
 export { datasetRunItemsTableUiColumnDefinitions } from "./tableMappings/mapDatasetRunItemsTable";
 export { mapDatasetRunItemFilterColumn } from "./tableMappings/mapDatasetRunItemsTable";
 export { AI_GATEWAY_INSTRUMENTATION_SCOPE_NAME } from "./otel/OtelIngestionProcessor";
+export { withoutPublicFlags } from "./otel/withoutPublicFlags";
 export { type OtelIngestionProcessorConfig } from "./otel/OtelIngestionProcessor";
 export { type ResourceSpan } from "./otel/OtelIngestionProcessor";
 export { OtelIngestionProcessor } from "./otel/OtelIngestionProcessor";

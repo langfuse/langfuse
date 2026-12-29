@@ -445,7 +445,8 @@ export const ruleRouter = createTRPCRouter({
           .number()
           .int()
           .min(TRACE_IDLE_MS_MIN)
-          .max(TRACE_IDLE_MS_MAX),
+          .max(TRACE_IDLE_MS_MAX)
+          .nullable(),
       }),
     )
     .mutation(({ input, ctx }) => {
@@ -469,7 +470,8 @@ export const ruleRouter = createTRPCRouter({
           .number()
           .int()
           .min(SESSION_IDLE_MS_MIN)
-          .max(SESSION_IDLE_MS_MAX),
+          .max(SESSION_IDLE_MS_MAX)
+          .nullable(),
       }),
     )
     .mutation(({ input, ctx }) => {

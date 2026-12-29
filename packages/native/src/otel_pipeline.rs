@@ -261,6 +261,8 @@ pub struct FinalizedOtelEvent {
     /// Estimated dispatch weight after field overflow, present only for rows of sampled traces
     /// or sampled sessions.
     pub serialized_event_bytes: Option<f64>,
+    /// The row's session ID, present only when `sessionActivityIds` is given.
+    pub session_id: Option<String>,
 }
 
 #[napi(object, object_from_js = false)]
@@ -467,7 +469,8 @@ impl RustOtelBatch {
     /// oversized-field upload requests. With `evaluationFilterColumns`, the batch keeps an
     /// evaluation snapshot of every row and returns those columns of each as filter rows.
     /// Rows whose trace is in `traceActivityIds` or whose session is in `sessionActivityIds`
-    /// get `serializedEventBytes`.
+    /// get `serializedEventBytes`. With `sessionActivityIds`, even an empty list, every row
+    /// with a session returns its `sessionId`.
     #[napi(
         ts_args_type = "mediaResults: OtelMediaResolution[], lookups: EncodedOtelLookups, overflowLimitBytes: number | undefined, evaluationFilterColumns: string[] | undefined, traceActivityIds?: string[], sessionActivityIds?: string[]",
         ts_return_type = "Promise<OtelCompletion>"

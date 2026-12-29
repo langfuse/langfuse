@@ -14,6 +14,10 @@ import {
 } from "../dispatcher";
 import { toLimit } from "../trace/batchSelection";
 import { isSessionDispatchEnabled, sessionDispatchConfig } from "./config";
+import {
+  isExperimentSession,
+  SESSION_EXPERIMENT_JOB_PRIORITY,
+} from "./experiment";
 import { sessionMaps } from "./recording";
 
 type DispatchedSession = z.infer<typeof EventsDispatchSessionSchema>;
@@ -155,7 +159,12 @@ export class SessionDispatcher extends EventsDispatcher<
         name: QueueJobs.EventsDispatchSessionJob,
         payload: { sessions },
       },
-      { jobId: id },
+      {
+        jobId: id,
+        priority: sessions.every(isExperimentSession)
+          ? SESSION_EXPERIMENT_JOB_PRIORITY
+          : undefined,
+      },
     );
     recordDistribution("langfuse.session_dispatch.batch_size", batch.length);
     recordIncrement("langfuse.session_dispatch.dispatched_batches", 1, {

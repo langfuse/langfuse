@@ -3,7 +3,6 @@ import type { FilterState } from "@langfuse/shared";
 
 import { ErrorBoundary } from "@sentry/nextjs";
 
-import { Callout } from "@/src/components/design-system/Callout/Callout";
 import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import { EmptyState } from "@/src/components/illustrations/EmptyState/EmptyState";
 import { SampleHeader } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleHeader/SampleHeader";
@@ -222,31 +221,21 @@ function SessionSampleMessages({
   const state = getTranscriptState({ isLoading, data });
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="shrink-0 px-3 pt-3">
-        <Callout variant="info" align="top" actions={[]}>
-          <p>
-            Session evaluators run once a session has been idle for the
-            project&apos;s idle time.
-          </p>
-        </Callout>
-      </div>
-      <ErrorBoundary
-        fallback={
-          <div className="text-muted-foreground p-3 text-sm">
-            Unprocessable content.
-          </div>
-        }
-      >
-        <TraceMessagesView.Transcript
-          source={{ id: session.sessionId, name: null }}
-          transcript={data?.transcript}
-          state={state}
-          embedded
-          threadLabels
-        />
-      </ErrorBoundary>
-    </div>
+    <ErrorBoundary
+      fallback={
+        <div className="text-muted-foreground p-3 text-sm">
+          Unprocessable content.
+        </div>
+      }
+    >
+      <TraceMessagesView.Transcript
+        source={{ id: session.sessionId, name: null }}
+        transcript={data?.transcript}
+        state={state}
+        embedded
+        threadLabels
+      />
+    </ErrorBoundary>
   );
 }
 

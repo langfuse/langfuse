@@ -13,8 +13,8 @@ exports[`golden: topics lookups > counts matching traces without returning examp
     "sql": "SELECT uniqCombined(e.trace_id) AS matched
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time < {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time < {param3:DateTime64(3, 'UTC')})
     AND (NOT startsWith(e.environment, 'langfuse'))
     AND (e.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
     AND (e.trace_id != '')",
@@ -301,8 +301,8 @@ exports[`golden: topics lookups > samples matching traces and checks pinned summ
     "sql": "SELECT uniqCombined(e.trace_id) AS matched
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time < {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time < {param3:DateTime64(3, 'UTC')})
     AND (NOT startsWith(e.environment, 'langfuse'))
     AND (e.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
     AND (e.trace_name IN ({param4:Array(String)}))
@@ -328,8 +328,8 @@ WHERE (e.project_id = {param1:String})
     toUnixTimestamp64Milli(min(e.start_time)) AS startMs
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time < {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time < {param3:DateTime64(3, 'UTC')})
     AND (NOT startsWith(e.environment, 'langfuse'))
     AND (e.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
     AND (e.trace_name IN ({param4:Array(String)}))
@@ -393,8 +393,8 @@ WHERE (project_id = {param1:String})
             SELECT e.trace_id AS id
             FROM events_core AS e
             WHERE (e.project_id = {param10:String})
-                AND (e.start_time >= {param11:DateTime64(6)})
-                AND (e.start_time < {param12:DateTime64(6)})
+                AND (e.start_time >= {param11:DateTime64(3, 'UTC')})
+                AND (e.start_time < {param12:DateTime64(3, 'UTC')})
                 AND (NOT startsWith(e.environment, 'langfuse'))
                 AND (e.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
                 AND (e.trace_name IN ({param13:Array(String)}))

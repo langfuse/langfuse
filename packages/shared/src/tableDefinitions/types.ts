@@ -72,12 +72,11 @@ export type OptionsDefinition = SingleValueOption | MultiValueOption;
  */
 export type PostgresEnum = { typeName: string; values: readonly string[] };
 
-export type ColumnDefinition =
+type ColumnShape =
   | {
       name: string;
       id: string;
       type: "number" | "string" | "datetime" | "boolean" | "null";
-      internal: string;
       nullable?: boolean;
       aliases?: string[];
       /** Step for number inputs (e.g. 1 for integers). Defaults to 0.01 in UI. */
@@ -91,7 +90,6 @@ export type ColumnDefinition =
       name: string;
       id: string;
       type: "positionInTrace";
-      internal: string;
       nullable?: boolean;
       aliases?: string[];
     }
@@ -100,7 +98,6 @@ export type ColumnDefinition =
       id: string;
       type: "stringOptions";
       options: Array<SingleValueOption>;
-      internal: string;
       nullable?: boolean;
       aliases?: string[]; // Used for backward compatibility with legacy column names, e.g. "traces.name" → "traces.traceName"
       /** Set when `internal` is a Postgres enum column; option filters then compare it as the enum. */
@@ -111,7 +108,6 @@ export type ColumnDefinition =
       id: string;
       type: "arrayOptions";
       options: Array<SingleValueOption>;
-      internal: string;
       nullable?: boolean;
       aliases?: string[];
     }
@@ -119,7 +115,6 @@ export type ColumnDefinition =
       name: string;
       id: string;
       type: "stringObject" | "numberObject" | "booleanObject";
-      internal: string;
       keyOptions?: Array<string>;
       /** A metadata column whose rows also offer numeric comparisons (`numberObject`). */
       numericValues?: boolean;
@@ -131,10 +126,18 @@ export type ColumnDefinition =
       id: string;
       type: "categoryOptions";
       options: Array<MultiValueOption>;
-      internal: string;
       nullable?: boolean;
       aliases?: string[];
     };
+
+/**
+ * A filterable UI column: what the filter UI and the filter-state parser read.
+ * It need not carry `internal`; the events columns don't.
+ */
+export type UiColumnDefinition = ColumnShape & { internal?: string };
+
+/** A UI column whose filters render `internal`, its SQL expression. */
+export type ColumnDefinition = ColumnShape & { internal: string };
 
 export const tableNames = [
   "traces",

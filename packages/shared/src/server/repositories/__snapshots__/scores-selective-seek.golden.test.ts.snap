@@ -311,7 +311,7 @@ exports[`scores selective-seek: emitted SQL > trace filter joins traces and alia
     (
         SELECT
             e.trace_id AS id,
-            COALESCE(
+            coalesce(
                 nullIf(e.trace_name, ''),
                 if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
             ) AS name,
@@ -319,14 +319,14 @@ exports[`scores selective-seek: emitted SQL > trace filter joins traces and alia
             e.tags AS tags
         FROM events_core AS e
         WHERE (e.project_id = {param1:String})
-            AND (COALESCE(nullIf(e.trace_name, ''), if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)) IS NOT NULL)
+            AND (coalesce(nullIf(e.trace_name, ''), if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)) IS NOT NULL)
             AND (e.is_deleted = 0)
             AND (e.trace_id IN (
                 SELECT s.trace_id
                 FROM scores AS s
                 WHERE s.project_id = {param1:String}
             ))
-            AND (COALESCE(nullIf(e.trace_name, ''), if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)) = {param2:String})
+            AND (coalesce(nullIf(e.trace_name, ''), if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)) = {param2:String})
         LIMIT 1 BY e.trace_id
     )
 SELECT

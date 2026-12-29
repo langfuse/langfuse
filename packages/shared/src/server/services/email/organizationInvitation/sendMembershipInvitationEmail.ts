@@ -1,5 +1,5 @@
 import { render } from "@react-email/render";
-import { createMailTransport } from "../transport";
+import { createMailTransport, getEmailSender } from "../transport";
 
 import { MembershipInvitationTemplate } from "./MembershipInvitationEmailTemplate";
 import { logger } from "../../../logger";
@@ -78,7 +78,7 @@ export const sendMembershipInvitationEmail = async ({
 
     await mailer.sendMail({
       to,
-      from: `Langfuse <${env.EMAIL_FROM_ADDRESS}>`,
+      from: getEmailSender(env.EMAIL_FROM_ADDRESS),
       subject: `${inviterName} invited you to join the "${orgName}" organization on Langfuse`,
       html: htmlTemplate,
     });
