@@ -1872,15 +1872,14 @@ describe("unified annotation targets", () => {
     ).toBeInTheDocument();
   });
 
-  it("keeps saved comment deletion enabled on archived configs when scores:save is granted", async () => {
-    const archivedConfig = { ...defaultConfig, isArchived: true };
+  it("disables saved comment deletion when scores:save is missing or the config is archived", async () => {
     const savedScore = {
       ...serverQualityScore(),
       observationId: null,
       traceId: "trace-1",
       metadata: "{}",
     };
-    const renderArchivedForm = () => (
+    const renderScoreForm = (config: ScoreConfigDomain) => (
       <AnnotationForm
         scoreTarget={{ type: "trace", traceId: "trace-1" }}
         serverScores={[savedScore]}
@@ -1890,20 +1889,22 @@ describe("unified annotation targets", () => {
           source: "AnnotationQueue",
           isV4: true,
         }}
-        configSelection={{ mode: "fixed", configs: [archivedConfig] }}
+        configSelection={{ mode: "fixed", configs: [config] }}
       />
     );
 
     mocks.hasScoreSaveAccess = true;
-    const view = renderContent(renderArchivedForm());
+    const view = renderContent(
+      renderScoreForm({ ...defaultConfig, isArchived: true }),
+    );
     fireEvent.click(screen.getByTitle("Add or view score comment"));
-    const authorizedDialog = await screen.findByRole("dialog");
-    expect(within(authorizedDialog).getByRole("textbox")).toBeDisabled();
-    expect(within(authorizedDialog).getByRole("button")).toBeEnabled();
+    const archivedDialog = await screen.findByRole("dialog");
+    expect(within(archivedDialog).getByRole("textbox")).toBeDisabled();
+    expect(within(archivedDialog).getByRole("button")).toBeDisabled();
 
     view.unmount();
     mocks.hasScoreSaveAccess = false;
-    renderContent(renderArchivedForm());
+    renderContent(renderScoreForm(defaultConfig));
     fireEvent.click(screen.getByTitle("Add or view score comment"));
     const restrictedDialog = await screen.findByRole("dialog");
     expect(within(restrictedDialog).getByRole("textbox")).toBeDisabled();
