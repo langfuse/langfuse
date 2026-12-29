@@ -35,6 +35,7 @@ import {
   eventsTableUiColumnDefinitions,
   TRACE_SCORES_JOIN_ALIAS,
 } from "../tableMappings/mapEventsTable";
+import { OBSERVATIONS_TO_TRACE_INTERVAL_DAYS } from "./constants";
 
 const LEGACY_SCORE_FILTER_COLUMNS: Partial<
   Record<EventsTableFilterState[number]["type"], string>
@@ -191,6 +192,14 @@ export const startTimeFromOf = (bounds: StartTimeBounds): string | null =>
   bounds.from === undefined
     ? null
     : convertDateToClickhouseDateTime(new Date(bounds.from));
+
+/** Earliest start_time an observation of a trace anchored at `anchor` can have. */
+export function observationsToTraceLowerBound(anchor: Date): Date {
+  return new Date(
+    anchor.getTime() -
+      OBSERVATIONS_TO_TRACE_INTERVAL_DAYS * 24 * 60 * 60 * 1000,
+  );
+}
 
 /**
  * `filter` without its `positionInTrace` leaves. They select events by their

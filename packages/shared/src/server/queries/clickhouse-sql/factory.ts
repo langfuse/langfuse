@@ -27,7 +27,7 @@ import {
   NullFilter,
 } from "./clickhouse-filter";
 import { assertValidFtsMatchFilter, isFtsEventsTable } from "./fts";
-import { eventsFieldLowering } from "../../repositories/events-predicate-fields";
+import { EVENTS_FIELD_LOWERINGS } from "../../repositories/events-predicate-fields";
 import { resolveLegacyScoreFilterColumn } from "../../repositories/events-row-selection";
 
 class QueryBuilderError extends Error {
@@ -191,8 +191,8 @@ const resolveNullFilterEmptiness = (
   const lowering =
     column.eventsFieldId === undefined
       ? undefined
-      : eventsFieldLowering(column.eventsFieldId);
-  if (lowering && lowering.kind !== "metadata") {
+      : EVENTS_FIELD_LOWERINGS[column.eventsFieldId];
+  if (lowering) {
     return {
       emptyEqualsNull:
         column.emptyEqualsNull ||

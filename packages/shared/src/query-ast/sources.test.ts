@@ -26,6 +26,7 @@ const FIELDS_WITHOUT_FILTER_COLUMN = [
   "skillFilesLoaded",
   "skillNames",
   "skillVersions",
+  "traceIsPublic",
 ];
 
 const mappingSelect = (column: string) => {

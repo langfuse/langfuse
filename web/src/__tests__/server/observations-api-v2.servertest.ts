@@ -13,6 +13,7 @@ import {
   GetObservationsV2Response,
   encodeCursor,
 } from "@/src/features/public-api/types/observations";
+import { entitlementAccess } from "@langfuse/shared";
 import { randomUUID } from "crypto";
 import { env } from "@/src/env.mjs";
 import waitForExpect from "wait-for-expect";
@@ -105,6 +106,73 @@ describe("/api/public/v2/observations API Endpoint", () => {
       expect(
         response.body.data.map((observation) => observation.id),
       ).not.toContain(oldId);
+    });
+
+    it("finds shared traces beyond the Core data access window only with traceIsPublic = true", async () => {
+      const fixture = await createOrgProjectAndApiKey({ plan: "Core" });
+      const coreDataAccessDays = Number(
+        entitlementAccess["cloud:core"].entitlementLimits["data-access-days"],
+      );
+      const startTime =
+        Date.now() - (coreDataAccessDays + 30) * 24 * 60 * 60 * 1000;
+      const sharedTraceId = randomUUID();
+      const [publicId, childId, unsharedId] = [
+        randomUUID(),
+        randomUUID(),
+        randomUUID(),
+      ];
+      const createObservation = (
+        id: string,
+        traceId: string,
+        isPublic: boolean,
+      ) =>
+        createEvent({
+          id,
+          span_id: id,
+          trace_id: traceId,
+          project_id: fixture.projectId,
+          name: `shared-${id}`,
+          type: "SPAN",
+          level: "DEFAULT",
+          public: isPublic,
+          start_time: startTime * 1000,
+          end_time: startTime * 1000 + 1_000,
+        });
+      await createEventsCh([
+        createObservation(publicId, sharedTraceId, true),
+        // Not public itself, but part of the shared trace.
+        createObservation(childId, sharedTraceId, false),
+        createObservation(unsharedId, randomUUID(), false),
+      ]);
+      const idsFor = async (filter?: {
+        operator: "=" | "<>";
+        value: boolean;
+      }) => {
+        const query = filter
+          ? `?filter=${encodeURIComponent(
+              JSON.stringify([
+                { column: "traceIsPublic", type: "boolean", ...filter },
+              ]),
+            )}`
+          : "";
+        const response = await makeZodVerifiedAPICall(
+          GetObservationsV2Response,
+          "GET",
+          `/api/public/v2/observations${query}`,
+          undefined,
+          fixture.auth,
+        );
+        return response.body.data.map((observation) => observation.id).sort();
+      };
+
+      expect(await idsFor({ operator: "=", value: true })).toEqual(
+        [publicId, childId].sort(),
+      );
+      expect(await idsFor({ operator: "<>", value: false })).toEqual(
+        [publicId, childId].sort(),
+      );
+      expect(await idsFor()).toEqual([]);
+      expect(await idsFor({ operator: "=", value: false })).toEqual([]);
     });
 
     it("allows legacy v1 contains filters on IO", async () => {
@@ -258,6 +326,15 @@ describe("/api/public/v2/observations API Endpoint", () => {
           type: "number",
           operator: ">",
           value: 1,
+        },
+      ],
+      [
+        "null traceIsPublic",
+        {
+          column: "traceIsPublic",
+          type: "null",
+          operator: "is null",
+          value: "",
         },
       ],
     ])("returns 400 for a %s advanced filter", async (_name, filter) => {

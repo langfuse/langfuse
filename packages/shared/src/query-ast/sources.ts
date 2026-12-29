@@ -193,6 +193,9 @@ export const eventsPredicateSource = {
     field("skillFilesLoaded", "Loaded Skill Files", "arrayOptions"),
     field("skillNames", "Skill Names", "arrayOptions"),
     field("skillVersions", "Skill Versions", "arrayOptions"),
+    // Public API only: true when any event of the trace is public. No filter
+    // UI offers it, since it lifts the API's data access window.
+    field("traceIsPublic", "Trace Is Public", "boolean"),
   ],
   searchScopes: {
     id: ["span_id", "name", "trace_name", "user_id", "session_id", "trace_id"],
