@@ -83,6 +83,7 @@ import { EditDialogDashboardContent } from "@/src/features/dashboard/components/
 import { DialogController } from "@/src/components/ui/dialog";
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
 import { useDashboardUrlFilters } from "@/src/features/dashboard/hooks/useDashboardUrlFilters";
+import { useWidgetFilters } from "@/src/features/dashboard/hooks/useWidgetFilters";
 import { withoutQueryParam } from "@/src/features/dashboard/lib/dashboardUrlFilters";
 import {
   DASHBOARD_AGGREGATION_OPTIONS,
@@ -298,6 +299,10 @@ function DashboardDetailView({
   const filtersAtSaveRef = useRef<FilterState | null>(null);
   const currentFiltersRef = useRef(currentFilters);
   currentFiltersRef.current = currentFilters;
+  const { widgetFilters, onFiltersEdit } = useWidgetFilters(
+    currentFilters,
+    setCurrentFilters,
+  );
 
   // Date range state - use the hook for all date range logic
   const { timeRange, setTimeRange } = useDashboardDateRange({
@@ -337,8 +342,8 @@ function DashboardDetailView({
     [selectedEnvironments],
   );
   const gridFilterState: FilterState = useMemo(
-    () => [...currentFilters, ...environmentFilter],
-    [currentFilters, environmentFilter],
+    () => [...widgetFilters, ...environmentFilter],
+    [widgetFilters, environmentFilter],
   );
 
   // Check if current filters differ from saved filters
@@ -1519,16 +1524,16 @@ function DashboardDetailView({
         dashboardId,
         fromIso: absoluteTimeRange?.from?.toISOString() ?? "",
         toIso: absoluteTimeRange?.to?.toISOString() ?? "",
-        filters: currentFilters,
+        filters: widgetFilters,
         environments: selectedEnvironments,
       }),
     [
       absoluteTimeRange?.from,
       absoluteTimeRange?.to,
-      currentFilters,
       dashboardId,
       projectId,
       selectedEnvironments,
+      widgetFilters,
     ],
   );
 
@@ -1708,7 +1713,7 @@ function DashboardDetailView({
                           <FilterInput
                             columns={filterColumns}
                             value={currentFilters}
-                            onChange={setCurrentFilters}
+                            onChange={onFiltersEdit}
                             onAnalyticsEvent={onFilterAnalyticsEvent}
                           />
                         </>
