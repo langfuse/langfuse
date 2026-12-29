@@ -79,6 +79,7 @@ The gate and the tuning constants live in [config.ts](config.ts) (`traceDispatch
 - `QUEUE_CONSUMER_EVENTS_DISPATCH_QUEUE_IS_ENABLED` (default on; worker-cpu only on Langfuse Cloud) consumes `events-dispatch-queue`, one job at a time, and runs the dispatcher. Its ClickHouse read settings (60 s limit, 2 threads, block size 512), pending-bytes cap and upload concurrency are constants in `trace/consumer.ts`.
 - `LANGFUSE_EVENTS_DISPATCH_MAX_BATCH_SIZE` (default 120, at most 1,000) caps traces per events-dispatch job.
 - `LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS` (default 1,000,000, positive integer) caps the UTF-16 length of the stored V1 trace transcript JSON envelope; set on both worker and web.
+- `LANGFUSE_EVENTS_DISPATCH_SESSION_SAMPLING_RATE_EXPERIMENTAL` (0 to 1, default 0) turns on the [session load experiment](#session-load-experiment).
 - A project's `tracing_readiness_settings.trace_idle_ms` overrides the default idle time (10 minutes, 2 in DEV). Saving refreshes its cache; failed reads fall back to the default.
 
 Rule sampling is deterministic by trace ID. Consumers recheck active Topics settings and the rule's sample before reading ClickHouse.
@@ -136,6 +137,15 @@ The dispatcher closes a job before its summed byte estimates would exceed `event
 After hydration, a trace whose retained byte estimate exceeds `eventsDispatchConfig.maxTraceBytes` (50 MiB) is never queued or read. The dispatcher acknowledges it like a dispatched trace, increments `langfuse.trace_dispatch.excluded_traces` tagged with `reason:serialized_bytes|start_too_old`, and logs `Trace dispatch excluded trace` at warn level with `projectId`, `traceId`, `reason` and the byte estimate. Group that log by `@projectId` to find repeat offenders. Activity after the acknowledgement starts a new pending window that is evaluated again using its retained cumulative estimates, so a trace that keeps growing may be logged more than once. Traces with unknown estimates are never excluded.
 
 Events dispatch streams full `events_full` payloads through `getEventsDispatchEventStream` in `@langfuse/shared`. Exact `(projectId, traceId)` pairs protect tenant boundaries; project, trace hash and a shared outer time window prune reads. Each selected trace also gets its own interval, so unrelated batch companions cannot widen the payload returned for that trace. `TRACE_QUERY_BUFFER_MS` pads each recorded interval by two minutes on both sides. This fixed margin neither waits for arrivals nor guarantees trace completeness; repeated intervals for the same pair form a union without duplicating rows. Queries use response compression and chunked multipart parameters for up to 10,000 UUID-sized trace/project IDs. The read timeout fails the job rather than accepting partial results. Beyond the dispatcher's weight budgets and trace exclusion, this does not cap observation count, query memory or dispatcher snapshot memory.
+
+## Session load experiment
+
+`LANGFUSE_EVENTS_DISPATCH_SESSION_SAMPLING_RATE_EXPERIMENTAL` measures what session dispatch costs before session evals are open to every project. It applies only to projects off the session evals allowlist; allowlisted projects keep the rate of their own rules. All of it lives behind [session/experiment.ts](session/experiment.ts).
+
+- **Recording:** a sampled session records the marker `__session_dispatch_experiment__` on every span, and its session rules are not fetched. It never records a rule ID: the consumer does not check the allowlist, so a real one would start a real eval.
+- **Consumer:** marker sessions skip the rule lookup and are read and assembled under the same row, byte and character limits. They end as `outcome:built` in `langfuse.events_dispatch.session_outcomes`, with no stored transcript, execution or eval job, and record the same `langfuse.session_dispatch` distributions as other sessions. A session holding both the marker and rule IDs counts as a marker session.
+- **Queue priority:** a job that holds only marker sessions gets the BullMQ priority `SESSION_EXPERIMENT_JOB_PRIORITY`. BullMQ runs jobs without a priority first, so waiting trace jobs and jobs with a real session run ahead of it; a job that already runs is not interrupted. These jobs count in `langfuse.queue.events_dispatch.depth` but not in `queue_waiting_head_age_ms`. A shortage of consumers shows first in their own wait time (`job_type:session`).
+- **Turning it off:** at 0, nothing new is recorded, and sessions already recorded end as `outcome:skipped, reason:experiment_off` before ClickHouse, without those distributions. Without an allowlisted project, session dispatch stops entirely and queued jobs count as `lost`.
 
 ## Input storage
 

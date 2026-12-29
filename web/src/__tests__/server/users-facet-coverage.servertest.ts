@@ -20,7 +20,7 @@ import {
   usersFilterConfig,
 } from "@/src/features/filters/config/users-config";
 import type { FilterConfig } from "@/src/features/filters/lib/filter-config";
-import { type ColumnDefinition, type FilterState } from "@langfuse/shared";
+import { type UiColumnDefinition, type FilterState } from "@langfuse/shared";
 import {
   createEvent,
   createEventsCh,
@@ -53,7 +53,7 @@ type Facet = FilterConfig["facets"][number];
  */
 function buildFilter(
   facet: Facet,
-  columnDefinitions: ColumnDefinition[],
+  columnDefinitions: UiColumnDefinition[],
 ): FilterState {
   const column = facet.column;
   const colType = columnDefinitions.find(

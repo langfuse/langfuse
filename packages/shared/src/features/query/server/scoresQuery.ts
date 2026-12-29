@@ -309,9 +309,7 @@ function scoresWhere(scope: ScoresSourceScope, joined: ScoreRelation[]) {
     ),
     ...scoreWindowAndSegment(scope),
     ...(joined.includes(SCORE_OBSERVATIONS)
-      ? withinConditions(eb, column("e.start_time"), scope.window, {
-          bind: "utc",
-        })
+      ? withinConditions(eb, column("e.start_time"), scope.window)
       : []),
     ...(semiJoinsTraces ? [traceSemiJoin(scope)] : []),
   ];
@@ -401,9 +399,7 @@ function lowerScoreFilters(filters: ScoresFilter[]) {
 function scoreWindowAndSegment({ window, segments }: ScoresSourceScope) {
   const eb = scoresExpressionBuilder();
   return [
-    ...withinConditions(eb, column("scores.timestamp"), window, {
-      bind: "utc",
-    }),
+    ...withinConditions(eb, column("scores.timestamp"), window),
     ...segments.flatMap((segment) =>
       lowerFieldCondition(eb, SEGMENT_FILTER, conditionFromFilter(segment)),
     ),
