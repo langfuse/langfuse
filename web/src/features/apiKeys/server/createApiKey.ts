@@ -4,7 +4,6 @@ import {
   ForbiddenError,
   hasEntitlementBasedOnPlan,
   InvalidRequestError,
-  LangfuseNotFoundError,
   StringNoHTML,
 } from "@langfuse/shared";
 import { type SystemRole } from "@langfuse/shared/src/db";
@@ -92,7 +91,7 @@ export async function createApiKey({
   input: CreateApiKeyInput;
 }) {
   assertRoleOfferedForScope(input);
-  authorizeCreate(ctx, input);
+  assertCreateAccess(ctx, input);
   assertCanGrantOwnership(ctx, input);
   return withTransaction(ctx, async (txCtx, tx) => {
     const created = await apiKeyRepository.createApiKey(tx, {
@@ -139,15 +138,15 @@ function rolesForScope(scope: CreateApiKeyInput["scope"]): SystemRole[] {
   }
 }
 
-/** authorizeCreate throws a 401, 403, or 404 unless the caller may create the key */
-function authorizeCreate(ctx: ServerContext, input: CreateApiKeyInput) {
+/** assertCreateAccess throws a 401 or 403 unless the caller may create the key */
+function assertCreateAccess(ctx: ServerContext, input: CreateApiKeyInput) {
   switch (input.scope) {
     case "PROJECT":
-      assertProjectInOrg(ctx.principal, input);
       return assertAccess({
         ctx,
         action: "apiKeys:CUD",
         projectId: input.projectId,
+        orgId: input.orgId,
       });
     case "ORGANIZATION":
       assertAccess({
@@ -177,17 +176,6 @@ function grantsOrgOwnership(role: SystemRole): boolean {
   );
 }
 
-/** assertProjectInOrg throws a 404 unless the project belongs to the claimed organization; admins reach every project */
-function assertProjectInOrg(
-  principal: Principal,
-  { orgId, projectId }: Extract<CreateApiKeyInput, { scope: "PROJECT" }>,
-) {
-  if (principal.kind === "admin") return;
-  const org = principal.organizations.find((org) => org.orgId === orgId);
-  if (org?.projectIds.includes(projectId)) return;
-  throw new LangfuseNotFoundError("Project not found");
-}
-
 /** assertAdminApiEntitlement throws a 403 unless the organization's plan includes organization-scoped keys */
 function assertAdminApiEntitlement(principal: Principal, orgId: string) {
   if (principal.kind === "admin") return;
@@ -207,15 +195,16 @@ function assertOwnUserKey(
     action: "organizationSettings:read",
     orgId: input.orgId,
   });
-  if (principalUserId(ctx.principal) === input.userId) return;
+  if (isUser(ctx, input.userId)) return;
   throw new ForbiddenError(userKeyOwnerOnly);
 }
 
-/** principalUserId is the user a signed-in or ephemeral principal acts as */
-function principalUserId(principal: Principal): string | undefined {
-  if (principal.kind === "user") return principal.user.id;
-  if (principal.kind === "ephemeral") return principal.userId;
-  return undefined;
+/** isUser reports whether a signed-in or ephemeral principal acts as the user */
+function isUser(ctx: ServerContext, userId: string): boolean {
+  const { principal } = ctx;
+  if (principal.kind === "user") return principal.user.id === userId;
+  if (principal.kind === "ephemeral") return principal.userId === userId;
+  return false;
 }
 
 /** toScopeId maps the input's scope to the repository's scope id */
