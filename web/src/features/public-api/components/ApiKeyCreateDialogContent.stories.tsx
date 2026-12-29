@@ -9,13 +9,9 @@ import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { FUTURE_EXPIRATION_ERROR } from "@/src/features/public-api/constants/apiKeyCreateErrors";
 import { ApiKeyCreateDialogContent } from "./ApiKeyCreateDialogContent";
 
-const sessionWithRoleSelection = {
+const storySession = {
   ...createSession({
     expires: "2999-01-01T00:00:00.000Z",
-    environment: {
-      apiKeyProjectRoleSelectionEnabled: true,
-      apiKeyOrgRoleSelectionEnabled: true,
-    },
   }),
   user: null,
   principal: undefined,
@@ -26,7 +22,7 @@ const meta = preview.meta({
   component: ApiKeyCreateDialogContent,
   decorators: [
     (Story) => (
-      <SessionProvider session={sessionWithRoleSelection}>
+      <SessionProvider session={storySession}>
         <Dialog open onOpenChange={fn()}>
           <Story />
         </Dialog>
@@ -122,24 +118,6 @@ export const OrganizationScope = meta.story({
     onSubmit: fn(),
     isPending: false,
   },
-});
-
-export const WithoutRoleSelection = meta.story({
-  args: {
-    type: "form",
-    scope: "project",
-    onSubmit: fn(),
-    isPending: false,
-  },
-  decorators: [
-    (Story) => (
-      <SessionProvider session={null}>
-        <Dialog open onOpenChange={fn()}>
-          <Story />
-        </Dialog>
-      </SessionProvider>
-    ),
-  ],
 });
 
 const SECRET_KEY = "sk-lf-4d164bc4-3275-43dd-8b18-150e006da4e7";

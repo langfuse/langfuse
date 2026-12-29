@@ -7,7 +7,7 @@ import {
   logger,
   redis,
 } from "@langfuse/shared/src/server";
-import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import { deleteApiKeys } from "@/src/features/apiKeys/server/fns/deleteApiKeys";
 import { withPrisma } from "@/src/features/context/withPrisma";
 import { withTransaction } from "@/src/features/context/withTransaction";
 import { adminContext } from "@/src/features/auth/policy/contextResolver";

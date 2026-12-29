@@ -18,6 +18,8 @@ export function useDashboardDateRange(
      * picker is transient editor state — see {@link useGlobalDateRange}.
      */
     persistAsDefault?: boolean;
+    /** The viewed dashboard's saved default range, as a `dateRange` token. */
+    dashboardDefault?: string | null;
   } = {},
 ): UseDashboardDateRangeOutput {
   return useGlobalDateRange({
@@ -26,5 +28,6 @@ export function useDashboardDateRange(
       options.defaultRelativeAggregation ??
       DEFAULT_DASHBOARD_AGGREGATION_SELECTION,
     persistAsDefault: options.persistAsDefault,
+    viewDefault: options.dashboardDefault,
   });
 }

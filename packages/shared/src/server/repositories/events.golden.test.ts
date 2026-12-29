@@ -87,7 +87,10 @@ import {
 import { agentScopeConditions } from "../../features/agentScope/server/agentScopeConditions";
 import { TRACE_AGGREGATION_SQL } from "./events-selects";
 import { getEventsStreamForEval } from "./events-stream";
-import { getEventsDispatchEventStream } from "./events-dispatch";
+import {
+  getEventsDispatchEventStream,
+  getEventsDispatchSessionEventStream,
+} from "./events-dispatch";
 import { ALL_SESSION_EVENTS_FIELDS } from "../queries/clickhouse-sql/event-query-builder";
 import { buildEventsBlobExportStreamQuery } from "../queries/clickhouse-sql/events-stream-query";
 import { buildEventsBatchExportFormattedQuery } from "../queries/clickhouse-sql/events-batch-export-format";
@@ -586,11 +589,12 @@ describeGolden("golden: events metadata map and session resolution", () => {
   });
 
   it("getEventsForAnalyticsIntegrations", async () => {
+    // One day, the longest window the analytics integrations accept.
     for await (const _ of getEventsForAnalyticsIntegrations(
       FIXED_PROJECT_ID,
       "golden-project-name",
-      FIXED_FROM_TIMESTAMP,
       FIXED_START_TIME,
+      FIXED_TO_TIMESTAMP,
     )) {
       // The harness streams no rows.
     }
@@ -629,6 +633,20 @@ describeGolden("golden: events metadata map and session resolution", () => {
         },
       ],
     })) {
+      // The harness streams no rows.
+    }
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("getEventsDispatchSessionEventStream", async () => {
+    for await (const _ of getEventsDispatchSessionEventStream(
+      FIXED_SESSION_IDS.map((sessionId) => ({
+        projectId: FIXED_PROJECT_ID,
+        sessionId,
+        minStart: FIXED_FROM_TIMESTAMP.getTime(),
+        maxStart: FIXED_START_TIME.getTime(),
+      })),
+    )) {
       // The harness streams no rows.
     }
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
@@ -1199,6 +1217,9 @@ describeGolden("golden: events trace aggregation family", () => {
 });
 
 describeGolden("golden: events export streams family", () => {
+  // Every export reads FIXED_START_TIME to FIXED_TO_TIMESTAMP: one day, within
+  // the blob export's 7-day window cap.
+
   // The harness only records a stream's query once it is iterated.
   async function drain(rows: AsyncIterable<unknown>) {
     for await (const _ of rows) {
@@ -1210,7 +1231,7 @@ describeGolden("golden: events export streams family", () => {
     await drain(
       getEventsForBlobStorageExport(
         FIXED_PROJECT_ID,
-        FIXED_FROM_TIMESTAMP,
+        FIXED_START_TIME,
         FIXED_TO_TIMESTAMP,
       ),
     );
@@ -1223,7 +1244,7 @@ describeGolden("golden: events export streams family", () => {
       await drain(
         getEventsForBlobStorageExport(
           FIXED_PROJECT_ID,
-          FIXED_FROM_TIMESTAMP,
+          FIXED_START_TIME,
           FIXED_TO_TIMESTAMP,
           [group],
         ),
@@ -1236,7 +1257,7 @@ describeGolden("golden: events export streams family", () => {
     await drain(
       getEventsForBlobStorageExport(
         FIXED_PROJECT_ID,
-        FIXED_FROM_TIMESTAMP,
+        FIXED_START_TIME,
         FIXED_TO_TIMESTAMP,
         [],
       ),
@@ -1248,7 +1269,7 @@ describeGolden("golden: events export streams family", () => {
     await drain(
       getEventsForBlobStorageExport(
         FIXED_PROJECT_ID,
-        FIXED_FROM_TIMESTAMP,
+        FIXED_START_TIME,
         FIXED_TO_TIMESTAMP,
         [...OBSERVATION_FIELD_GROUPS_FULL].reverse(),
       ),
@@ -1267,7 +1288,7 @@ describeGolden("golden: events export streams family", () => {
       await drain(
         getEventsForBlobStorageExportRaw(
           FIXED_PROJECT_ID,
-          FIXED_FROM_TIMESTAMP,
+          FIXED_START_TIME,
           FIXED_TO_TIMESTAMP,
           fieldGroups ? [...fieldGroups] : undefined,
           convertLatencyToSeconds,
@@ -1282,7 +1303,7 @@ describeGolden("golden: events export streams family", () => {
     async (convertLatencyToSeconds) => {
       await getEventsForBlobStorageExportParquet(
         FIXED_PROJECT_ID,
-        FIXED_FROM_TIMESTAMP,
+        FIXED_START_TIME,
         FIXED_TO_TIMESTAMP,
         undefined,
         convertLatencyToSeconds,
