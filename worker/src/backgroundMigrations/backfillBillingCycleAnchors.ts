@@ -48,7 +48,7 @@ export default class BackfillBillingCycleAnchors implements IBackgroundMigration
       const columnCheck = await prisma.$queryRaw<
         Array<{ column_name: string }>
       >`
-        SELECT column_name
+        SELECT column_name::text
         FROM information_schema.columns
         WHERE table_name = 'organizations'
         AND column_name = 'cloud_billing_cycle_anchor'

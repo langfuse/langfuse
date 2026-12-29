@@ -4,8 +4,10 @@
 
 import { type Prisma, PrismaClient } from "@prisma/client";
 import { env } from "process";
+import { env as sharedEnv } from "./env";
 import { logger } from "./server/logger";
 import { withPostgresApplicationName } from "./server/postgresApplicationName";
+import { createIamAuthPrismaAdapter } from "./server/postgresIamAuth";
 import { postgresConnectionRetryExtension } from "./dbConnectionRetry";
 import {
   createPostgresQueryTimingExtension,
@@ -26,12 +28,20 @@ export class PrismaClientSingleton {
   }
 }
 
+const connectionOptions = (): Pick<
+  Prisma.PrismaClientOptions,
+  "adapter" | "datasourceUrl"
+> =>
+  sharedEnv.DATABASE_AUTH_MODE === "aws-iam"
+    ? { adapter: createIamAuthPrismaAdapter(env.DATABASE_URL ?? "") }
+    : { datasourceUrl: withPostgresApplicationName(env.DATABASE_URL) };
+
 const createPrismaInstance = () => {
   const client = new PrismaClient<
     Prisma.PrismaClientOptions,
     "warn" | "error" | "query"
   >({
-    datasourceUrl: withPostgresApplicationName(env.DATABASE_URL),
+    ...connectionOptions(),
     log: [
       { emit: "event", level: "query" },
       { emit: "event", level: "error" },
