@@ -341,6 +341,7 @@ export const processEventBatch = async (
   const projectIdsToSkipS3List =
     env.LANGFUSE_SKIP_S3_LIST_FOR_OBSERVATIONS_PROJECT_IDS?.split(",") ?? [];
 
+  const queuedEvents: IngestionEventType[] = [];
   await Promise.all(
     Object.keys(sortedBatchByEventBodyId).map(async (id) => {
       const eventData = sortedBatchByEventBodyId[id];
@@ -378,6 +379,7 @@ export const processEventBatch = async (
           sampling_decision: "in",
         });
       }
+      queuedEvents.push(...eventData.data);
 
       return queue
         ? queue.add(
@@ -416,10 +418,7 @@ export const processEventBatch = async (
   if (source === "api" && authCheck.scope.ingestionLimits !== undefined) {
     await incrementIngestionLimits(authCheck.scope.ingestionLimits, {
       projectId: authCheck.scope.projectId,
-      // Events without an entity ID are not queued.
-      ...countBillableEvents(
-        Object.values(sortedBatchByEventBodyId).flatMap(({ data }) => data),
-      ),
+      ...countBillableEvents(queuedEvents),
     });
   }
 

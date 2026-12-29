@@ -8,21 +8,25 @@ import {
   UNKNOWN_INGESTION_SDK_VALUE,
 } from "../../../packages/shared/src/server/ingestion/ingestionAttribution";
 
-const { getQueueInstanceMock, queueAddMock, uploadJsonMock } = vi.hoisted(
-  () => ({
+const { getQueueInstanceMock, pfaddMock, queueAddMock, uploadJsonMock } =
+  vi.hoisted(() => ({
+    pfaddMock: vi.fn(),
     getQueueInstanceMock: vi.fn(),
     queueAddMock: vi.fn(),
     uploadJsonMock: vi.fn(),
-  }),
-);
+  }));
 
 vi.mock("../../../packages/shared/src/server/redis/redis", () => ({
-  redis: {},
+  redis: {
+    pipeline: () => ({ pfadd: pfaddMock, expireat: vi.fn(), exec: vi.fn() }),
+  },
 }));
 
 vi.mock("../../../packages/shared/src/env", () => ({
   env: {
-    LANGFUSE_INGESTION_PROCESSING_SAMPLED_PROJECTS: new Map(),
+    LANGFUSE_INGESTION_PROCESSING_SAMPLED_PROJECTS: new Map([
+      ["sampled-out", 0],
+    ]),
     LANGFUSE_INGESTION_QUEUE_DELAY_MS: 5000,
     LANGFUSE_S3_EVENT_UPLOAD_BUCKET: "event-upload",
     LANGFUSE_S3_EVENT_UPLOAD_PREFIX: "",
@@ -127,6 +131,35 @@ describe("processEventBatch", () => {
       ingestionSdkName: "python",
       ingestionSdkVersion: "3.4.0",
     });
+  });
+
+  it("counts events towards ingestion limits only when they are queued", async () => {
+    for (const projectId of ["sampled-out", "project-id"]) {
+      const authCheck = {
+        validKey: true as const,
+        scope: {
+          projectId,
+          ingestionLimits: [
+            {
+              id: "limit-id",
+              orgId: "org-id",
+              projectId: null,
+              metric: "BILLABLE_UNITS" as const,
+              interval: "DAILY" as const,
+              limitValue: 10,
+              enforcedByOrg: false,
+            },
+          ],
+        },
+      };
+      await processEventBatch([createTraceCreateEvent()], authCheck, {
+        attribution: createUnknownSdkIngestionAttribution({ authCheck }),
+      });
+    }
+
+    expect(pfaddMock.mock.calls.map(([, ...members]) => members)).toEqual([
+      ["project-id:trace-id"],
+    ]);
   });
 
   it("enqueues scores without delay while other api events keep it", async () => {
