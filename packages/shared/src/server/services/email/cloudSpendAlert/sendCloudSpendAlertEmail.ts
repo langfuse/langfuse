@@ -45,6 +45,7 @@ export const sendCloudSpendAlertEmail = async ({
     const mailer = createMailTransport(env.SMTP_CONNECTION_URL);
 
     const billingUrl = `${env.NEXTAUTH_URL}/organization/${orgId}/settings/billing`;
+    const ingestionLimitsUrl = `${env.NEXTAUTH_URL}/organization/${orgId}/settings/ingestion-limits`;
     const emailSubject = `Langfuse Spend Alert · ${orgName} reached $${threshold.toFixed(2)}`;
 
     // Send email to each recipient
@@ -56,6 +57,7 @@ export const sendCloudSpendAlertEmail = async ({
           currentSpend,
           threshold,
           billingUrl,
+          ingestionLimitsUrl,
           detectedAtUtc,
           receiverEmail: recipient,
         }),

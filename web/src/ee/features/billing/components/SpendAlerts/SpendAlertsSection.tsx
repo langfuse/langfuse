@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { Button } from "@/src/components/ui/button";
 import { Plus } from "@langfuse/icons";
 import { SPEND_ALERTS_SECTION_ID } from "@/src/ee/features/billing/constants";
@@ -27,7 +28,14 @@ export function SpendAlertsSection({ orgId }: SpendAlertsSectionProps) {
                 configured thresholds. Alerts may be delayed by up to 90
                 minutes.
               </p>
-              <p className="text-muted-foreground max-w-prose text-sm"></p>
+              <p className="text-muted-foreground max-w-prose text-sm">
+                Alerts do not stop ingestion. To cap usage,{" "}
+                <InlineButton
+                  text="configure ingestion limits"
+                  href={`/organization/${orgId}/settings/ingestion-limits`}
+                />
+                .
+              </p>
             </div>
 
             <Button onClick={() => openDialog({ mode: "create" })}>

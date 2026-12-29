@@ -71,6 +71,14 @@ export const BillingSettings = () => {
       },
     },
   );
+  const ingestionLimits = api.ingestionLimits.listByOrg.useQuery(
+    { orgId: organization?.id ?? "" },
+    {
+      enabled: Boolean(organization && hasAccess),
+      // The limits only annotate the usage card, which works without them.
+      meta: { silentAllErrors: true },
+    },
+  );
   // A promotion code would change the subscription a scheduled move ends.
   const showBillingDiscount = Boolean(
     organization?.cloudConfig?.stripe?.activeSubscriptionId &&
@@ -144,6 +152,16 @@ export const BillingSettings = () => {
                   MAX_EVENTS_FREE_PLAN)
             }
             plan={organization?.plan ?? "cloud:hobby"}
+            ingestionLimits={
+              organization && !ingestionLimits.isPending
+                ? {
+                    settingsHref: `/organization/${organization.id}/settings/ingestion-limits`,
+                    orgLimits: ingestionLimits.data?.orgLimits ?? [],
+                    hasProjectLimits:
+                      (ingestionLimits.data?.projectLimits.length ?? 0) > 0,
+                  }
+                : undefined
+            }
           />
         )}
         {organization && <OrganizationUsageBreakdown orgId={organization.id} />}

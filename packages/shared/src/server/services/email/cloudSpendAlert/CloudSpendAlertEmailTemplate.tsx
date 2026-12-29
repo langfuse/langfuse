@@ -8,6 +8,7 @@ import {
   Hr,
   Html,
   Img,
+  Link,
   Preview,
   Section,
   Text,
@@ -22,6 +23,7 @@ interface CloudSpendAlertEmailProps {
   currentSpend: number;
   threshold: number;
   billingUrl: string;
+  ingestionLimitsUrl: string;
   detectedAtUtc?: string;
   receiverEmail: string;
 }
@@ -32,6 +34,7 @@ export const CloudSpendAlertEmailTemplate = ({
   currentSpend,
   threshold,
   billingUrl,
+  ingestionLimitsUrl,
   detectedAtUtc,
   receiverEmail,
 }: CloudSpendAlertEmailProps) => {
@@ -122,6 +125,16 @@ export const CloudSpendAlertEmailTemplate = ({
                 settings
                 <br />• This alert won’t trigger again until the next billing
                 cycle
+              </Text>
+              <Text className="text-gray-700 text-sm leading-6">
+                To stop ingestion at a set usage,{" "}
+                <Link
+                  className="text-blue-600 underline"
+                  href={ingestionLimitsUrl}
+                >
+                  configure ingestion limits
+                </Link>
+                .
               </Text>
             </Section>
 
