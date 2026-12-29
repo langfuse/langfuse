@@ -25,6 +25,7 @@ import {
 import { sessionDispatchConfig } from "./config";
 import {
   getSessionExperimentSamplingRate,
+  isExperimentSession,
   SESSION_EXPERIMENT_MARKER,
 } from "./experiment";
 import { sessionMaps } from "./recording";
@@ -85,10 +86,6 @@ function sessionRowBytes(row: EventsDispatchEventRow): number {
     bytes += Buffer.byteLength(value);
   return bytes;
 }
-
-/** The marker wins over rule IDs in the same session, so an experiment session never starts an eval. */
-const isExperimentSession = (session: DispatchSession) =>
-  (session.ruleIds ?? []).includes(SESSION_EXPERIMENT_MARKER);
 
 /**
  * Keeps sessions with an active recorded rule and, while the experiment is on,

@@ -144,6 +144,7 @@ Events dispatch streams full `events_full` payloads through `getEventsDispatchEv
 
 - **Recording:** a sampled session records the marker `__session_dispatch_experiment__` on every span, and its session rules are not fetched. It never records a rule ID: the consumer does not check the allowlist, so a real one would start a real eval.
 - **Consumer:** marker sessions skip the rule lookup and are read and assembled under the same row, byte and character limits. They end as `outcome:built` in `langfuse.events_dispatch.session_outcomes`, with no stored transcript, execution or eval job, and record the same `langfuse.session_dispatch` distributions as other sessions. A session holding both the marker and rule IDs counts as a marker session.
+- **Queue priority:** a job that holds only marker sessions gets the BullMQ priority `SESSION_EXPERIMENT_JOB_PRIORITY`. BullMQ runs jobs without a priority first, so waiting trace jobs and jobs with a real session run ahead of it; a job that already runs is not interrupted. These jobs count in `langfuse.queue.events_dispatch.depth` but not in `queue_waiting_head_age_ms`. A shortage of consumers shows first in their own wait time (`job_type:session`).
 - **Turning it off:** at 0, nothing new is recorded, and sessions already recorded end as `outcome:skipped, reason:experiment_off` before ClickHouse, without those distributions. Without an allowlisted project, session dispatch stops entirely and queued jobs count as `lost`.
 
 ## Input storage
