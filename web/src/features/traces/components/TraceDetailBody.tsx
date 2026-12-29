@@ -9,6 +9,43 @@ type TraceDetailData = NonNullable<
   ReturnType<typeof useTraceDetailData>["data"]
 >;
 
+type TraceDetailErrorState =
+  | {
+      kind: "unavailable" | "error";
+      isRetrying: boolean;
+      onRetry: () => void;
+    }
+  | {
+      kind: "too-large";
+    };
+
+function renderTraceErrorContent(errorState: TraceDetailErrorState) {
+  if (errorState.kind === "unavailable") {
+    return (
+      <InlineErrorState
+        message="This trace isn't available"
+        description="It may still be processing or was deleted."
+        onRetry={errorState.onRetry}
+        isRetrying={errorState.isRetrying}
+      />
+    );
+  }
+  if (errorState.kind === "too-large") {
+    return (
+      <p role="status" className="text-muted-foreground text-center text-sm">
+        This trace is too large to show here
+      </p>
+    );
+  }
+  return (
+    <InlineErrorState
+      message="Couldn't load this trace"
+      onRetry={errorState.onRetry}
+      isRetrying={errorState.isRetrying}
+    />
+  );
+}
+
 /**
  * The trace detail body (`<Trace>`), shared by the peek and the standalone
  * page so the invocation isn't copy-pasted. A cold load renders `<Trace>` in
@@ -38,12 +75,8 @@ export function TraceDetailBody({
   /** `trace` is the previous trace, kept while the next one loads. */
   isPlaceholderData?: boolean;
   rootIOStatus: RootIOStatus | undefined;
-  /** Inline unavailable or error state rendered in place of the trace body. */
-  errorState?: {
-    kind: "unavailable" | "error";
-    isRetrying: boolean;
-    onRetry: () => void;
-  };
+  /** Inline unavailable, too-large, or error state rendered in place of the trace body. */
+  errorState?: TraceDetailErrorState;
 }) {
   // Held while placeholder: `keySuffix` already names the next item, and a key
   // mixing it with the previous trace's id would remount twice per switch.
@@ -56,20 +89,7 @@ export function TraceDetailBody({
       <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
         <ObservabilityEntityDetailHeader {...header} metrics={[]} />
         <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-          {errorState.kind === "unavailable" ? (
-            <InlineErrorState
-              message="This trace isn't available"
-              description="It may still be processing or was deleted."
-              onRetry={errorState.onRetry}
-              isRetrying={errorState.isRetrying}
-            />
-          ) : (
-            <InlineErrorState
-              message="Couldn't load this trace"
-              onRetry={errorState.onRetry}
-              isRetrying={errorState.isRetrying}
-            />
-          )}
+          {renderTraceErrorContent(errorState)}
         </div>
       </div>
     );

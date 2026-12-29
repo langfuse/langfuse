@@ -19,6 +19,7 @@ export function useTraceDetailData({
   timestamp,
   enabled = true,
   silenceNotFound = false,
+  silenceAllErrors = false,
 }: {
   projectId: string;
   traceId?: string;
@@ -26,6 +27,8 @@ export function useTraceDetailData({
   enabled?: boolean;
   /** Silence global 401 and 404 toasts when the caller renders them inline. */
   silenceNotFound?: boolean;
+  /** Silence all global error toasts on the primary trace query when rendered inline. */
+  silenceAllErrors?: boolean;
 }) {
   const { isV4 } = useReadPath();
   const { status: sessionStatus } = useSession();
@@ -42,6 +45,16 @@ export function useTraceDetailData({
     traceReadConfig.data?.v4WriteMode === "events_only";
   const useEventsTraceSource =
     isV4 || (isUnauthenticated && unauthenticatedEventsReadEnabled);
+
+  let legacyQueryMeta:
+    | { silentAllErrors: true }
+    | { silentHttpCodes: number[] }
+    | undefined;
+  if (silenceAllErrors) {
+    legacyQueryMeta = { silentAllErrors: true };
+  } else if (silenceNotFound) {
+    legacyQueryMeta = { silentHttpCodes: [401, 404] };
+  }
 
   // Old path: traces table (beta OFF).
   const tracesQuery = api.traces.byIdWithObservationsAndScores.useQuery(
@@ -60,7 +73,7 @@ export function useTraceDetailData({
       retry: shouldRetryResourceQuery,
       staleTime: 60 * 1000,
       placeholderData: keepPreviousData,
-      meta: silenceNotFound ? { silentHttpCodes: [401, 404] } : undefined,
+      meta: legacyQueryMeta,
     },
   );
 
@@ -76,6 +89,7 @@ export function useTraceDetailData({
       !isTraceSourceLoading &&
       useEventsTraceSource,
     silenceNotFound,
+    silenceAllErrors,
   });
 
   const { refetch: refetchTraces } = tracesQuery;

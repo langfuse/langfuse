@@ -302,7 +302,33 @@ describe("useTraceDetailData endpoint routing", () => {
       meta: { silentHttpCodes: [401, 404] },
     });
     expect(mockUseEventsTraceData).toHaveBeenCalledWith(
-      expect.objectContaining({ silenceNotFound: true }),
+      expect.objectContaining({
+        silenceNotFound: true,
+        silenceAllErrors: false,
+      }),
+    );
+  });
+
+  it("silences all primary query errors when silenceAllErrors is enabled", () => {
+    mockUseSession.mockReturnValue({ status: "authenticated" });
+
+    renderHook(() =>
+      useTraceDetailData({
+        projectId: "p",
+        traceId: "t",
+        silenceNotFound: true,
+        silenceAllErrors: true,
+      }),
+    );
+
+    expect(mockTracesQuery.mock.calls[0]?.[1]).toMatchObject({
+      meta: { silentAllErrors: true },
+    });
+    expect(mockUseEventsTraceData).toHaveBeenCalledWith(
+      expect.objectContaining({
+        silenceNotFound: true,
+        silenceAllErrors: true,
+      }),
     );
   });
 

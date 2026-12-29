@@ -140,7 +140,7 @@ describe("peek trace error and unavailable handling", () => {
     });
   });
 
-  it("silences 401/404 toasts on both events queries and renders inline unavailable state with Retry", () => {
+  it("silences primary trace error toasts and 401/404 score toasts, and renders inline unavailable state with Retry", () => {
     const refetchEvents = vi.fn();
     const refetchScores = vi.fn();
     mockByTraceId.mockReturnValue({
@@ -165,7 +165,7 @@ describe("peek trace error and unavailable handling", () => {
     render(<PeekTraceHarness traceId="trace-missing" />);
 
     expect(mockByTraceId.mock.calls[0]?.[1]).toMatchObject({
-      meta: { silentHttpCodes: [401, 404] },
+      meta: { silentAllErrors: true },
     });
     expect(mockScoresForTrace.mock.calls[0]?.[1]).toMatchObject({
       meta: { silentHttpCodes: [401, 404] },
@@ -182,7 +182,7 @@ describe("peek trace error and unavailable handling", () => {
     expect(refetchScores).toHaveBeenCalledTimes(1);
   });
 
-  it("renders inline error state with Retry when the trace query fails with a 500", () => {
+  it("renders inline error state with Retry and silences the primary query toast on 500", () => {
     const refetchEvents = vi.fn();
     const refetchScores = vi.fn();
     mockByTraceId.mockReturnValue({
@@ -206,10 +206,44 @@ describe("peek trace error and unavailable handling", () => {
 
     render(<PeekTraceHarness traceId="trace-500" />);
 
+    expect(mockByTraceId.mock.calls[0]?.[1]).toMatchObject({
+      meta: { silentAllErrors: true },
+    });
     expect(screen.queryByTestId("trace-loading")).not.toBeInTheDocument();
     expect(screen.getByText("Couldn't load this trace")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(refetchEvents).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders too-large message without Retry when the trace query fails with 422", () => {
+    mockByTraceId.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isFetching: false,
+      isError: true,
+      error: { data: { code: "UNPROCESSABLE_CONTENT", httpStatus: 422 } },
+      isPlaceholderData: false,
+      refetch: vi.fn(),
+    });
+    mockScoresForTrace.mockReturnValue({
+      data: [],
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      error: null,
+      isPlaceholderData: false,
+      refetch: vi.fn(),
+    });
+
+    render(<PeekTraceHarness traceId="trace-too-large" />);
+
+    expect(screen.queryByTestId("trace-loading")).not.toBeInTheDocument();
+    expect(
+      screen.getByText("This trace is too large to show here"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Retry" }),
+    ).not.toBeInTheDocument();
   });
 });

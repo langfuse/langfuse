@@ -189,6 +189,32 @@ describe("TraceLogView observation I/O error handling", () => {
     expect(refetchObservation).toHaveBeenCalledTimes(1);
   });
 
+  it("renders too-large message without Retry in LogViewExpandedContent on 422", () => {
+    mockObservationsByIdQuery.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isFetching: false,
+      isError: true,
+      error: { data: { code: "UNPROCESSABLE_CONTENT", httpStatus: 422 } },
+      refetch: vi.fn(),
+    });
+
+    render(
+      <LogViewExpandedContent
+        node={node}
+        traceId="trace-1"
+        projectId="proj-1"
+      />,
+    );
+
+    expect(
+      screen.getByText("This observation is too large to show here"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Retry" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("keeps loaded payload (including empty I/O) visible in LogViewExpandedContent when a background refetch fails", () => {
     const refetchObservation = vi.fn();
     mockObservationsByIdQuery.mockReturnValue({

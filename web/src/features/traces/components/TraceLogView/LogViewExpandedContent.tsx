@@ -30,6 +30,43 @@ export interface LogViewExpandedContentProps {
   ) => void;
 }
 
+function renderEmptyPayloadError({
+  isUnavailable,
+  isTooLarge,
+  isRetrying,
+  onRetry,
+}: {
+  isUnavailable: boolean;
+  isTooLarge: boolean;
+  isRetrying: boolean;
+  onRetry: () => void;
+}) {
+  if (isUnavailable) {
+    return (
+      <InlineErrorState
+        message="This observation isn't available"
+        description="It may still be processing or was deleted."
+        onRetry={onRetry}
+        isRetrying={isRetrying}
+      />
+    );
+  }
+  if (isTooLarge) {
+    return (
+      <p role="status" className="text-muted-foreground text-xs">
+        This observation is too large to show here
+      </p>
+    );
+  }
+  return (
+    <InlineErrorState
+      message="Couldn't load this observation"
+      onRetry={onRetry}
+      isRetrying={isRetrying}
+    />
+  );
+}
+
 /**
  * Expanded content with full observation data as JSON.
  * Fetches observation data lazily when mounted.
@@ -43,14 +80,21 @@ export const LogViewExpandedContent = memo(function LogViewExpandedContent({
   onExternalExpansionChange,
 }: LogViewExpandedContentProps) {
   // Fetch I/O data lazily
-  const { data, isLoading, isError, isUnavailable, isRetrying, refetch } =
-    useLogViewObservationIO({
-      observationId: node.observationId ?? node.id,
-      traceId: node.traceId ?? traceId,
-      projectId,
-      startTime: node.startTime,
-      enabled: true, // Always enabled when mounted (row is expanded)
-    });
+  const {
+    data,
+    isLoading,
+    isError,
+    isUnavailable,
+    isTooLarge,
+    isRetrying,
+    refetch,
+  } = useLogViewObservationIO({
+    observationId: node.observationId ?? node.id,
+    traceId: node.traceId ?? traceId,
+    projectId,
+    startTime: node.startTime,
+    enabled: true, // Always enabled when mounted (row is expanded)
+  });
 
   // Build JSON object with all observation properties
   const jsonData = useMemo(() => {
@@ -85,30 +129,28 @@ export const LogViewExpandedContent = memo(function LogViewExpandedContent({
 
       {isError && !hasLoadedData && (
         <div className="flex w-full items-center px-6 py-3">
-          {isUnavailable ? (
-            <InlineErrorState
-              message="This observation isn't available"
-              description="It may still be processing or was deleted."
-              onRetry={refetch}
-              isRetrying={isRetrying}
-            />
-          ) : (
-            <InlineErrorState
-              message="Couldn't load this observation"
-              onRetry={refetch}
-              isRetrying={isRetrying}
-            />
-          )}
+          {renderEmptyPayloadError({
+            isUnavailable,
+            isTooLarge,
+            isRetrying,
+            onRetry: refetch,
+          })}
         </div>
       )}
 
       {isError && hasLoadedData && (
         <div className="flex w-full items-center px-6 pt-2">
-          <InlineErrorState
-            message="Couldn't refresh this observation"
-            onRetry={refetch}
-            isRetrying={isRetrying}
-          />
+          {isTooLarge ? (
+            <p role="status" className="text-muted-foreground text-xs">
+              This observation is too large to show here
+            </p>
+          ) : (
+            <InlineErrorState
+              message="Couldn't refresh this observation"
+              onRetry={refetch}
+              isRetrying={isRetrying}
+            />
+          )}
         </div>
       )}
 

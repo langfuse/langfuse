@@ -13,6 +13,7 @@ import {
   shouldRetryResourceQuery,
 } from "@/src/utils/api";
 import { useLatched } from "@/src/hooks/useLatched";
+import { isTooLargeQueryError } from "@/src/features/traces/fns/isTooLargeQueryError";
 import { type FlatLogItem } from "./log-view-types";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 
@@ -96,6 +97,7 @@ export function useLogViewObservationIO({
   const isError = rawIsError || isRetrying;
   const isUnavailable =
     rawIsUnavailable || (isRetrying && latchedUnavailableKey === errorKey);
+  const isTooLarge = rawIsError && isTooLargeQueryError(activeQuery.error);
   const isLoading = activeQuery.isLoading && !isRetrying;
 
   const { refetch: refetchObservation } = observationsQuery;
@@ -114,6 +116,7 @@ export function useLogViewObservationIO({
     error: activeQuery.error,
     isError,
     isUnavailable,
+    isTooLarge,
     isRetrying,
     refetch,
   };
