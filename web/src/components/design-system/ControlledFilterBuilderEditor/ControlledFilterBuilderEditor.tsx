@@ -8,7 +8,7 @@ import {
   filterOperators,
   normalizeLegacySessionPositionInTraceKey,
   singleFilter,
-  type ColumnDefinition,
+  type UiColumnDefinition,
   type FilterState,
   type SingleValueOption,
 } from "@langfuse/shared";
@@ -83,7 +83,7 @@ export type FilterPickerState =
   | (OpenPicker & { field: "column" | "key" | "position" | "operator" })
   | (OpenPicker & { field: "value"; columnId: string });
 
-export type FilterBuilderColumn = ColumnDefinition & {
+export type FilterBuilderColumn = UiColumnDefinition & {
   /** Enables key and value suggestions for stringObject columns. */
   valueSuggestionsByKey?: Readonly<
     Record<string, readonly SingleValueOption[]>
