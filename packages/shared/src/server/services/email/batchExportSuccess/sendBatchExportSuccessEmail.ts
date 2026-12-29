@@ -1,5 +1,5 @@
 import { render } from "@react-email/render";
-import { createMailTransport } from "../transport";
+import { createMailTransport, getEmailSender } from "../transport";
 
 import { BatchExportSuccessEmailTemplate } from "./BatchExportSuccessEmailTemplate";
 import { logger } from "../../../logger";
@@ -42,10 +42,7 @@ export const sendBatchExportSuccessEmail = async ({
 
     await mailer.sendMail({
       to: receiverEmail,
-      from: {
-        address: env.EMAIL_FROM_ADDRESS,
-        name: "Langfuse",
-      },
+      from: getEmailSender(env.EMAIL_FROM_ADDRESS),
       subject: "Your data export is ready",
       html: htmlTemplate,
     });

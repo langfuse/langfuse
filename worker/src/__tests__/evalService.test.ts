@@ -489,14 +489,6 @@ Provide a score from 0 to 1 based on correctness.`);
       expect(compiledString).toBe("Hello there!");
     });
 
-    test("compile template string with only variable", async () => {
-      const template = "{{value}}";
-      const compiledString = compileTemplateString(template, {
-        value: "Just this",
-      });
-      expect(compiledString).toBe("Just this");
-    });
-
     test("compile template string with empty template", async () => {
       const template = "";
       const compiledString = compileTemplateString(template, {

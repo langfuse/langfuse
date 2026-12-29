@@ -954,7 +954,7 @@ export default function ScoresTable({
         return {
           type: "link",
           props: {
-            path: `/project/${projectId}/sessions/${encodeURIComponent(value)}`,
+            path: `/project/${projectId}/sessions/${encodeURIComponent(value)}?traceView=messages`,
             value,
           },
         };

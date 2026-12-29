@@ -1,5 +1,5 @@
 import { render } from "@react-email/render";
-import { createMailTransport } from "../transport";
+import { createMailTransport, getEmailSender } from "../transport";
 
 import { CommentMentionEmailTemplate } from "./CommentMentionEmailTemplate";
 import { logger } from "../../../logger";
@@ -61,10 +61,7 @@ export const sendCommentMentionEmail = async ({
 
     await mailer.sendMail({
       to: mentionedUserEmail,
-      from: {
-        address: env.EMAIL_FROM_ADDRESS,
-        name: "Langfuse",
-      },
+      from: getEmailSender(env.EMAIL_FROM_ADDRESS),
       subject,
       html: htmlTemplate,
     });

@@ -14,11 +14,12 @@ import isEqual from "lodash/isEqual";
 import { createStore, type StoreApi } from "zustand/vanilla";
 
 import { inferDefaultMapping } from "@/src/features/evals/utils/evaluator-form-utils";
+import { mapNewPromptVariables } from "@/src/features/evals/v2/fns/variableMapping/mapNewPromptVariables";
 import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/variableMapping/prepareModernRuleVariableMapping";
 import { getDefaultCodeEvalSource } from "@/src/features/evals/utils/code-eval-template-starter-examples";
 import { DEFAULT_OBSERVATION_FILTER_WHEN_REMAPPING } from "@/src/features/evals/utils/evaluator-constants";
 import { prepareEvaluatorDraft } from "@/src/features/evals/v2/fns/evaluators/prepareEvaluatorDraft";
-import { TRANSCRIPT_DEFAULT_FIELD } from "@/src/features/evals/v2/fns/rules/transcriptAssignments";
+import { TRANSCRIPT_DEFAULT_FIELDS } from "@/src/features/evals/v2/fns/rules/transcriptAssignments";
 import type { SampleObservation } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/SampleObservationSelectorBase";
 import type { SessionSample } from "@/src/features/evals/v2/hooks/useEvaluatorSessionSamples";
 import type {
@@ -306,7 +307,7 @@ const targetChange = (
               variable,
               initialField?.selectedColumnId === TRANSCRIPT_EVAL_COLUMN
                 ? initialField
-                : TRANSCRIPT_DEFAULT_FIELD,
+                : TRANSCRIPT_DEFAULT_FIELDS[targetObject],
             ];
           }),
         )
@@ -589,7 +590,10 @@ export function createEvaluatorSetupStore({
           const promptMessages = state.promptMessages.map((current, i) =>
             i === index ? message : current,
           );
-          return { promptMessages };
+          return {
+            promptMessages,
+            variableFields: mapNewPromptVariables(state, message.content),
+          };
         }),
       addPromptMessage: () =>
         set((state) => ({

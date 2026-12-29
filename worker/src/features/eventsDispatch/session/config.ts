@@ -2,10 +2,14 @@ import { env as sharedEnv } from "@langfuse/shared/src/env";
 import { hasSessionEvalsProjects } from "@langfuse/shared/src/server";
 import { env } from "../../../env";
 import { isEventsDispatchEnabled } from "../config";
+import { getSessionExperimentSamplingRate } from "./experiment";
 
-/** The session dispatcher runs only while events dispatch is on and a project is on the session evals allowlist. */
+/** Session dispatch runs only while events dispatch is on, for a project on the session evals allowlist or for the load experiment. */
 export function isSessionDispatchEnabled(): boolean {
-  return isEventsDispatchEnabled() && hasSessionEvalsProjects();
+  return (
+    isEventsDispatchEnabled() &&
+    (hasSessionEvalsProjects() || getSessionExperimentSamplingRate() > 0)
+  );
 }
 
 // Mutable so tests can shorten windows; production never writes these.

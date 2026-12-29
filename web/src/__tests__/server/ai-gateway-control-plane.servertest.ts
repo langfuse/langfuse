@@ -2,7 +2,9 @@ import dns from "node:dns/promises";
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
 
+import type { NextApiRequest, NextApiResponse } from "next";
 import type { Session } from "next-auth";
+import { createMocks } from "node-mocks-http";
 import {
   afterEach,
   beforeEach,
@@ -13,6 +15,8 @@ import {
   vi,
 } from "vitest";
 import * as SharedServer from "@langfuse/shared/src/server";
+import { handleTransferProject } from "@/src/ee/features/admin-api/server/projects/transferProject";
+import { GATEWAY_INGESTION_PROJECT_TRANSFER_MESSAGE } from "@/src/features/ai-gateway/fns/gatewayIngestionModePolicy";
 import type * as GatewayFetch from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
 import type * as BillingServer from "@/src/ee/features/billing/utils/isCloudBillingEnabled";
 import { z } from "zod/v4";
@@ -6617,6 +6621,104 @@ describe("AI gateway control plane", () => {
     await expect(caller.organizations.delete({ orgId: org.id })).resolves.toBe(
       true,
     );
+  });
+
+  it("blocks transferring the gateway default ingestion project via tRPC and the admin API", async () => {
+    const { caller, org, project, user } = await prepare();
+    const targetOrg = await prisma.organization.create({
+      data: { name: `Gateway target org ${randomUUID()}` },
+    });
+    cleanupOrganizations.push(targetOrg.id);
+    await createOrgMembership(prisma, {
+      orgId: targetOrg.id,
+      userId: user.id,
+      role: Role.OWNER,
+    });
+    const transferSession = createSession({
+      user: {
+        id: user.id,
+        name: user.name,
+        featureFlags: testFeatureFlags({ templateFlag: false }),
+      },
+      organizations: [
+        {
+          id: org.id,
+          role: Role.OWNER,
+          name: org.name,
+          plan: "oss",
+          aiTelemetryEnabled: true,
+          projects: [
+            {
+              id: project.id,
+              role: Role.OWNER,
+              retentionDays: 0,
+              name: project.name,
+              createdAt: project.createdAt.toISOString(),
+            },
+          ],
+        },
+        {
+          id: targetOrg.id,
+          role: Role.OWNER,
+          name: targetOrg.name,
+          plan: "oss",
+          aiTelemetryEnabled: true,
+          projects: [],
+        },
+      ],
+    });
+    const transferCaller = appRouter.createCaller({
+      ...createInnerTRPCContext({ session: transferSession, headers: {} }),
+      prisma,
+    });
+
+    await caller.aiGateway.updateConfig({
+      orgId: org.id,
+      defaultIngestionProjectId: project.id,
+      ingestionMode: "USAGE",
+    });
+
+    await expect(
+      transferCaller.projects.transferProtection({ projectId: project.id }),
+    ).resolves.toEqual({ isGatewayIngestionProject: true });
+
+    await expect(
+      transferCaller.projects.transfer({
+        projectId: project.id,
+        targetOrgId: targetOrg.id,
+      }),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: GATEWAY_INGESTION_PROJECT_TRANSFER_MESSAGE,
+    });
+
+    const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+      method: "POST",
+      query: { projectId: project.id },
+      body: { targetOrganizationId: targetOrg.id },
+    });
+    await handleTransferProject(req, res);
+    expect(res._getStatusCode()).toBe(409);
+    expect(res._getJSONData()).toEqual({
+      error: GATEWAY_INGESTION_PROJECT_TRANSFER_MESSAGE,
+    });
+
+    await expect(
+      prisma.project.findUnique({ where: { id: project.id } }),
+    ).resolves.toMatchObject({ orgId: org.id });
+    await expect(
+      prisma.gatewayConfig.findUnique({ where: { organizationId: org.id } }),
+    ).resolves.toMatchObject({ defaultIngestionProjectId: project.id });
+    await expect(
+      prisma.auditLog.findFirst({
+        where: {
+          orgId: org.id,
+          resourceType: "project",
+          resourceId: project.id,
+          action: "transfer",
+        },
+      }),
+    ).resolves.toBeNull();
   });
 
   it("allows deleting the linked ingestion project while ingestion is NONE on self-hosted", async () => {

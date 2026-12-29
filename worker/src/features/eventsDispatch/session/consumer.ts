@@ -23,6 +23,11 @@ import {
   traceEventPayloadBytes,
 } from "../trace/events";
 import { sessionDispatchConfig } from "./config";
+import {
+  getSessionExperimentSamplingRate,
+  isExperimentSession,
+  SESSION_EXPERIMENT_MARKER,
+} from "./experiment";
 import { sessionMaps } from "./recording";
 import {
   enqueueSessionTranscriptEval,
@@ -36,9 +41,15 @@ type DispatchSession = z.infer<
 type SessionOverflow = "too_many_observations" | "too_many_bytes";
 type SessionOutcome =
   | { outcome: "enqueued" }
+  /** An experiment session, read and assembled but not stored. */
+  | { outcome: "built" }
   | {
       outcome: "skipped";
-      reason: "no_rules" | "no_messages" | "internal_environment";
+      reason:
+        | "no_rules"
+        | "no_messages"
+        | "internal_environment"
+        | "experiment_off";
     }
   | {
       outcome: "too_large";
@@ -52,6 +63,7 @@ type SessionOutcome =
     };
 type ReadableSession = {
   session: DispatchSession;
+  /** Empty for an experiment session. */
   assignments: SessionTranscriptEvalAssignment[];
 };
 
@@ -75,7 +87,10 @@ function sessionRowBytes(row: EventsDispatchEventRow): number {
   return bytes;
 }
 
-/** Keeps sessions with an active recorded rule; the rest end here, before ClickHouse. */
+/**
+ * Keeps sessions with an active recorded rule and, while the experiment is on,
+ * experiment sessions; the rest end here, before ClickHouse.
+ */
 async function selectSessions(sessions: DispatchSession[]) {
   const readable: ReadableSession[] = [];
   const outcomes: SessionOutcome[] = [];
@@ -83,6 +98,13 @@ async function selectSessions(sessions: DispatchSession[]) {
   for (const session of sessions) {
     if ((session.ruleIds ?? []).length === 0) {
       outcomes.push({ outcome: "skipped", reason: "no_rules" });
+      continue;
+    }
+    if (isExperimentSession(session)) {
+      // Sessions recorded before the rate went to 0 must not keep reading ClickHouse.
+      if (getSessionExperimentSamplingRate() > 0)
+        readable.push({ session, assignments: [] });
+      else outcomes.push({ outcome: "skipped", reason: "experiment_off" });
       continue;
     }
     byProject.set(session.projectId, [
@@ -127,7 +149,8 @@ async function selectSessions(sessions: DispatchSession[]) {
 
 /**
  * Assembles one session's transcript, stores it and enqueues one eval job per
- * assignment. Failures end in the outcome; this never throws.
+ * assignment. An experiment session ends once assembled. Failures end in the
+ * outcome; this never throws.
  */
 function dispatchSession(
   { session, assignments }: ReadableSession,
@@ -135,9 +158,10 @@ function dispatchSession(
   onAssembled: (durationMs: number) => void,
 ): Promise<SessionOutcome> {
   const { projectId, sessionId, revision } = session;
-  const allRuleIds = [
-    ...new Set(assignments.map(({ evaluationRule }) => evaluationRule.id)),
-  ];
+  const isExperiment = isExperimentSession(session);
+  const allRuleIds = isExperiment
+    ? [SESSION_EXPERIMENT_MARKER]
+    : [...new Set(assignments.map(({ evaluationRule }) => evaluationRule.id))];
   return instrumentAsync(
     { name: "events-dispatch-session" },
     async (span): Promise<SessionOutcome> => {
@@ -196,6 +220,7 @@ function dispatchSession(
             outcome: "too_large",
             reason: assembled.unavailableReason,
           });
+        if (isExperiment) return finish({ outcome: "built" });
         const { transcript, traceContext } = assembled;
         stored = await inputStorage.put(reference, {
           transcript,
@@ -404,9 +429,10 @@ async function restoreFailedSessions(
 
 /**
  * Stores each ready session's transcript and enqueues one session-transcript
- * eval job per active session rule it recorded. All sessions share one
- * events_full read. Per-session failures return to Redis; a failed read
- * throws so BullMQ retries the whole job.
+ * eval job per active session rule it recorded. Experiment sessions are only
+ * read and assembled. All sessions share one events_full read. Per-session
+ * failures return to Redis; a failed read throws so BullMQ retries the whole
+ * job.
  */
 export async function processSessionDispatchJob(
   event: z.infer<typeof EventsDispatchSessionEventSchema>,
