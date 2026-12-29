@@ -54,6 +54,15 @@ function judge(
   };
 }
 
+const CODE_DEFINITION: NormalizedEvaluatorDefinition = {
+  type: "CODE",
+  sourceCode: "return { score: 1 };",
+  sourceCodeLanguage: "TYPESCRIPT",
+};
+
+const active = (targetObject: string) => ({ enabled: true, targetObject });
+const paused = (targetObject: string) => ({ enabled: false, targetObject });
+
 describe("createEvaluatorSetupStore", () => {
   it("starts new evaluator descriptions empty", () => {
     const store = createEvaluatorSetupStore({
@@ -347,47 +356,79 @@ describe("createEvaluatorSetupStore", () => {
     {
       name: "a threads mapping on its linked session rule",
       definition: judge({ messages: "threads" }),
-      linked: EvalTargetObject.SESSION_TRANSCRIPT,
+      linkedRules: [paused(EvalTargetObject.SESSION_TRANSCRIPT)],
       expected: EvalTargetObject.SESSION_TRANSCRIPT,
     },
     {
       name: "a threads mapping without a trace or session rule on traces",
       definition: judge({ messages: "threads" }),
-      linked: undefined,
+      linkedRules: [active(EvalTargetObject.EVENT)],
+      expected: EvalTargetObject.TRACE_TRANSCRIPT,
+    },
+    {
+      name: "a threads mapping on an active session rule behind a newer observation rule",
+      definition: judge({ messages: "threads" }),
+      linkedRules: [
+        active(EvalTargetObject.EVENT),
+        active(EvalTargetObject.SESSION_TRANSCRIPT),
+      ],
+      expected: EvalTargetObject.SESSION_TRANSCRIPT,
+    },
+    {
+      name: "a threads mapping on a paused session rule despite an active observation rule",
+      definition: judge({ messages: "threads" }),
+      linkedRules: [
+        active(EvalTargetObject.EVENT),
+        paused(EvalTargetObject.SESSION_TRANSCRIPT),
+      ],
+      expected: EvalTargetObject.SESSION_TRANSCRIPT,
+    },
+    {
+      name: "a threads mapping on an active trace rule before a newer paused session rule",
+      definition: judge({ messages: "threads" }),
+      linkedRules: [
+        paused(EvalTargetObject.SESSION_TRANSCRIPT),
+        active(EvalTargetObject.TRACE_TRANSCRIPT),
+      ],
       expected: EvalTargetObject.TRACE_TRANSCRIPT,
     },
     {
       name: "an observation mapping on observations despite a linked session rule",
       definition: judge({ output: "output" }),
-      linked: EvalTargetObject.SESSION_TRANSCRIPT,
+      linkedRules: [active(EvalTargetObject.SESSION_TRANSCRIPT)],
       expected: EvalTargetObject.EVENT,
     },
     {
       name: "a mapping of threads and observation fields on observations",
       definition: judge({ messages: "threads", output: "output" }),
-      linked: EvalTargetObject.TRACE_TRANSCRIPT,
+      linkedRules: [active(EvalTargetObject.TRACE_TRANSCRIPT)],
       expected: EvalTargetObject.EVENT,
     },
     {
       name: "a judge without variables on its linked trace rule",
       definition: judge({}),
-      linked: EvalTargetObject.TRACE_TRANSCRIPT,
+      linkedRules: [active(EvalTargetObject.TRACE_TRANSCRIPT)],
       expected: EvalTargetObject.TRACE_TRANSCRIPT,
     },
     {
       name: "a code evaluator on its linked session rule",
-      definition: {
-        type: "CODE" as const,
-        sourceCode: "return { score: 1 };",
-        sourceCodeLanguage: "TYPESCRIPT" as const,
-      },
-      linked: EvalTargetObject.SESSION_TRANSCRIPT,
+      definition: CODE_DEFINITION,
+      linkedRules: [active(EvalTargetObject.SESSION_TRANSCRIPT)],
       expected: EvalTargetObject.SESSION_TRANSCRIPT,
     },
-  ])("opens $name", ({ definition, linked, expected }) => {
+    {
+      name: "a code evaluator on its active observation rule before a paused session rule",
+      definition: CODE_DEFINITION,
+      linkedRules: [
+        paused(EvalTargetObject.SESSION_TRANSCRIPT),
+        active(EvalTargetObject.EVENT),
+      ],
+      expected: EvalTargetObject.EVENT,
+    },
+  ])("opens $name", ({ definition, linkedRules, expected }) => {
     const store = createEvaluatorSetupStore({
       initialEvaluator: { name: "Judge", description: null, definition },
-      initialTargetObject: targetForDefaultMapping(definition, linked),
+      initialTargetObject: targetForDefaultMapping(definition, linkedRules),
       mode: "edit",
     });
 
@@ -434,10 +475,9 @@ describe("createEvaluatorSetupStore", () => {
       output: { selectedColumnId: "metadata", jsonSelector: "$.docs" },
     });
 
-    actions.applyDefinition(
-      judge({ output: "threads" }),
-      EvalTargetObject.SESSION_TRANSCRIPT,
-    );
+    actions.applyDefinition(judge({ output: "threads" }), [
+      active(EvalTargetObject.SESSION_TRANSCRIPT),
+    ]);
     expect(store.getState().targetObject).toBe(
       EvalTargetObject.SESSION_TRANSCRIPT,
     );

@@ -45,8 +45,8 @@ import {
 } from "@/src/features/evals/v2/fns/rules/transcriptAssignments";
 import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import { useFallbackDecisionModel } from "@/src/features/evals/v2/hooks/useFallbackDecisionModel";
-import { useLinkedRuleTargetObject } from "@/src/features/evals/v2/hooks/useLinkedRuleTargetObject";
-import type { LinkedTargetObject } from "@/src/features/evals/v2/fns/evaluators/targetForDefaultMapping";
+import { useLinkedRules } from "@/src/features/evals/v2/hooks/useLinkedRules";
+import type { LinkedRule } from "@/src/features/evals/v2/fns/evaluators/targetForDefaultMapping";
 import { useSampleTracePeekNavigation } from "@/src/features/evals/v2/hooks/useSampleTracePeekNavigation";
 import { draftsToQuestions } from "@/src/features/evals/v2/fns/evaluators/decisionModelQuestions";
 import type { NormalizedEvaluatorDefinition } from "../server/evaluators/evaluatorTypes";
@@ -189,19 +189,19 @@ export function getEvaluatorVersionDefinition(
 export function restoreEvaluatorVersion({
   store,
   version,
-  linkedTargetObject,
+  linkedRules,
   resetTestState,
 }: {
   store: EvaluatorSetupStore;
   version: EvaluatorVersion;
-  linkedTargetObject?: LinkedTargetObject;
+  linkedRules?: LinkedRule[];
   resetTestState: () => void;
 }) {
   store
     .getState()
     .actions.applyDefinition(
       getEvaluatorVersionDefinition(version),
-      linkedTargetObject,
+      linkedRules,
     );
   resetTestState();
 }
@@ -459,7 +459,7 @@ export function EvaluatorSetupPage(
     detailNavigationKey: detailPageListKeys.traces,
     ...sampleTracePeekNavigation,
   };
-  const { linkedTargetObject } = useLinkedRuleTargetObject({
+  const { linkedRules } = useLinkedRules({
     projectId,
     evaluatorId: initialEvaluator?.id ?? "",
   });
@@ -1290,7 +1290,7 @@ export function EvaluatorSetupPage(
                   restoreEvaluatorVersion({
                     store: evaluatorSetupStore,
                     version,
-                    linkedTargetObject,
+                    linkedRules,
                     resetTestState,
                   });
                   capture("evaluators:version_history_interaction", {

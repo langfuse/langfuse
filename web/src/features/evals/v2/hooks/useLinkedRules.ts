@@ -1,11 +1,9 @@
-import { isTranscriptTargetObject } from "@langfuse/shared";
-
 import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { api, shouldRetryResourceQuery } from "@/src/utils/api";
 
-/** The trace or session target of an evaluator's first linked rule, active rules first. */
-export function useLinkedRuleTargetObject({
+/** The rules an evaluator is linked to, newest link first. */
+export function useLinkedRules({
   projectId,
   evaluatorId,
 }: {
@@ -29,16 +27,9 @@ export function useLinkedRuleTargetObject({
     },
   );
 
-  const firstRule = (
-    assignments.data?.find(({ evaluationRule }) => evaluationRule.enabled) ??
-    assignments.data?.[0]
-  )?.evaluationRule;
-
   return {
     isPending: enabled && assignments.isPending,
-    linkedTargetObject:
-      firstRule && isTranscriptTargetObject(firstRule.targetObject)
-        ? firstRule.targetObject
-        : undefined,
+    linkedRules:
+      assignments.data?.map(({ evaluationRule }) => evaluationRule) ?? [],
   };
 }

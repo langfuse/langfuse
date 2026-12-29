@@ -21,7 +21,7 @@ import { DEFAULT_OBSERVATION_FILTER_WHEN_REMAPPING } from "@/src/features/evals/
 import { prepareEvaluatorDraft } from "@/src/features/evals/v2/fns/evaluators/prepareEvaluatorDraft";
 import {
   targetForDefaultMapping,
-  type LinkedTargetObject,
+  type LinkedRule,
 } from "@/src/features/evals/v2/fns/evaluators/targetForDefaultMapping";
 import { TRANSCRIPT_DEFAULT_FIELDS } from "@/src/features/evals/v2/fns/rules/transcriptAssignments";
 import type { SampleObservation } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/SampleObservationSelectorBase";
@@ -168,7 +168,7 @@ type EvaluatorSetupStoreActions = {
   setTestResultSize: (testResultSize: TestResultSize | null) => void;
   applyDefinition: (
     definition: NormalizedEvaluatorDefinition,
-    linkedTargetObject?: LinkedTargetObject,
+    linkedRules?: LinkedRule[],
   ) => void;
 };
 
@@ -730,7 +730,7 @@ export function createEvaluatorSetupStore({
       setTestPanelOpen: (testPanelOpen) => set({ testPanelOpen }),
       setRawResultOpen: (rawResultOpen) => set({ rawResultOpen }),
       setTestResultSize: (testResultSize) => set({ testResultSize }),
-      applyDefinition: (definition, linkedTargetObject) =>
+      applyDefinition: (definition, linkedRules = []) =>
         set((state) => {
           if (definition.type === EvalTemplateTypeEnum.CODE) {
             return {
@@ -756,8 +756,8 @@ export function createEvaluatorSetupStore({
           const targetObject = targetForDefaultMapping(
             definition,
             isTranscriptTargetObject(state.targetObject)
-              ? state.targetObject
-              : linkedTargetObject,
+              ? [{ enabled: true, targetObject: state.targetObject }]
+              : linkedRules,
           );
           const target = {
             initialDefinition: definition,

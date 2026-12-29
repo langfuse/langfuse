@@ -1,6 +1,7 @@
 import {
   EvalTargetObject,
   EvalTemplateTypeEnum,
+  isTranscriptTargetObject,
   TRANSCRIPT_EVAL_COLUMN,
 } from "@langfuse/shared";
 
@@ -8,11 +9,7 @@ import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/va
 import type { NormalizedEvaluatorDefinition } from "@/src/features/evals/v2/server/evaluators/evaluatorTypes";
 import type { EvaluatorTargetObject } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
 
-/** The trace or session target of an evaluator's linked rules. */
-export type LinkedTargetObject = Exclude<
-  EvaluatorTargetObject,
-  typeof EvalTargetObject.EVENT
->;
+export type LinkedRule = { enabled: boolean; targetObject: string };
 
 /**
  * The target an evaluator's default mapping reads. Saving on traces or sessions
@@ -20,12 +17,20 @@ export type LinkedTargetObject = Exclude<
  */
 export function targetForDefaultMapping(
   definition: NormalizedEvaluatorDefinition,
-  linkedTargetObject: LinkedTargetObject | undefined,
+  linkedRules: LinkedRule[],
 ): EvaluatorTargetObject {
+  const linkedTargets = [
+    ...linkedRules.filter((rule) => rule.enabled),
+    ...linkedRules.filter((rule) => !rule.enabled),
+  ].map((rule) => rule.targetObject);
+  const [firstTarget] = linkedTargets;
+  const firstRuleTarget =
+    firstTarget && isTranscriptTargetObject(firstTarget)
+      ? firstTarget
+      : EvalTargetObject.EVENT;
+
   // The mapping of a code evaluator is internal and the same for every target.
-  if (definition.type === EvalTemplateTypeEnum.CODE) {
-    return linkedTargetObject ?? EvalTargetObject.EVENT;
-  }
+  if (definition.type === EvalTemplateTypeEnum.CODE) return firstRuleTarget;
 
   const columns = prepareModernRuleVariableMapping(
     definition.variableMapping,
@@ -33,13 +38,13 @@ export function targetForDefaultMapping(
   ).defaultVariableMapping.flatMap(({ selectedColumnId }) =>
     selectedColumnId ? [selectedColumnId] : [],
   );
+  if (columns.length === 0) return firstRuleTarget;
   if (columns.some((column) => column !== TRANSCRIPT_EVAL_COLUMN)) {
     return EvalTargetObject.EVENT;
   }
+  // Observation rules cannot read threads, so they never decide here.
   return (
-    linkedTargetObject ??
-    (columns.length > 0
-      ? EvalTargetObject.TRACE_TRANSCRIPT
-      : EvalTargetObject.EVENT)
+    linkedTargets.find(isTranscriptTargetObject) ??
+    EvalTargetObject.TRACE_TRANSCRIPT
   );
 }
