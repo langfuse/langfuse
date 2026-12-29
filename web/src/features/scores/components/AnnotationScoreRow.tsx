@@ -34,6 +34,7 @@ import {
   ControlledDropdownMenu,
   type DropdownMenuItemDefinition,
 } from "@/src/components/design-system/ControlledDropdownMenu/ControlledDropdownMenu";
+import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { ScoreConfigDescription } from "./ScoreConfigDescription";
 import { CategoricalScoreInput } from "@/src/features/scores/components/CategoricalScoreInput";
 import {
@@ -50,6 +51,8 @@ import type {
   PreparedAnnotationTarget,
 } from "@/src/features/scores/types";
 import { cn } from "@/src/utils/tailwind";
+
+const NO_SCORE_PERMISSION_LABEL = "You don't have permission to create scores.";
 
 function CommentField({
   savedComment,
@@ -79,8 +82,10 @@ function CommentField({
                 variant="ghost"
                 type="button"
                 size="icon-xs"
+                disabled={disabled}
                 loading={loading}
                 onClick={() => {
+                  if (disabled) return;
                   onSave(null);
                   onValueChange(null);
                 }}
@@ -147,6 +152,7 @@ export function AnnotationScoreRow({
   formRootRef,
   commentSaving,
   editsDisabled = false,
+  canSaveScores = true,
   targetOptions,
   isActive = true,
   onRemove,
@@ -162,6 +168,7 @@ export function AnnotationScoreRow({
   commentSaving: boolean;
   /** Saved scores in this project are immutable; new scores stay editable. */
   editsDisabled?: boolean;
+  canSaveScores?: boolean;
   targetOptions: { target: PreparedAnnotationTarget; hasField: boolean }[];
   isActive?: boolean;
   onRemove: () => void;
@@ -195,6 +202,7 @@ export function AnnotationScoreRow({
     null,
   );
   const locked = editsDisabled && !isScoreUnsaved(score.id);
+  const controlDisabled = config.isArchived || locked || !canSaveScores;
   const hasScoreValue = Boolean(
     score.id || isPresent(score.value) || score.stringValue || score.comment,
   );
@@ -202,6 +210,7 @@ export function AnnotationScoreRow({
     form.getFieldState(`scoreData.${index}.value`, fieldState).invalid ||
     form.getFieldState(`scoreData.${index}.stringValue`, fieldState).invalid;
   const canRemove =
+    canSaveScores &&
     target.configControl.allowManualSelection &&
     !config.isArchived &&
     !hasScoreValue &&
@@ -224,6 +233,7 @@ export function AnnotationScoreRow({
   const commitDeferredScore = () => {
     const input = deferredInput.current;
     deferredInput.current = null;
+    if (!canSaveScores) return;
     if (input instanceof HTMLInputElement)
       actions.saveNumeric(fieldKey, target, input);
     else if (input) actions.saveText(fieldKey, target);
@@ -250,6 +260,7 @@ export function AnnotationScoreRow({
     const targetLabel = destination.label.toLowerCase();
     const alreadySelected = hasField ? " (already selected)" : "";
     const targetDisabled = (() => {
+      if (!canSaveScores) return { reason: NO_SCORE_PERMISSION_LABEL };
       if (hasField) return { reason: "This target is already selected." };
       if (config.isArchived) {
         return { reason: "This score configuration is archived." };
@@ -303,17 +314,138 @@ export function AnnotationScoreRow({
     });
   }
   if (hasScoreValue || invalid) {
+    const clearDisabled = (() => {
+      if (!canSaveScores) return { reason: NO_SCORE_PERMISSION_LABEL };
+      if (saving) return { reason: "A score is saving." };
+      return undefined;
+    })();
     items.push({
       type: "item",
       id: "clear",
       title: "Clear score",
-      disabled: saving ? { reason: "A score is saving." } : undefined,
+      disabled: clearDisabled,
       onClick: selectScoreAction(() => {
         deferredInput.current = null;
+        if (!canSaveScores) return;
         actions.clear(fieldKey, target);
       }),
     });
   }
+
+  const scoreControl = (
+    <div data-score-control className="w-full">
+      {isTextDataType(score.dataType) ? (
+        <FormField
+          control={form.control}
+          name={`scoreData.${index}.stringValue`}
+          render={({ field }) => (
+            <FormItem>
+              <FormControl>
+                <Textarea
+                  {...field}
+                  value={field.value ?? ""}
+                  maxLength={TEXT_SCORE_MAX_LENGTH}
+                  className="text-xs"
+                  disabled={controlDisabled}
+                  placeholder="Enter free form text..."
+                  onBlur={(event) => {
+                    field.onBlur();
+                    if (!controlDisabled && !isMovingToScoreActions(event))
+                      actions.saveText(fieldKey, target);
+                  }}
+                />
+              </FormControl>
+              <FormMessage className="text-xs" />
+            </FormItem>
+          )}
+        />
+      ) : null}
+      {isNumericDataType(score.dataType) ? (
+        <FormField
+          control={form.control}
+          name={`scoreData.${index}.value`}
+          render={({ field }) => (
+            <FormItem className="space-y-1.5">
+              <FormControl>
+                <Input
+                  {...field}
+                  value={field.value ?? ""}
+                  onChange={(event) => {
+                    const value = event.currentTarget.valueAsNumber;
+                    field.onChange(Number.isFinite(value) ? value : null);
+                  }}
+                  onInput={(event) =>
+                    actions.validateNumericInput(
+                      fieldKey,
+                      target,
+                      event.currentTarget,
+                    )
+                  }
+                  type="number"
+                  placeholder={formatScoreRange(
+                    config.minValue,
+                    config.maxValue,
+                  )}
+                  // Mirror the config range as native
+                  // constraints so out-of-range values are
+                  // catchable via the ⌘/Ctrl+Enter complete
+                  // gate's rangeOverflow/Underflow check, on
+                  // top of the existing onBlur JS validation.
+                  // `step="any"` keeps decimals valid (config
+                  // validation is range-only, not integer).
+                  min={config.minValue ?? undefined}
+                  max={config.maxValue ?? undefined}
+                  step="any"
+                  className="aria-invalid:border-destructive aria-invalid:focus:border-destructive aria-invalid:focus:ring-destructive/40 text-xs"
+                  disabled={controlDisabled}
+                  onBlur={(event) => {
+                    field.onBlur();
+                    if (!controlDisabled && !isMovingToScoreActions(event))
+                      actions.saveNumeric(
+                        fieldKey,
+                        target,
+                        event.currentTarget,
+                      );
+                  }}
+                />
+              </FormControl>
+              <FormMessage className="text-xs leading-snug font-normal" />
+            </FormItem>
+          )}
+        />
+      ) : null}
+      {!isTextDataType(score.dataType) && !isNumericDataType(score.dataType) ? (
+        <FormField
+          control={form.control}
+          name={`scoreData.${index}.stringValue`}
+          render={({ field }) => (
+            <FormItem>
+              <FormControl>
+                <CategoricalScoreInput
+                  isActive={isActive}
+                  projectId={target.scoreMetadata.projectId}
+                  config={config}
+                  categories={categories}
+                  value={field.value ?? ""}
+                  disabled={controlDisabled}
+                  analyticsData={{
+                    ...target.analyticsData,
+                    targetType: getAnnotationTargetType(target.scoreTarget),
+                  }}
+                  onValueChange={(value, numericValue) => {
+                    if (controlDisabled) return;
+                    actions.saveCategory(fieldKey, target, value, numericValue);
+                  }}
+                />
+              </FormControl>
+              <FormMessage className="text-xs" />
+            </FormItem>
+          )}
+        />
+      ) : null}
+    </div>
+  );
+
   return (
     <Form {...form} formState={fieldState}>
       <div
@@ -345,7 +477,7 @@ export function AnnotationScoreRow({
               {score.name}
             </span>
             {!isScoreUnsaved(score.id) &&
-              (!config.isArchived || score.comment) && (
+              ((!config.isArchived && canSaveScores) || score.comment) && (
                 <Popover
                   open={isActive && commentOpen}
                   onOpenChange={setCommentOpen}
@@ -389,9 +521,10 @@ export function AnnotationScoreRow({
                                 setCommentDraft(value);
                                 actions.setCommentDraft(fieldKey, value);
                               }}
-                              disabled={config.isArchived || locked}
+                              disabled={controlDisabled}
                               loading={commentSaving}
                               onSave={(newComment) => {
+                                if (!canSaveScores) return;
                                 const trimmed = newComment?.trim();
                                 actions.saveComment(
                                   fieldKey,
@@ -425,124 +558,16 @@ export function AnnotationScoreRow({
           {/* data-score-control wraps only the value control so
                               keyboard 1-9 scoring targets it, not the in-row
                               comment or score actions. */}
-          <div data-score-control>
-            {isTextDataType(score.dataType) ? (
-              <FormField
-                control={form.control}
-                name={`scoreData.${index}.stringValue`}
-                render={({ field }) => (
-                  <FormItem>
-                    <FormControl>
-                      <Textarea
-                        {...field}
-                        value={field.value ?? ""}
-                        maxLength={TEXT_SCORE_MAX_LENGTH}
-                        className="text-xs"
-                        disabled={config.isArchived || locked}
-                        placeholder="Enter free form text..."
-                        onBlur={(event) => {
-                          field.onBlur();
-                          if (!isMovingToScoreActions(event))
-                            actions.saveText(fieldKey, target);
-                        }}
-                      />
-                    </FormControl>
-                    <FormMessage className="text-xs" />
-                  </FormItem>
-                )}
-              />
-            ) : null}
-            {isNumericDataType(score.dataType) ? (
-              <FormField
-                control={form.control}
-                name={`scoreData.${index}.value`}
-                render={({ field }) => (
-                  <FormItem className="space-y-1.5">
-                    <FormControl>
-                      <Input
-                        {...field}
-                        value={field.value ?? ""}
-                        onChange={(event) => {
-                          const value = event.currentTarget.valueAsNumber;
-                          field.onChange(Number.isFinite(value) ? value : null);
-                        }}
-                        onInput={(event) =>
-                          actions.validateNumericInput(
-                            fieldKey,
-                            target,
-                            event.currentTarget,
-                          )
-                        }
-                        type="number"
-                        placeholder={formatScoreRange(
-                          config.minValue,
-                          config.maxValue,
-                        )}
-                        // Mirror the config range as native
-                        // constraints so out-of-range values are
-                        // catchable via the ⌘/Ctrl+Enter complete
-                        // gate's rangeOverflow/Underflow check, on
-                        // top of the existing onBlur JS validation.
-                        // `step="any"` keeps decimals valid (config
-                        // validation is range-only, not integer).
-                        min={config.minValue ?? undefined}
-                        max={config.maxValue ?? undefined}
-                        step="any"
-                        className="aria-invalid:border-destructive aria-invalid:focus:border-destructive aria-invalid:focus:ring-destructive/40 text-xs"
-                        disabled={config.isArchived || locked}
-                        onBlur={(event) => {
-                          field.onBlur();
-                          if (!isMovingToScoreActions(event))
-                            actions.saveNumeric(
-                              fieldKey,
-                              target,
-                              event.currentTarget,
-                            );
-                        }}
-                      />
-                    </FormControl>
-                    <FormMessage className="text-xs leading-snug font-normal" />
-                  </FormItem>
-                )}
-              />
-            ) : null}
-            {!isTextDataType(score.dataType) &&
-            !isNumericDataType(score.dataType) ? (
-              <FormField
-                control={form.control}
-                name={`scoreData.${index}.stringValue`}
-                render={({ field }) => (
-                  <FormItem>
-                    <FormControl>
-                      <CategoricalScoreInput
-                        isActive={isActive}
-                        projectId={target.scoreMetadata.projectId}
-                        config={config}
-                        categories={categories}
-                        value={field.value ?? ""}
-                        disabled={config.isArchived || locked}
-                        analyticsData={{
-                          ...target.analyticsData,
-                          targetType: getAnnotationTargetType(
-                            target.scoreTarget,
-                          ),
-                        }}
-                        onValueChange={(value, numericValue) =>
-                          actions.saveCategory(
-                            fieldKey,
-                            target,
-                            value,
-                            numericValue,
-                          )
-                        }
-                      />
-                    </FormControl>
-                    <FormMessage className="text-xs" />
-                  </FormItem>
-                )}
-              />
-            ) : null}
-          </div>
+          {!canSaveScores ? (
+            <DisabledActionTooltip
+              label={NO_SCORE_PERMISSION_LABEL}
+              isFullWidth
+            >
+              {scoreControl}
+            </DisabledActionTooltip>
+          ) : (
+            scoreControl
+          )}
           {locked ? (
             <p className="text-muted-foreground mt-1 text-xs">
               Saved scores cannot be edited in this project.
