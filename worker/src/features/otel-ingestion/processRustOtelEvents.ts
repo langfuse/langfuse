@@ -169,31 +169,34 @@ async function completeOrFinalizeBatch(
   processing: RustOtelBatch,
   mediaResults: OtelMediaResolution[],
   lookups: OtelLookupResult[],
-  { evalConfigs, sampledTraceIds, sampledSessionIds }: EvalRuleResolution,
+  {
+    evalConfigs,
+    sampledTraceIds,
+    sessionDispatchSamplingRate,
+    sampledSessionIds,
+  }: EvalRuleResolution,
   projectId: string,
 ): Promise<FinalizedOtelBatch> {
   const overflowLimitBytes =
     env.LANGFUSE_OBSERVATION_FIELD_OVERFLOW_ENABLED === "true"
       ? env.LANGFUSE_OBSERVATION_FIELD_SIZE_LIMIT_BYTES
       : undefined;
-  // With rules, Rust returns these columns of every row for matching. Session
-  // admission reads each row's session ID from them, and without rules it is the
-  // only column returned, so the main thread does not parse the others.
-  // Batches without a sampled session skip them, so their over-length session IDs
-  // are not counted as skipped spans.
+  // With rules, Rust returns these columns of every row for matching. Asking for
+  // any column makes Rust hold a full copy of every row, so batches without rules
+  // ask for none.
   const hasRules =
     evalConfigs.observationRules.length > 0 ||
     evalConfigs.traceTranscriptRules.length > 0 ||
     evalConfigs.sessionTranscriptRules.length > 0;
-  const sessionColumns =
-    sampledSessionIds.length > 0 ? ["session_id"] : undefined;
   const evaluationFilterColumns = hasRules
     ? observationEvalFilterRecordColumns
-    : sessionColumns;
+    : undefined;
   const traceActivityIds =
     sampledTraceIds.length > 0 ? sampledTraceIds : undefined;
+  // Also without a sampled session, so that each event returns its session ID and
+  // over-length ones are counted as skipped spans.
   const sessionActivityIds =
-    sampledSessionIds.length > 0 ? sampledSessionIds : undefined;
+    sessionDispatchSamplingRate > 0 ? sampledSessionIds : undefined;
   const encodedLookups = encodeOtelLookups(lookups);
   const completion = await processing.complete(
     mediaResults,
@@ -319,13 +322,11 @@ function recordIngestionCounts(records: FinalizedEvent[]): void {
 
 type EvaluationFilterRow = Parameters<
   typeof convertEventRecordToObservationEvalFilterFields
->[0] &
-  Pick<EventRecordInsertType, "session_id">;
+>[0];
 
 /**
  * Parse the columns that evaluation rule filters read, one row per event. They
  * carry no input or output; Rust keeps the full rows until a rule selects one.
- * In a batch without rules, each row holds only its session ID.
  */
 function parseEvaluationFilterRows(
   texts: string[] | undefined,
@@ -389,7 +390,7 @@ async function writeRecordsAndScheduleEvals(
           }
         : undefined;
       const sessionActivity = sessionDispatchActivity({
-        sessionId: filterRows[index]?.session_id,
+        sessionId: record.sessionId,
         spanStartTimeISO: record.startTimeIso,
         samplingRate: sessionDispatchSamplingRate,
       });

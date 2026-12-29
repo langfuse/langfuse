@@ -119,13 +119,15 @@ const ingestTypeScript: Ingest = async (projectId) => {
   });
 };
 
-/** Native returns filter rows only when columns are requested. */
+/** Native returns filter rows only for requested columns, and session IDs only with session activity IDs. */
 const ingestRust: Ingest = async (projectId) => {
   const complete = async (
     _media: unknown,
     _lookups: unknown,
     _overflowLimit: unknown,
     filterColumns?: string[],
+    _traceActivityIds?: string[],
+    sessionActivityIds?: string[],
   ) => ({
     finalized: {
       events: spans.map((span) => ({
@@ -139,6 +141,7 @@ const ingestRust: Ingest = async (projectId) => {
         traceId: span.traceId,
         startTimeIso: span.startTimeISO,
         environment: "production",
+        sessionId: sessionActivityIds && (span.sessionId ?? undefined),
       })),
       evaluationFilterRows: filterColumns && [
         JSON.stringify(
@@ -369,6 +372,14 @@ describe("session recording at ingestion", () => {
         sampled ? observationEvalFilterRecordColumns : undefined,
       );
     }
+    // Native returns session IDs without a sampled session too, so both over-length spans count.
+    expect(
+      vi
+        .mocked(recordIncrement)
+        .mock.calls.filter(
+          ([name]) => name === "langfuse.session_dispatch.skipped_spans",
+        ),
+    ).toHaveLength(2);
     // The project samples no traces, so only the sampled session gets its spans measured.
     expect(
       recorded.flatMap(([, activity]) =>
@@ -414,7 +425,7 @@ describe("session recording at ingestion", () => {
     },
   );
 
-  it("weighs every span the experiment records on the Rust path, reading back only session IDs", async () => {
+  it("weighs every span the experiment records on the Rust path, without copying its rows for evaluation", async () => {
     const samplingRate = 0.5;
     env.LANGFUSE_EVENTS_DISPATCH_SESSION_SAMPLING_RATE_EXPERIMENTAL =
       samplingRate;
@@ -432,7 +443,8 @@ describe("session recording at ingestion", () => {
       sessionIds,
     );
 
-    expect(filterColumns).toEqual(["session_id"]);
+    // Any requested column makes native hold a full copy of every row.
+    expect(filterColumns).toBeUndefined();
     const activity = recorded.flatMap(([, spans]) => spans);
     expect(activity.map(({ sessionId }) => sessionId).sort()).toEqual(
       sampled.flatMap((id) => [id, id]).sort(),
