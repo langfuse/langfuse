@@ -7,6 +7,7 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { getDefaultCodeEvalSource } from "@/src/features/evals/utils/code-eval-template-starter-examples";
+import { prepareEvaluatorDraft } from "@/src/features/evals/v2/fns/evaluators/prepareEvaluatorDraft";
 import { createEmptyQuestion } from "@/src/features/evals/v2/fns/evaluators/decisionModelQuestions";
 import {
   TRANSCRIPT_DEFAULT_FIELD,
@@ -208,6 +209,28 @@ describe("createEvaluatorSetupStore", () => {
       .getState()
       .actions.setTargetObject(EvalTargetObject.TRACE_TRANSCRIPT);
     expect(edited.getState().stateKeys).toEqual(["input", "answer"]);
+  });
+
+  it.each([
+    EvalTargetObject.EVENT,
+    EvalTargetObject.TRACE_TRANSCRIPT,
+    EvalTargetObject.SESSION_TRANSCRIPT,
+  ])("maps a variable typed into the prompt to the %s default", (target) => {
+    const store = createEvaluatorSetupStore({
+      initialEvaluator: null,
+      mode: "create",
+    });
+    const { actions } = store.getState();
+    const targetDefaults = variableFieldsForTarget(target, {
+      goal: { selectedColumnId: "input", jsonSelector: null },
+    });
+
+    actions.setTargetObject(target);
+    actions.setPromptMessage(0, { role: "user", content: "{{goal}}" });
+
+    expect(prepareEvaluatorDraft(store.getState()).mappings).toEqual([
+      { variable: "goal", fieldState: targetDefaults.goal },
+    ]);
   });
 
   it("opens a trace-only evaluator on trace messages without rewriting its stored mapping", () => {
