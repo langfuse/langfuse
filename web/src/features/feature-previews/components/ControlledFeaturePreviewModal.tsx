@@ -5,8 +5,6 @@ import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePos
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { V4_PREVIEW_LABEL } from "@/src/features/events/lib/v4PreviewLabel";
 import { isInternalViewEnabled } from "@/src/features/feature-flags/utils";
-import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
-import { belongsToSessionEvalsProject } from "@/src/features/evals/sessionEvalsAccess";
 import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
 import { api, reportTrpcError } from "@/src/utils/api";
 
@@ -27,7 +25,6 @@ export function ControlledFeaturePreviewModal({
 }: ControlledFeaturePreviewModalProps) {
   const authSession = useSession();
   const { isV4 } = useReadPath();
-  const internalViewEnabled = useInternalFeaturesEnabled();
   const capture = usePostHogClientCapture();
   const [toggleError, setToggleError] = useState<{
     flag: PreviewFlag;
@@ -184,10 +181,6 @@ export function ControlledFeaturePreviewModal({
     ) ||
       authSession.data?.environment.enableExperimentalFeatures === true);
 
-  const sessionEvalsWarningReason = internalViewEnabled
-    ? "Session evals are enabled by Internal view. Switching to External view hides them unless they have been enabled for you separately."
-    : undefined;
-
   const state: Partial<Record<PreviewFlag, PreviewState>> = {
     reports: isInternalViewEnabled(authSession.data)
       ? {
@@ -208,22 +201,6 @@ export function ControlledFeaturePreviewModal({
           isToggling:
             setFeaturePreviewEnabled.isPending &&
             setFeaturePreviewEnabled.variables?.flag === "haloAutomations",
-        }
-      : undefined,
-    sessionTranscriptEvals: belongsToSessionEvalsProject(authSession.data?.user)
-      ? {
-          enabled:
-            internalViewEnabled ||
-            flagEnabled(
-              "sessionTranscriptEvals",
-              authSession.data?.user?.featureFlags.sessionTranscriptEvals ===
-                true,
-            ),
-          disabled: internalViewEnabled,
-          warningReason: sessionEvalsWarningReason,
-          error: errorFor("sessionTranscriptEvals"),
-          onToggle: onToggle("sessionTranscriptEvals"),
-          isToggling: isAnyToggling,
         }
       : undefined,
     sessionViewV2: {

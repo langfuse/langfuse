@@ -1,5 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { EvalTargetObject, type ProjectScope } from "@langfuse/shared";
 import { OrganizationId, ProjectId, SystemRoleId } from "@langfuse/shared/rbac";
 import { prisma, type Role } from "@langfuse/shared/src/db";
@@ -10,10 +19,10 @@ import {
   createObservationsCh,
   createOrgProjectAndApiKey,
 } from "@langfuse/shared/src/server";
+import { env } from "@/src/env.mjs";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import type * as EvaluatorValidationModule from "@/src/features/evals/v2/server/evaluators/evaluatorValidation";
-import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import type { Policy } from "@/src/features/rbac/types";
 
@@ -54,11 +63,9 @@ function createCallerWithProjectRole(
   role: Role,
   {
     v4BetaEnabled = false,
-    sessionEvals = false,
     deniedScopes = [],
   }: {
     v4BetaEnabled?: boolean;
-    sessionEvals?: boolean;
     deniedScopes?: ProjectScope[];
   } = {},
 ) {
@@ -68,7 +75,6 @@ function createCallerWithProjectRole(
       name: "Evaluator tester",
       canCreateOrganizations: false,
       v4BetaEnabled,
-      featureFlags: testFeatureFlags({ sessionTranscriptEvals: sessionEvals }),
     },
     organizations: [
       {
@@ -82,7 +88,6 @@ function createCallerWithProjectRole(
             role,
             name: firstProject.name,
             createdAt: firstProject.createdAt.toISOString(),
-            sessionEvalsEnabled: sessionEvals,
           },
         ],
       },
@@ -140,6 +145,14 @@ beforeAll(async () => {
 afterAll(async () => {
   await prisma.organization.deleteMany({ where: { id: { in: orgIds } } });
   await prisma.user.deleteMany({ where: { id: userId } });
+});
+
+const originalCloudRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+beforeEach(() => {
+  (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "DEV";
+});
+afterEach(() => {
+  (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalCloudRegion;
 });
 
 describe("evalsV2 tRPC", () => {
@@ -306,7 +319,7 @@ describe("evalsV2 tRPC", () => {
     }
   });
 
-  it("tests evaluators on a session only with session evals and session read access", async () => {
+  it("tests evaluators on a session only on Langfuse Cloud and with session read access", async () => {
     const input = {
       projectId,
       evaluatorId: randomUUID(),
@@ -320,19 +333,19 @@ describe("evalsV2 tRPC", () => {
       startTime: new Date(),
     };
 
+    (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
     await expect(
       createCallerWithProjectRole("MEMBER").evalsV2.test(input),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+    (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "DEV";
     await expect(
       createCallerWithProjectRole("MEMBER", {
-        sessionEvals: true,
         deniedScopes: ["sessions:read"],
       }).evalsV2.test(input),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(
-      createCallerWithProjectRole("MEMBER", {
-        sessionEvals: true,
-      }).evalsV2.test(input),
+      createCallerWithProjectRole("MEMBER").evalsV2.test(input),
     ).resolves.toMatchObject({
       success: false,
       error: "This session has no messages to evaluate.",
@@ -381,9 +394,7 @@ describe("evalsV2 tRPC", () => {
       }),
     ]);
 
-    const sessionEvalsCaller = createCallerWithProjectRole("MEMBER", {
-      sessionEvals: true,
-    });
+    const memberCaller = createCallerWithProjectRole("MEMBER");
     const sessionDefinition = {
       ...definition,
       variableMapping: [
@@ -391,12 +402,11 @@ describe("evalsV2 tRPC", () => {
       ],
     };
 
-    const sharedTranscript =
-      await sessionEvalsCaller.events.transcriptBySessionId({
-        projectId,
-        sessionId: sharedSessionId,
-        timestamp,
-      });
+    const sharedTranscript = await memberCaller.events.transcriptBySessionId({
+      projectId,
+      sessionId: sharedSessionId,
+      timestamp,
+    });
     expect(sharedTranscript.unavailableReason).toBeNull();
     expect(sharedTranscript.transcript).not.toBeNull();
     const sharedTranscriptJson = JSON.stringify(sharedTranscript.transcript);
@@ -405,7 +415,7 @@ describe("evalsV2 tRPC", () => {
     expect(sharedTranscriptJson).not.toContain("Foreign shared session");
 
     await expect(
-      sessionEvalsCaller.events.transcriptBySessionId({
+      memberCaller.events.transcriptBySessionId({
         projectId,
         sessionId: foreignSessionId,
         timestamp,
@@ -415,7 +425,7 @@ describe("evalsV2 tRPC", () => {
       unavailableReason: "no_messages",
     });
     await expect(
-      sessionEvalsCaller.events.transcriptBySessionId({
+      memberCaller.events.transcriptBySessionId({
         projectId: otherProjectId,
         sessionId: foreignSessionId,
         timestamp,
@@ -424,7 +434,7 @@ describe("evalsV2 tRPC", () => {
 
     // The project has no default model, so a resolved session reaches variable
     // extraction and fails on missing model config rather than no_messages.
-    const sharedEvalTest = await sessionEvalsCaller.evalsV2.test({
+    const sharedEvalTest = await memberCaller.evalsV2.test({
       projectId,
       evaluatorId: randomUUID(),
       definition: sessionDefinition,
@@ -443,7 +453,7 @@ describe("evalsV2 tRPC", () => {
     expect(sharedEvalVariablesJson).not.toContain("Foreign shared session");
 
     await expect(
-      sessionEvalsCaller.evalsV2.test({
+      memberCaller.evalsV2.test({
         projectId,
         evaluatorId: randomUUID(),
         definition: sessionDefinition,
@@ -456,7 +466,7 @@ describe("evalsV2 tRPC", () => {
       variables: [],
     });
     await expect(
-      sessionEvalsCaller.evalsV2.test({
+      memberCaller.evalsV2.test({
         projectId: otherProjectId,
         evaluatorId: randomUUID(),
         definition: sessionDefinition,
@@ -583,7 +593,7 @@ describe("evalsV2 tRPC", () => {
     ).toEqual(new Set(created.map((evaluator) => evaluator.id)));
   });
 
-  it("counts session rule assignments only with session evals access", async () => {
+  it("counts session rule assignments only on Langfuse Cloud", async () => {
     const search = `Session-only evaluator ${randomUUID()}`;
     const evaluator = await caller.evalsV2.create({
       projectId,
@@ -603,10 +613,8 @@ describe("evalsV2 tRPC", () => {
         assignments: { create: { projectId, evaluatorId: evaluator.id } },
       },
     });
-    const sessionEvalsCaller = createCallerWithProjectRole("ADMIN", {
-      sessionEvals: true,
-    });
 
+    (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
     await expect(caller.evalsV2.list({ projectId, search })).resolves.toEqual(
       expect.objectContaining({
         evaluators: [
@@ -618,9 +626,9 @@ describe("evalsV2 tRPC", () => {
         ],
       }),
     );
-    await expect(
-      sessionEvalsCaller.evalsV2.list({ projectId, search }),
-    ).resolves.toEqual(
+
+    (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "DEV";
+    await expect(caller.evalsV2.list({ projectId, search })).resolves.toEqual(
       expect.objectContaining({
         evaluators: [
           expect.objectContaining({
@@ -632,7 +640,7 @@ describe("evalsV2 tRPC", () => {
       }),
     );
 
-    await sessionEvalsCaller.evalsV2.deleteMany({
+    await caller.evalsV2.deleteMany({
       projectId,
       isBatchAction: true,
       search,

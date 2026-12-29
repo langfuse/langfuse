@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import {
   afterAll,
   afterEach,
@@ -24,6 +25,7 @@ import {
   setNoEvalConfigsCache,
   type OtelIngestionProcessor,
 } from "@langfuse/shared/src/server";
+import type { env as SharedEnv } from "@langfuse/shared/src/env";
 import { env } from "../env";
 import { fetchEvalRules } from "../features/evaluation/fetchEvalRules";
 import { processOtelEvents } from "../features/otel-ingestion/processOtelEvents";
@@ -37,19 +39,11 @@ import { isSessionDispatchSampled } from "../features/eventsDispatch/session/sam
 import { ClickhouseWriter } from "../services/ClickhouseWriter";
 import type { IngestionService } from "../services/IngestionService";
 
-// Shared code reads its own env copy at load, so the allowlist is set before any import.
-const allowlist = vi.hoisted(() => {
-  const ingestion = crypto.randomUUID();
-  const invalidation = crypto.randomUUID();
-  const withoutRules = crypto.randomUUID();
+// Shared code reads its own env copy at load, so the region is set before any import.
+vi.hoisted(() => {
   vi.stubEnv("NEXT_PUBLIC_LANGFUSE_CLOUD_REGION", "DEV");
-  vi.stubEnv(
-    "LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS",
-    `${ingestion},${invalidation},${withoutRules}`,
-  );
   vi.stubEnv("LANGFUSE_EVENTS_DISPATCH_ENABLED", "true");
   vi.stubEnv("LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED", "false");
-  return { ingestion, invalidation, withoutRules };
 });
 afterAll(() => vi.unstubAllEnvs());
 
@@ -67,6 +61,10 @@ vi.mock("../features/evaluation/fetchEvalRules", async (importOriginal) => {
     >();
   return { ...actual, fetchEvalRules: vi.fn(actual.fetchEvalRules) };
 });
+
+// The copy that shared code reads; an ESM import resolves to another one.
+const sharedEnv = createRequire(import.meta.url)("@langfuse/shared/src/env")
+  .env as typeof SharedEnv;
 
 const spans = [
   { sessionId: "session-a", name: "match" },
@@ -225,8 +223,8 @@ async function ingestNative(projectId: string, sessionIds: string[]) {
   };
 }
 
-async function createProjectWithSessionRule(id?: string) {
-  const { projectId } = await createOrgProjectAndApiKey({ projectId: id });
+async function createProjectWithSessionRule() {
+  const { projectId } = await createOrgProjectAndApiKey();
   const evaluator = await prisma.evaluator.create({
     data: {
       projectId,
@@ -268,15 +266,17 @@ function captureRecordedActivity() {
 }
 
 describe("session recording at ingestion", () => {
-  let allowlisted: Awaited<ReturnType<typeof createProjectWithSessionRule>>;
+  let project: Awaited<ReturnType<typeof createProjectWithSessionRule>>;
   beforeAll(async () => {
-    allowlisted = await createProjectWithSessionRule(allowlist.ingestion);
+    project = await createProjectWithSessionRule();
   });
+  const originalSharedRegion = sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
   const originalExperimentRate =
     env.LANGFUSE_EVENTS_DISPATCH_SESSION_SAMPLING_RATE_EXPERIMENTAL;
   afterEach(() => {
     env.LANGFUSE_EVENTS_DISPATCH_SESSION_SAMPLING_RATE_EXPERIMENTAL =
       originalExperimentRate;
+    sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalSharedRegion;
     vi.restoreAllMocks();
     vi.clearAllMocks();
   });
@@ -285,23 +285,24 @@ describe("session recording at ingestion", () => {
     { processor: "typescript", ingest: ingestTypeScript },
     { processor: "rust", ingest: ingestRust },
   ])(
-    "buffers accepted spans of allowlisted sessions with their matching rules ($processor)",
+    "buffers accepted spans of sessions with their matching rules on Langfuse Cloud only ($processor)",
     async ({ ingest }) => {
-      const unlisted = await createProjectWithSessionRule();
       const recorded = captureRecordedActivity();
 
-      await ingest(unlisted.projectId);
+      sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
+      await ingest(project.projectId);
       expect(recordSessionActivity).not.toHaveBeenCalled();
 
-      await ingest(allowlisted.projectId);
+      sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalSharedRegion;
+      await ingest(project.projectId);
       expect(recorded).toEqual([
         [
-          allowlisted.projectId,
+          project.projectId,
           [
             {
               sessionId: "session-a",
               spanStartTimeISO: spans[0].startTimeISO,
-              ruleIds: [allowlisted.ruleId],
+              ruleIds: [project.ruleId],
               serializedEventBytes: expect.any(Number),
             },
             {
@@ -330,9 +331,7 @@ describe("session recording at ingestion", () => {
   );
 
   it("records admitted sessions with no rule IDs when no session rule is fetched", async () => {
-    const { projectId } = await createProjectWithSessionRule(
-      allowlist.withoutRules,
-    );
+    const { projectId } = await createProjectWithSessionRule();
     // The gate admits the session while the cached absence hides its rule.
     await setNoEvalConfigsCache(projectId, "sessionTranscriptBased");
     const recorded = captureRecordedActivity();
@@ -360,12 +359,12 @@ describe("session recording at ingestion", () => {
       ["session-native", true],
     ] as const) {
       const { batchSessionIds, filterColumns } = await ingestNative(
-        allowlisted.projectId,
+        project.projectId,
         [sessionId],
       );
       expect(batchSessionIds).toEqual([sessionId]);
       expect(fetchEvalRules).toHaveBeenLastCalledWith(
-        allowlisted.projectId,
+        project.projectId,
         expect.objectContaining({ includeSessionTranscriptRules: sampled }),
       );
       expect(filterColumns).toEqual(
@@ -392,14 +391,15 @@ describe("session recording at ingestion", () => {
     { processor: "typescript", ingest: ingestTypeScript },
     { processor: "rust", ingest: ingestRust },
   ])(
-    "at the experimental rate, records only the marker off the allowlist and real rules on it ($processor)",
+    "at the experimental rate, records only the marker without session evals and real rules with them ($processor)",
     async ({ ingest }) => {
       env.LANGFUSE_EVENTS_DISPATCH_SESSION_SAMPLING_RATE_EXPERIMENTAL = 1;
-      const unlisted = await createProjectWithSessionRule();
       const recorded = captureRecordedActivity();
 
-      await ingest(unlisted.projectId);
-      await ingest(allowlisted.projectId);
+      sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
+      await ingest(project.projectId);
+      sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalSharedRegion;
+      await ingest(project.projectId);
 
       expect(
         recorded.map(([projectId, activity]) => [
@@ -408,16 +408,16 @@ describe("session recording at ingestion", () => {
         ]),
       ).toEqual([
         [
-          unlisted.projectId,
+          project.projectId,
           Array(2).fill({
             sessionId: "session-a",
             ruleIds: [SESSION_EXPERIMENT_MARKER],
           }),
         ],
         [
-          allowlisted.projectId,
+          project.projectId,
           [
-            { sessionId: "session-a", ruleIds: [allowlisted.ruleId] },
+            { sessionId: "session-a", ruleIds: [project.ruleId] },
             { sessionId: "session-a", ruleIds: [] },
           ],
         ],
@@ -429,7 +429,7 @@ describe("session recording at ingestion", () => {
     const samplingRate = 0.5;
     env.LANGFUSE_EVENTS_DISPATCH_SESSION_SAMPLING_RATE_EXPERIMENTAL =
       samplingRate;
-    const unlisted = await createProjectWithSessionRule();
+    sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
     const recorded = captureRecordedActivity();
     const sessionIds = Array.from({ length: 10 }, (_, i) => `session-${i}`);
     const sampled = sessionIds.filter((id) =>
@@ -438,10 +438,7 @@ describe("session recording at ingestion", () => {
     expect(sampled.length).toBeGreaterThan(0);
     expect(sampled.length).toBeLessThan(sessionIds.length);
 
-    const { filterColumns } = await ingestNative(
-      unlisted.projectId,
-      sessionIds,
-    );
+    const { filterColumns } = await ingestNative(project.projectId, sessionIds);
 
     // Any requested column makes native hold a full copy of every row.
     expect(filterColumns).toBeUndefined();
@@ -455,9 +452,7 @@ describe("session recording at ingestion", () => {
   });
 
   it("drops the cached gate answer when a rule change invalidates eval configs", async () => {
-    const { projectId, ruleId } = await createProjectWithSessionRule(
-      allowlist.invalidation,
-    );
+    const { projectId, ruleId } = await createProjectWithSessionRule();
     expect(await getSessionEvalsProcessingSampling(projectId)).toBe(1);
 
     await prisma.evaluationRule.update({

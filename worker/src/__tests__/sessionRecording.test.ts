@@ -38,10 +38,9 @@ import {
   recordTraceActivity,
 } from "../features/eventsDispatch/trace/recording";
 
-// Shared code reads its own env copy at load, so the allowlist is set before any import.
+// Shared code reads its own env copy at load, so the region is set before any import.
 const queueAdd = vi.hoisted(() => {
   vi.stubEnv("NEXT_PUBLIC_LANGFUSE_CLOUD_REGION", "STAGING");
-  vi.stubEnv("LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS", "project");
   return vi.fn();
 });
 afterAll(() => vi.unstubAllEnvs());

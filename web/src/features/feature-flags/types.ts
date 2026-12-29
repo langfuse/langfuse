@@ -11,7 +11,6 @@ export type Flags = {
       | "sessionViewV2"
       | "aiGateway"
       | "sessionViewV2Timeline"
-      | "sessionTranscriptEvals"
       | "haloAutomations"
       | typeof INTERNAL_FEATURE_FLAG
     >
@@ -21,7 +20,6 @@ export type Flags = {
   sessionViewV2?: boolean;
   aiGateway?: boolean;
   sessionViewV2Timeline?: boolean;
-  sessionTranscriptEvals?: boolean;
   haloAutomations?: boolean;
   [INTERNAL_FEATURE_FLAG]?: boolean;
 };

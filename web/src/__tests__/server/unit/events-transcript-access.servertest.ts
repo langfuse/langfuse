@@ -13,7 +13,6 @@ import {
   parseFlagsWithOrganizationDefaults,
 } from "@/src/features/feature-flags/utils";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
-import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { type Session } from "next-auth";
 import { type ProjectScope } from "@langfuse/shared";
 import { OrganizationId, ProjectId, SystemRoleId } from "@langfuse/shared/rbac";
@@ -63,7 +62,6 @@ function createCaller({
   flags,
   defaults,
   role = "MEMBER",
-  sessionEvals = false,
   environment,
   deniedScopes = [],
 }: {
@@ -71,7 +69,6 @@ function createCaller({
   flags: string[];
   defaults: string[];
   role?: "OWNER" | "ADMIN" | "MEMBER" | "VIEWER" | "NONE";
-  sessionEvals?: boolean;
   environment?: Partial<Session["environment"]>;
   deniedScopes?: ProjectScope[];
 }) {
@@ -80,7 +77,6 @@ function createCaller({
       id: "user-id",
       name: "Test User",
       email,
-      featureFlags: testFeatureFlags({ sessionTranscriptEvals: sessionEvals }),
     },
     organizations: [
       {
@@ -89,9 +85,7 @@ function createCaller({
         featureFlags: parseFlagsWithOrganizationDefaults(flags, defaults, {
           v4BetaEnabled: true,
         }),
-        projects: [
-          { id: "project-id", role, sessionEvalsEnabled: sessionEvals },
-        ],
+        projects: [{ id: "project-id", role }],
       },
     ],
     environment,
@@ -305,23 +299,24 @@ describe("events transcript access", () => {
   });
 
   it.each([
-    { name: "a session evals project", sessionEvals: true, allowed: true },
-    { name: "a project without session evals", allowed: false },
+    { name: "a Langfuse Cloud project", allowed: true },
+    { name: "a self-hosted deployment", selfHosted: true, allowed: false },
     {
       name: "a legacy write mode deployment",
-      sessionEvals: true,
       environment: { v4WriteMode: "legacy" as const },
       allowed: false,
     },
     {
       name: "a role without sessions:read",
-      sessionEvals: true,
       deniedScopes: ["sessions:read" as const],
       allowed: false,
     },
   ])(
     "transcriptBySessionId is gated for $name",
-    async ({ sessionEvals, environment, deniedScopes, allowed }) => {
+    async ({ selfHosted, environment, deniedScopes, allowed }) => {
+      if (selfHosted) {
+        Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined });
+      }
       const input = {
         projectId: "project-id",
         sessionId: "session-id",
@@ -331,7 +326,6 @@ describe("events transcript access", () => {
         email: "user@example.com",
         flags: [],
         defaults: [],
-        sessionEvals,
         environment,
         deniedScopes,
       }).events.transcriptBySessionId(input);

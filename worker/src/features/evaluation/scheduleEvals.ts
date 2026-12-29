@@ -27,7 +27,7 @@ import {
   prepareSessionDispatchRules,
 } from "../eventsDispatch/session/rules";
 import {
-  isSessionExperimentProject,
+  isSessionExperimentDeployment,
   SESSION_EXPERIMENT_MARKER,
 } from "../eventsDispatch/session/experiment";
 import {
@@ -68,7 +68,7 @@ export function createEvalSchedulerDeps(projectId: string, rules: EvalRules) {
     ...createObservationEvalSchedulerDeps(),
     traceTranscriptRules,
     sessionTranscriptRules,
-    isSessionExperiment: isSessionExperimentProject(projectId),
+    isSessionExperiment: isSessionExperimentDeployment(),
     collectTraceActivity: (activity: TraceSpanActivity): void => {
       traceActivity.push(activity);
     },

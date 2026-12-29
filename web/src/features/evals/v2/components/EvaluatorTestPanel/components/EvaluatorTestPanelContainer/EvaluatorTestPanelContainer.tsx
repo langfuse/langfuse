@@ -55,7 +55,7 @@ export function EvaluatorTestPanelContainer({
   const sampleSelectors = {
     [EvalTargetObject.EVENT]: sampleSelector,
     [EvalTargetObject.TRACE_TRANSCRIPT]: traceSampleSelector,
-    // Session evals can turn off while Sessions is selected, e.g. by leaving Internal view.
+    // Access to session evals can end while Sessions is selected, e.g. after a role change.
     [EvalTargetObject.SESSION_TRANSCRIPT]: sessionEvalsAvailable
       ? sessionSampleSelector
       : null,

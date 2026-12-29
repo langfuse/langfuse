@@ -46,12 +46,10 @@ import { SESSION_EXPERIMENT_MARKER } from "../../features/eventsDispatch/session
 import { eventsDispatchQueueProcessor } from "../eventsDispatchQueue";
 
 // Keys share the local Redis, so each run uses its own project. Shared code
-// reads its own env copy at load, so the allowlist is set before any import.
+// reads its own env copy at load, so the region is set before any import.
 const projectId = vi.hoisted(() => {
-  const id = `project-${crypto.randomUUID()}`;
   vi.stubEnv("NEXT_PUBLIC_LANGFUSE_CLOUD_REGION", "STAGING");
-  vi.stubEnv("LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS", id);
-  return id;
+  return `project-${crypto.randomUUID()}`;
 });
 const inputStorage = vi.hoisted(() => ({
   put: vi.fn<TranscriptStorage["put"]>(),
@@ -126,7 +124,7 @@ const originals = {
   eventsDispatch: env.LANGFUSE_EVENTS_DISPATCH_ENABLED,
   experimentRate:
     env.LANGFUSE_EVENTS_DISPATCH_SESSION_SAMPLING_RATE_EXPERIMENTAL,
-  allowlist: sharedEnv.LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS,
+  sharedRegion: sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
 };
 const MINUTE_MS = 60_000;
 const member = (traceId: string) => JSON.stringify([projectId, traceId]);
@@ -342,7 +340,7 @@ describe("events dispatch consumer", () => {
   afterEach(() => {
     env.LANGFUSE_EVENTS_DISPATCH_SESSION_SAMPLING_RATE_EXPERIMENTAL =
       originals.experimentRate;
-    sharedEnv.LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS = originals.allowlist;
+    sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originals.sharedRegion;
   });
 
   afterAll(async () => {
@@ -578,8 +576,8 @@ describe("events dispatch consumer", () => {
         }),
       },
     );
-    // The rate alone runs session jobs, without any allowlisted project.
-    sharedEnv.LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS = [];
+    // The rate alone runs session jobs, without session evals.
+    sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
     env.LANGFUSE_EVENTS_DISPATCH_SESSION_SAMPLING_RATE_EXPERIMENTAL = 1;
 
     expect(await eventsDispatchQueueProcessor(experimentJob())).toEqual({
@@ -605,8 +603,8 @@ describe("events dispatch consumer", () => {
     expect(sessionDispatchValues("transcript_json_characters")).toHaveLength(3);
     vi.mocked(recordDistribution).mockClear();
 
-    // An allowlisted project keeps the consumer running at a rate of 0.
-    sharedEnv.LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS = originals.allowlist;
+    // Session evals keep the consumer running at a rate of 0.
+    sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originals.sharedRegion;
     env.LANGFUSE_EVENTS_DISPATCH_SESSION_SAMPLING_RATE_EXPERIMENTAL = 0;
     expect(await eventsDispatchQueueProcessor(experimentJob())).toEqual({
       skipped: sessionIds.length,

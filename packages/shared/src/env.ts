@@ -73,6 +73,7 @@ const EnvSchema = z.object({
         .filter(Boolean),
     ),
   // Internal session evals beta control; not a supported self-hosting configuration.
+  // Not read: session evals run on every Langfuse Cloud project.
   LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS: z
     .string()
     .default("")

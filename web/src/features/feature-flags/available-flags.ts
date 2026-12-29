@@ -16,11 +16,7 @@ export const featurePreviewFlags = [...userFeaturePreviewFlags] as const;
 
 export type FeaturePreviewFlag = (typeof featurePreviewFlags)[number];
 
-const internalFeaturePreviewFlags = [
-  "reports",
-  "haloAutomations",
-  "sessionTranscriptEvals",
-] as const;
+const internalFeaturePreviewFlags = ["reports", "haloAutomations"] as const;
 
 export const personalFeaturePreviewFlags = [
   ...userFeaturePreviewFlags,
@@ -70,7 +66,6 @@ export const featurePreviewLabels = {
   haloAutomations: "Halo automations",
   sessionViewV2: "Redesigned Session View",
   sessionViewV2Timeline: "Session Timeline",
-  sessionTranscriptEvals: "Session evals",
 } satisfies Record<FeaturePreviewFlag | PersonalFeaturePreviewFlag, string>;
 
 export type FeaturePreviewAvailabilityContext = {

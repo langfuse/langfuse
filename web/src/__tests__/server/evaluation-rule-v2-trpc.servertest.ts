@@ -13,14 +13,21 @@ import {
   createOrgProjectAndApiKey,
   redis,
 } from "@langfuse/shared/src/server";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "vitest";
 import { env } from "@/src/env.mjs";
 import { evaluatorRouter } from "@/src/features/evals/v2/server/evaluators/evaluatorRouter";
 import {
   createInnerTRPCContext,
   createTRPCRouter,
 } from "@/src/server/api/trpc";
-import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 const testRouter = createTRPCRouter({ evalsV2: evaluatorRouter });
@@ -44,7 +51,6 @@ function callerFor(callerSession: Session) {
 function sessionWithProjectRole(
   role: Role,
   environment: Partial<Session["environment"]> = {},
-  { sessionEvals = false }: { sessionEvals?: boolean } = {},
 ) {
   return createSession({
     user: {
@@ -52,7 +58,6 @@ function sessionWithProjectRole(
       name: "Rule tester",
       canCreateOrganizations: false,
       v4BetaEnabled: false,
-      featureFlags: testFeatureFlags({ sessionTranscriptEvals: sessionEvals }),
     },
     organizations: [
       {
@@ -66,7 +71,6 @@ function sessionWithProjectRole(
             role,
             name: firstProject.name,
             createdAt: firstProject.createdAt.toISOString(),
-            sessionEvalsEnabled: sessionEvals,
           },
         ],
       },
@@ -123,7 +127,13 @@ beforeAll(async () => {
   caller = callerFor(sessionWithProjectRole("ADMIN"));
 });
 
+const originalCloudRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+beforeEach(() => {
+  (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "DEV";
+});
+
 afterEach(async () => {
+  (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalCloudRegion;
   await prisma.evaluationRule.deleteMany({
     where: { projectId: { in: [projectId, otherProjectId] } },
   });
@@ -467,7 +477,7 @@ describe("evaluation rule v2 tRPC", () => {
     });
   });
 
-  it("hides session rules without session evals access and manages them with it", async () => {
+  it("hides session rules on self-hosted and manages them on Langfuse Cloud", async () => {
     const rule = await prisma.evaluationRule.create({
       data: {
         projectId,
@@ -480,6 +490,7 @@ describe("evaluation rule v2 tRPC", () => {
         timeScope: ["NEW"],
       },
     });
+    (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
     await expect(caller.evalsV2.rules.list({ projectId })).resolves.toEqual({
       rules: [],
       totalItems: 0,
@@ -488,11 +499,9 @@ describe("evaluation rule v2 tRPC", () => {
       caller.evalsV2.rules.delete({ projectId, ruleId: rule.id }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
 
-    const sessionEvalsCaller = callerFor(
-      sessionWithProjectRole("ADMIN", {}, { sessionEvals: true }),
-    );
+    (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "DEV";
     await expect(
-      sessionEvalsCaller.evalsV2.rules.list({
+      caller.evalsV2.rules.list({
         projectId,
         targetObjects: [EvalTargetObject.SESSION_TRANSCRIPT],
       }),
@@ -509,7 +518,7 @@ describe("evaluation rule v2 tRPC", () => {
       },
     ];
     await expect(
-      sessionEvalsCaller.evalsV2.rules.update({
+      caller.evalsV2.rules.update({
         projectId,
         ruleId: rule.id,
         filter,
@@ -519,7 +528,7 @@ describe("evaluation rule v2 tRPC", () => {
       filter,
     });
     await expect(
-      sessionEvalsCaller.evalsV2.rules.delete({ projectId, ruleId: rule.id }),
+      caller.evalsV2.rules.delete({ projectId, ruleId: rule.id }),
     ).resolves.toEqual({ success: true });
     await expect(
       prisma.evaluationRule.count({ where: { id: rule.id } }),
@@ -527,15 +536,7 @@ describe("evaluation rule v2 tRPC", () => {
   });
 
   describe("session rule creation", () => {
-    let sessionEvalsCaller: ReturnType<typeof callerFor>;
-
-    beforeAll(() => {
-      sessionEvalsCaller = callerFor(
-        sessionWithProjectRole("ADMIN", {}, { sessionEvals: true }),
-      );
-    });
-
-    it("creates a threads-mapped session rule only with session evals access", async () => {
+    it("creates a threads-mapped session rule only on Langfuse Cloud", async () => {
       const evaluator = await createEvaluator("Session evaluator");
       const sessionRuleInput = {
         ...ruleInput(),
@@ -545,13 +546,14 @@ describe("evaluation rule v2 tRPC", () => {
         ],
       };
 
+      (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
       await expect(
         caller.evalsV2.rules.createSessionTranscriptRule(sessionRuleInput),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+      (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "DEV";
       await expect(
-        sessionEvalsCaller.evalsV2.rules.createSessionTranscriptRule(
-          sessionRuleInput,
-        ),
+        caller.evalsV2.rules.createSessionTranscriptRule(sessionRuleInput),
       ).resolves.toMatchObject({
         targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
         enabled: true,
@@ -581,7 +583,7 @@ describe("evaluation rule v2 tRPC", () => {
       });
 
       await expect(
-        sessionEvalsCaller.evalsV2.rules.createSessionTranscriptRule({
+        caller.evalsV2.rules.createSessionTranscriptRule({
           ...ruleInput(codeEvaluator.id),
           targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
         }),
@@ -596,7 +598,7 @@ describe("evaluation rule v2 tRPC", () => {
       });
     });
 
-    it("suggests a name and creates a rule from evaluator filters for sessions only with session evals access", async () => {
+    it("suggests a name and creates a rule from evaluator filters for sessions only on Langfuse Cloud", async () => {
       const evaluator = await createEvaluator(
         "Session evaluator",
         threadsMapping,
@@ -608,6 +610,7 @@ describe("evaluation rule v2 tRPC", () => {
         targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
       };
 
+      (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
       await expect(
         caller.evalsV2.rules.suggestName(sessionTarget),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -618,12 +621,13 @@ describe("evaluation rule v2 tRPC", () => {
         }),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
 
+      (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "DEV";
       // The test organization has AI features disabled, so no name is generated.
       await expect(
-        sessionEvalsCaller.evalsV2.rules.suggestName(sessionTarget),
+        caller.evalsV2.rules.suggestName(sessionTarget),
       ).resolves.toBeNull();
       await expect(
-        sessionEvalsCaller.evalsV2.rules.createOrAttachFromEvaluatorFilters({
+        caller.evalsV2.rules.createOrAttachFromEvaluatorFilters({
           ...sessionTarget,
           evaluatorId: evaluator.id,
         }),
@@ -640,13 +644,6 @@ describe("evaluation rule v2 tRPC", () => {
   describe("listMatchingSessions", () => {
     const HOUR_MS = 3_600_000;
     const DAY_MS = 24 * HOUR_MS;
-    let sessionEvalsCaller: ReturnType<typeof callerFor>;
-
-    beforeAll(() => {
-      sessionEvalsCaller = callerFor(
-        sessionWithProjectRole("ADMIN", {}, { sessionEvals: true }),
-      );
-    });
 
     it("selects a session only when one observation meets every condition", async () => {
       const now = Date.now();
@@ -694,7 +691,7 @@ describe("evaluation rule v2 tRPC", () => {
       ];
 
       await expect(
-        sessionEvalsCaller.evalsV2.rules.listMatchingSessions({
+        caller.evalsV2.rules.listMatchingSessions({
           projectId,
           filter,
           fromTimestamp: new Date(now - DAY_MS),
@@ -709,7 +706,7 @@ describe("evaluation rule v2 tRPC", () => {
     it("rejects a window that is empty, reversed or longer than 30 days", async () => {
       const now = Date.now();
       const list = (fromMs: number) =>
-        sessionEvalsCaller.evalsV2.rules.listMatchingSessions({
+        caller.evalsV2.rules.listMatchingSessions({
           projectId,
           filter: [
             {
@@ -736,7 +733,7 @@ describe("evaluation rule v2 tRPC", () => {
       const now = Date.now();
 
       await expect(
-        sessionEvalsCaller.evalsV2.rules.listMatchingSessions({
+        caller.evalsV2.rules.listMatchingSessions({
           projectId,
           filter: [
             {
@@ -759,11 +756,7 @@ describe("evaluation rule v2 tRPC", () => {
     it.each(["evaluationRule:read", "traces:read", "sessions:read"] as const)(
       "rejects a caller without %s",
       async (scope) => {
-        const session = sessionWithProjectRole(
-          "ADMIN",
-          {},
-          { sessionEvals: true },
-        );
+        const session = sessionWithProjectRole("ADMIN");
         const restricted = callerFor({
           ...session,
           policies: session.policies.map((policies) =>
@@ -850,7 +843,8 @@ describe("evaluation rule v2 tRPC", () => {
     }
   });
 
-  it("rejects saving the session idle time without session evals access", async () => {
+  it("rejects saving the session idle time on self-hosted", async () => {
+    (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
     await expect(
       caller.evalsV2.rules.saveSessionIdleTime({
         projectId,
@@ -860,9 +854,6 @@ describe("evaluation rule v2 tRPC", () => {
   });
 
   it("saves the session idle time inside its bounds and keeps it when the trace idle time is saved", async () => {
-    const sessionEvalsCaller = callerFor(
-      sessionWithProjectRole("ADMIN", {}, { sessionEvals: true }),
-    );
     const cacheKey = `langfuse:tracing-readiness-settings:${projectId}`;
     const cachedSettings = async () =>
       JSON.parse((await redis?.get(cacheKey)) ?? "null");
@@ -880,7 +871,7 @@ describe("evaluation rule v2 tRPC", () => {
 
       for (const sessionIdleMs of [59_999, 7_140_001]) {
         await expect(
-          sessionEvalsCaller.evalsV2.rules.saveSessionIdleTime({
+          caller.evalsV2.rules.saveSessionIdleTime({
             projectId,
             sessionIdleMs,
           }),
@@ -888,7 +879,7 @@ describe("evaluation rule v2 tRPC", () => {
       }
 
       await expect(
-        sessionEvalsCaller.evalsV2.rules.saveSessionIdleTime({
+        caller.evalsV2.rules.saveSessionIdleTime({
           projectId,
           sessionIdleMs: 7_140_000,
         }),
@@ -898,7 +889,7 @@ describe("evaluation rule v2 tRPC", () => {
         sessionIdleMs: 7_140_000,
       });
       await expect(
-        sessionEvalsCaller.evalsV2.rules.saveTracingReadinessSettings({
+        caller.evalsV2.rules.saveTracingReadinessSettings({
           projectId,
           traceIdleMs: 300_000,
         }),
@@ -959,10 +950,7 @@ describe("evaluation rule v2 tRPC", () => {
       }),
     ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
 
-    // Session evals are enabled for the caller's own project, so only the project binding can reject these.
-    const sessionEvalsCaller = callerFor(
-      sessionWithProjectRole("ADMIN", {}, { sessionEvals: true }),
-    );
+    // Session evals are enabled on Langfuse Cloud, so only the project binding can reject these.
     const foreignSessionTarget = {
       projectId: otherProjectId,
       filter: [],
@@ -970,30 +958,30 @@ describe("evaluation rule v2 tRPC", () => {
       targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
     };
     await expect(
-      sessionEvalsCaller.evalsV2.rules.createSessionTranscriptRule({
+      caller.evalsV2.rules.createSessionTranscriptRule({
         ...ruleInput(),
         projectId: otherProjectId,
         targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
       }),
     ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
     await expect(
-      sessionEvalsCaller.evalsV2.rules.saveSessionIdleTime({
+      caller.evalsV2.rules.saveSessionIdleTime({
         projectId: otherProjectId,
         sessionIdleMs: 1_800_000,
       }),
     ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
     await expect(
-      sessionEvalsCaller.evalsV2.rules.suggestName(foreignSessionTarget),
+      caller.evalsV2.rules.suggestName(foreignSessionTarget),
     ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
     await expect(
-      sessionEvalsCaller.evalsV2.rules.createOrAttachFromEvaluatorFilters({
+      caller.evalsV2.rules.createOrAttachFromEvaluatorFilters({
         ...foreignSessionTarget,
         evaluatorId: randomUUID(),
       }),
     ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
     const now = Date.now();
     await expect(
-      sessionEvalsCaller.evalsV2.rules.listMatchingSessions({
+      caller.evalsV2.rules.listMatchingSessions({
         projectId: otherProjectId,
         filter: [],
         fromTimestamp: new Date(now - 3_600_000),

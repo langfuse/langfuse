@@ -92,7 +92,6 @@ import {
   logger,
   isLangfuseAITracingConfigured,
   shouldSkipScoresDedup,
-  isSessionEvalsProjectEnabled,
   getOrganizationPlanServerSide,
   getSelfHostedInstancePlanServerSide,
 } from "@langfuse/shared/src/server";
@@ -1041,9 +1040,6 @@ export async function getAuthOptions(
                           retentionDays: project.retentionDays,
                           hasTraces: project.hasTraces,
                           scoreEditsDisabled: shouldSkipScoresDedup(project.id),
-                          sessionEvalsEnabled: isSessionEvalsProjectEnabled(
-                            project.id,
-                          ),
                           deletedAt: project.deletedAt,
                           metadata:
                             (project.metadata as Record<string, unknown>) ?? {},

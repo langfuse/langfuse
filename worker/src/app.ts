@@ -194,7 +194,7 @@ if (eventsDispatchConsumerEnabled) {
   traceDispatchMetricsRunner.start();
 }
 
-// Session batches go to the same queue; the dispatcher waits for an allowlisted project or the load experiment.
+// Session batches go to the same queue; the dispatcher runs with session evals or the load experiment.
 export let sessionDispatcher: SessionDispatcher | null = null;
 export let sessionDispatchMetricsRunner: SessionDispatchMetricsRunner | null =
   null;

@@ -15,7 +15,7 @@ import {
 } from "../evaluation/scheduleEvals";
 import { isDispatchSampled } from "../evaluation/deterministicSampling";
 import { resolveTraceDispatchSamplingRate } from "../eventsDispatch/trace/sampling";
-import { isSessionExperimentProject } from "../eventsDispatch/session/experiment";
+import { isSessionExperimentDeployment } from "../eventsDispatch/session/experiment";
 import {
   isSessionDispatchSampled,
   resolveSessionDispatchSamplingRate,
@@ -111,7 +111,7 @@ export async function processOtelEvents({
   const rules = await fetchEvalRules(projectId, {
     includeTraceTranscriptRules,
     includeSessionTranscriptRules:
-      hasSampledSession && !isSessionExperimentProject(projectId),
+      hasSampledSession && !isSessionExperimentDeployment(),
   }).catch((error) => {
     traceException(error);
     logger.warn(`Failed to fetch eval rules for project ${projectId}`, error);

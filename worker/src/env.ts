@@ -176,8 +176,8 @@ const EnvSchema = z.object({
     .positive()
     .max(1_000)
     .default(120),
-  // Load experiment: the share of sessions that projects off the session evals allowlist
-  // record, read and assemble, without storing a transcript or running an eval. 0 is off.
+  // Load experiment: the share of sessions that a deployment without session evals
+  // records, reads and assembles, without storing a transcript or running an eval. 0 is off.
   LANGFUSE_EVENTS_DISPATCH_SESSION_SAMPLING_RATE_EXPERIMENTAL: z.coerce
     .number()
     .min(0)

@@ -44,7 +44,7 @@ import {
 import { isDispatchSampled } from "../evaluation/deterministicSampling";
 import { resolveTraceDispatchSamplingRate } from "../eventsDispatch/trace/sampling";
 import { isEventsDispatchEnabled } from "../eventsDispatch/config";
-import { isSessionExperimentProject } from "../eventsDispatch/session/experiment";
+import { isSessionExperimentDeployment } from "../eventsDispatch/session/experiment";
 import {
   isSessionDispatchSampled,
   resolveSessionDispatchSamplingRate,
@@ -128,8 +128,7 @@ function fetchSampledEvalRules(
       const evalConfigs = await fetchEvalRules(projectId, {
         includeTraceTranscriptRules: sampledTraceIds.length > 0,
         includeSessionTranscriptRules:
-          sampledSessionIds.length > 0 &&
-          !isSessionExperimentProject(projectId),
+          sampledSessionIds.length > 0 && !isSessionExperimentDeployment(),
       }).catch((error) => {
         traceException(error);
         logger.warn(

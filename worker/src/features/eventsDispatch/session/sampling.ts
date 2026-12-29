@@ -7,21 +7,21 @@ import { isDispatchSampled } from "../../evaluation/deterministicSampling";
 import { isEventsDispatchEnabled } from "../config";
 import {
   getSessionExperimentSamplingRate,
-  isSessionExperimentProject,
+  isSessionExperimentDeployment,
 } from "./experiment";
 import type { SessionSpanActivity } from "./recording";
 
 const MAX_SESSION_ID_LENGTH = 200;
 
 /**
- * The share of the project's sessions admitted to session recording: the
- * largest rate of its session rules on the allowlist, the experiment's rate off it.
+ * The share of the project's sessions admitted to session recording: the largest
+ * rate of its session rules, or the experiment's rate while session evals are off.
  */
 export async function resolveSessionDispatchSamplingRate(
   projectId: string,
 ): Promise<number> {
   if (!isEventsDispatchEnabled()) return 0;
-  if (isSessionExperimentProject(projectId))
+  if (isSessionExperimentDeployment())
     return getSessionExperimentSamplingRate();
   try {
     return await getSessionEvalsProcessingSampling(projectId);
