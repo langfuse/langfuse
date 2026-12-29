@@ -42,6 +42,7 @@ import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/Cust
 import { InputControl } from "../internal/InputControl/InputControl";
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
+import { commitsImeComposition } from "@/src/utils/commitsImeComposition.pure";
 
 import {
   WORD_JOINER,
@@ -1219,7 +1220,7 @@ function QueryInputEditor({
   };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (commitsImeComposition(event.nativeEvent)) return;
     if (event.key !== "Escape") setTooltipDismissed(false);
     const collectionButton =
       event.target instanceof Element

@@ -1,5 +1,12 @@
 import { useState, type ComponentProps } from "react";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import {
+  expect,
+  fireEvent,
+  fn,
+  userEvent,
+  waitFor,
+  within,
+} from "storybook/test";
 import { page } from "vitest/browser";
 import preview from "../../../../../.storybook/preview";
 import {
@@ -878,6 +885,22 @@ const lockedTokens: ComponentProps<typeof QueryInput>["tokens"] = [
       { noWrap: false, parts: [{ text: value, tone: "value" }] },
     ],
   };
+});
+
+export const TestImeConfirmEnterDoesNotCommit = meta.story({
+  name: "(Test) An Enter that confirms an IME composition does not commit",
+  args: { value: "한글" },
+  play: async ({ canvasElement, args }) => {
+    const input = within(canvasElement).getByRole("combobox", {
+      name: "Query",
+    });
+    await userEvent.click(input);
+    // Safari reports the confirming Enter with isComposing already false.
+    await fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+    await expect(args.onCommit).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Enter}");
+    await expect(args.onCommit).toHaveBeenCalled();
+  },
 });
 
 export const TestLockedTokensShorten = meta.story({
