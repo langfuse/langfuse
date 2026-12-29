@@ -170,9 +170,13 @@ function dispatchSession(
       let stored;
       try {
         const assemblyStartedAt = performance.now();
+        const observations = evaluated.map(toTraceEventObservation);
+        const timestamp = new Date(
+          Math.min(...observations.map((row) => row.startTime.getTime())),
+        );
         const assembled = assembleSessionTranscript(
-          { sessionId, timestamp: new Date(session.minStart) },
-          evaluated.map(toTraceEventObservation),
+          { sessionId, timestamp },
+          observations,
         );
         const assemblyMs = performance.now() - assemblyStartedAt;
         onAssembled(assemblyMs);
