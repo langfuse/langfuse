@@ -1072,6 +1072,7 @@ cargo test --locked
 
 Tests exercise real local HTTP requests, config rejection/redaction, readiness
 transition, in-flight draining and a stuck-handler deadline. CI runs these Cargo
-checks and the container smoke test independently of JavaScript builds; its result
-is a dependency of the required `all-ci-passed` gate. It currently runs for all
-eligible PRs, so source, lockfile, toolchain and Docker changes are all covered.
+checks and the container smoke test independently of JavaScript builds. The
+required `all-ci-passed` gate depends on the result. For PRs confined to web
+or worker source, the job exits after checking changed paths. The merge queue
+always runs the checks.

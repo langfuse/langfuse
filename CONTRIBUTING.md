@@ -413,7 +413,10 @@ On the main branch, we adhere to the best practices of [conventional commits](ht
 
 ## Running Unit Tests
 
-All tests run in the CI and must pass before merging.
+PR checks select builds and tests based on the changed files. Shared tests
+always run. Changes to shared code, dependencies or the main CI pipeline
+keep full coverage. The merge queue runs the full application suites.
+
 Run the service-independent unit tests with Bun after installing dependencies.
 
 ```bash

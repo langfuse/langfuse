@@ -71,6 +71,22 @@ function allowedFilteredSkips(event, ref, needs, fork) {
       allowedSkips.add(job);
     }
   }
+  if (event === "pull_request" && selection?.result === "success") {
+    const skip = JSON.parse(selection.outputs?.skip || "[]");
+    // Shared, static checks and provider coverage are independent of this plan.
+    if (Array.isArray(skip)) {
+      for (const job of [
+        "tests-eslint-plugin",
+        "tests-in-app-agent-sandbox-runtime",
+        "tests-storybook",
+        "tests-web-client",
+        "e2e-tests",
+        "e2e-server-tests",
+      ]) {
+        if (skip.includes(job)) allowedSkips.add(job);
+      }
+    }
+  }
   if (event === "pull_request" && fork) {
     allowedSkips.add("test-worker-llm-connections");
     allowedSkips.add("test-ai-gateway-e2e");
