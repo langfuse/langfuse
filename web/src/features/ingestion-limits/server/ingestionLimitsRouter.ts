@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { TRPCError } from "@trpc/server";
+import { ForbiddenError, LangfuseNotFoundError } from "@langfuse/shared";
 import {
   getIngestionLimitsUsage,
   invalidateCachedOrgApiKeys,
@@ -100,15 +100,17 @@ export const ingestionLimitsRouter = createTRPCRouter({
 
       return {
         orgLimits: enriched.filter((l) => l.projectId === null),
-        projectLimits: enriched
-          .filter((l) => l.projectId !== null)
-          .map((l) => ({
-            ...l,
-            projectName:
-              (l.projectId ? projectNameById.get(l.projectId) : undefined) ??
-              l.projectId ??
-              "",
-          })),
+        projectLimits: enriched.flatMap(({ projectId, ...limit }) =>
+          projectId === null
+            ? []
+            : [
+                {
+                  ...limit,
+                  projectId,
+                  projectName: projectNameById.get(projectId) ?? projectId,
+                },
+              ],
+        ),
         projects,
       };
     }),
@@ -140,10 +142,9 @@ export const ingestionLimitsRouter = createTRPCRouter({
           select: { id: true },
         });
         if (!project) {
-          throw new TRPCError({
-            code: "NOT_FOUND",
-            message: "Project not found in this organization",
-          });
+          throw new LangfuseNotFoundError(
+            "Project not found in this organization",
+          );
         }
       }
 
@@ -212,10 +213,7 @@ export const ingestionLimitsRouter = createTRPCRouter({
         where: { id: input.limitId, orgId: input.orgId },
       });
       if (!existing) {
-        throw new TRPCError({
-          code: "NOT_FOUND",
-          message: "Ingestion limit not found",
-        });
+        throw new LangfuseNotFoundError("Ingestion limit not found");
       }
 
       await ctx.prisma.ingestionLimit.delete({ where: { id: existing.id } });
@@ -261,6 +259,7 @@ export const ingestionLimitsRouter = createTRPCRouter({
       });
 
       return {
+        orgId,
         orgLimits: enriched.filter((l) => l.projectId === null),
         projectLimits: enriched.filter((l) => l.projectId === input.projectId),
         canManageOrgLimits,
@@ -284,12 +283,6 @@ export const ingestionLimitsRouter = createTRPCRouter({
       });
 
       const orgId = ctx.session.orgId;
-      const isOrgAdmin = hasOrganizationAccess({
-        session: ctx.session,
-        organizationId: orgId,
-        scope: "organization:update",
-      });
-
       const existing = await ctx.prisma.ingestionLimit.findFirst({
         where: {
           orgId,
@@ -302,14 +295,11 @@ export const ingestionLimitsRouter = createTRPCRouter({
       if (
         existing &&
         existing.enforcedByOrg &&
-        !isOrgAdmin &&
         BigInt(input.limitValue) > existing.limitValue
       ) {
-        throw new TRPCError({
-          code: "FORBIDDEN",
-          message:
-            "Cannot raise an organization-enforced project limit. You can only lower it or ask an organization admin.",
-        });
+        throw new ForbiddenError(
+          "This limit was set in organization settings. It can be lowered here, but only raised there.",
+        );
       }
 
       const saved = existing
@@ -317,7 +307,7 @@ export const ingestionLimitsRouter = createTRPCRouter({
             where: { id: existing.id },
             data: {
               limitValue: BigInt(input.limitValue),
-              // Keep org enforcement if it was already set by an org admin.
+              // Lowering an organization-set limit here does not hand it to the project.
               enforcedByOrg: existing.enforcedByOrg,
             },
           })
@@ -366,12 +356,6 @@ export const ingestionLimitsRouter = createTRPCRouter({
       });
 
       const orgId = ctx.session.orgId;
-      const isOrgAdmin = hasOrganizationAccess({
-        session: ctx.session,
-        organizationId: orgId,
-        scope: "organization:update",
-      });
-
       const existing = await ctx.prisma.ingestionLimit.findFirst({
         where: {
           id: input.limitId,
@@ -380,18 +364,13 @@ export const ingestionLimitsRouter = createTRPCRouter({
         },
       });
       if (!existing) {
-        throw new TRPCError({
-          code: "NOT_FOUND",
-          message: "Ingestion limit not found",
-        });
+        throw new LangfuseNotFoundError("Ingestion limit not found");
       }
 
-      if (existing.enforcedByOrg && !isOrgAdmin) {
-        throw new TRPCError({
-          code: "FORBIDDEN",
-          message:
-            "Cannot remove an organization-enforced project limit. Ask an organization admin.",
-        });
+      if (existing.enforcedByOrg) {
+        throw new ForbiddenError(
+          "This limit was set in organization settings and can only be removed there.",
+        );
       }
 
       await ctx.prisma.ingestionLimit.delete({ where: { id: existing.id } });

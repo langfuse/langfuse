@@ -1,224 +1,137 @@
-import Header from "@/src/components/layouts/header";
-import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { ErrorBanner } from "@/src/components/design-system/ErrorBanner/ErrorBanner";
+import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
-import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
-import { Card } from "@/src/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/src/components/ui/table";
-import { api } from "@/src/utils/api";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
+import { api } from "@/src/utils/api";
+import { IngestionLimitDialog } from "./presentation/IngestionLimitDialog";
 import {
-  IngestionLimitDialogContent,
-  type IngestionLimitDialogState,
-} from "./IngestionLimitDialogContent";
-import {
-  computeUsagePct,
-  formatNumber,
-  formatResetUtc,
   INTERVAL_LABELS,
-  progressBarClass,
-  WindowLimitCardGrid,
-} from "./WindowLimitCardGrid";
+  type IngestionLimitInterval,
+  type IngestionLimitView,
+} from "./presentation/ingestionLimitDisplay";
+import { ProjectLimitsView } from "./presentation/ProjectLimitsView";
 
 export function ProjectIngestionLimitsCard({
   projectId,
 }: {
   projectId: string;
 }) {
-  const canUpdate = useHasProjectAccess({
-    projectId,
-    scope: "project:update",
-  });
+  const canEdit = useHasProjectAccess({ projectId, scope: "project:update" });
 
   const utils = api.useUtils();
-  const limitsQuery = api.ingestionLimits.listByProject.useQuery({ projectId });
-
+  const limitsQuery = api.ingestionLimits.listByProject.useQuery(
+    { projectId },
+    { meta: { silentAllErrors: true } },
+  );
   const upsertMutation = api.ingestionLimits.upsertProjectLimit.useMutation({
-    onSuccess: async () => {
-      await utils.ingestionLimits.listByProject.invalidate({ projectId });
-    },
+    onSuccess: () => utils.ingestionLimits.invalidate(),
+    // The limit dialog shows the error instead of the default toast.
+    onError: () => {},
   });
-
   const deleteMutation = api.ingestionLimits.deleteProjectLimit.useMutation({
-    onSuccess: async () => {
-      await utils.ingestionLimits.listByProject.invalidate({ projectId });
-    },
+    onSuccess: () => utils.ingestionLimits.invalidate(),
+    // The confirmation dialog shows the error instead of the default toast.
+    onError: () => {},
   });
 
-  const orgLimits = limitsQuery.data?.orgLimits ?? [];
-  const projectLimits = limitsQuery.data?.projectLimits ?? [];
-  const canManageOrgLimits = limitsQuery.data?.canManageOrgLimits ?? false;
-  const orgId = orgLimits[0]?.orgId;
+  if (limitsQuery.isError) {
+    return (
+      <ErrorBanner
+        message="Failed to load ingestion limits"
+        onRetry={limitsQuery.refetch}
+        isRetrying={limitsQuery.isFetching}
+      />
+    );
+  }
+  if (limitsQuery.isPending) {
+    return <p className="text-muted-foreground text-sm">Loading limits...</p>;
+  }
+
+  const { orgId, orgLimits, projectLimits, canManageOrgLimits } =
+    limitsQuery.data;
 
   return (
-    <DialogController<IngestionLimitDialogState>
-      renderDialog={({ state, closeDialog }) => (
-        <IngestionLimitDialogContent
-          state={state}
-          isSaving={upsertMutation.isPending}
-          onSave={async ({ interval, limitValue }) => {
-            await upsertMutation.mutateAsync({
-              projectId,
-              interval,
-              limitValue,
-            });
-          }}
-          closeDialog={closeDialog}
-        />
-      )}
+    <ConfirmationDialogController<IngestionLimitView>
+      title={(limit) =>
+        `Remove ${INTERVAL_LABELS[limit.interval].toLowerCase()} limit?`
+      }
+      text="This project will no longer be capped by this limit. Other limits still apply."
+      confirmLabel="Remove limit"
+      variant="destructive"
+      loading={deleteMutation.isPending}
+      error={
+        deleteMutation.error
+          ? formatActionError(deleteMutation.error, "Failed to remove limit.")
+          : undefined
+      }
+      onAfterDismiss={deleteMutation.reset}
+      onConfirm={async (limit) => {
+        await deleteMutation.mutateAsync({ projectId, limitId: limit.id });
+      }}
     >
-      {({ openDialog }) => (
-        <div className="mb-4 flex flex-col gap-4">
-          <div>
-            <Header
-              title="Ingestion limits"
-              help={{
-                description: "Learn more about ingestion limits",
-                href: "https://langfuse.com/docs/administration/ingestion-limits",
+      {({ openDialog: openRemoveDialog }) => (
+        <DialogController<{
+          interval: IngestionLimitInterval;
+          existingLimit: IngestionLimitView | null;
+        }>
+          renderDialog={({ state, closeDialog }) => (
+            <IngestionLimitDialog
+              target={{
+                type: "window",
+                projectId,
+                interval: state.interval,
+                appliesTo: "This project",
+                existingLimit: state.existingLimit,
               }}
-            />
-            <p className="text-muted-foreground text-sm">
-              Cap incoming billable units (traces, observations, and API scores
-              sent through the ingestion pipeline) for this project.
-              Organization-level limits are always enforced alongside project
-              limits.{" "}
-              <InlineButton
-                text="Learn more"
-                href="https://langfuse.com/docs/administration/ingestion-limits"
-              />
-            </p>
-          </div>
-
-          {limitsQuery.isPending ? (
-            <p className="text-muted-foreground text-sm">Loading limits...</p>
-          ) : (
-            <WindowLimitCardGrid
-              limits={projectLimits}
-              canEdit={canUpdate}
-              canDeleteLimit={(limit) =>
-                canUpdate && (!limit.enforcedByOrg || canManageOrgLimits)
+              setsOrganizationRule={state.existingLimit?.enforcedByOrg ?? false}
+              maxLimitValue={
+                state.existingLimit?.enforcedByOrg
+                  ? state.existingLimit.limitValue
+                  : undefined
               }
-              isDeleting={deleteMutation.isPending}
-              onSetOrEdit={(interval, existing) =>
-                openDialog({
-                  mode: existing ? "edit" : "create",
-                  scopeLabel: "project",
-                  projectId,
-                  interval,
-                  initialLimitValue: existing?.limitValue,
-                })
+              isSaving={upsertMutation.isPending}
+              saveError={
+                upsertMutation.error
+                  ? formatActionError(
+                      upsertMutation.error,
+                      "Failed to save limit.",
+                    )
+                  : null
               }
-              onDelete={(limitId) =>
-                deleteMutation.mutate({ projectId, limitId })
+              onSave={({ interval, limitValue }) =>
+                upsertMutation.mutate(
+                  { projectId, interval, limitValue },
+                  { onSuccess: closeDialog },
+                )
               }
             />
           )}
-
-          {orgLimits.length > 0 ? (
-            <div className="flex flex-col gap-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-muted-foreground text-xs">
-                  Organization-wide limits also apply across all projects.
-                </p>
-                {canManageOrgLimits && orgId ? (
-                  <InlineButton
-                    text="Manage in organization settings"
-                    href={`/organization/${orgId}/settings/ingestion-limits`}
-                  />
-                ) : null}
-              </div>
-
-              <Card className="overflow-x-auto">
-                <Table className="w-full table-auto">
-                  <TableHeader>
-                    <TableRow className="hover:bg-transparent">
-                      <TableHead className="whitespace-nowrap">
-                        Organization window
-                      </TableHead>
-                      <TableHead className="min-w-36">Usage</TableHead>
-                      <TableHead className="whitespace-nowrap">
-                        Status
-                      </TableHead>
-                      <TableHead className="whitespace-nowrap">
-                        Resets (UTC)
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {orgLimits.map((limit) => {
-                      const pct = computeUsagePct(
-                        limit.currentUnits,
-                        limit.limitValue,
-                      );
-                      const exceeded = limit.currentUnits >= limit.limitValue;
-
-                      return (
-                        <TableRow
-                          key={limit.id}
-                          className="hover:bg-transparent"
-                        >
-                          <TableCell className="text-sm font-bold whitespace-nowrap">
-                            {INTERVAL_LABELS[limit.interval]}
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex flex-col gap-1">
-                              <div className="flex justify-between gap-2 text-xs whitespace-nowrap">
-                                <span>
-                                  {formatNumber(limit.currentUnits)} /{" "}
-                                  {formatNumber(limit.limitValue)}
-                                </span>
-                                <span className="text-muted-foreground">
-                                  {pct}%
-                                </span>
-                              </div>
-                              <div className="bg-muted h-1.5 w-full overflow-hidden rounded-full">
-                                <div
-                                  className={progressBarClass(
-                                    limit.currentUnits,
-                                    limit.limitValue,
-                                  )}
-                                  style={{ width: `${pct}%` }}
-                                />
-                              </div>
-                            </div>
-                          </TableCell>
-                          <TableCell className="whitespace-nowrap">
-                            {exceeded ? (
-                              <Badge color="error" size="sm" text="Blocked" />
-                            ) : null}
-                            {!exceeded && pct >= 80 ? (
-                              <Badge
-                                color="warning"
-                                size="sm"
-                                text="Near limit"
-                              />
-                            ) : null}
-                            {!exceeded && pct < 80 ? (
-                              <Badge color="success" size="sm" text="Active" />
-                            ) : null}
-                          </TableCell>
-                          <TableCell className="text-muted-foreground text-xs whitespace-nowrap">
-                            {formatResetUtc(limit.resetsAtIso).replace(
-                              " UTC",
-                              "",
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              </Card>
-            </div>
-          ) : null}
-        </div>
+        >
+          {({ openDialog }) => (
+            <ProjectLimitsView
+              projectLimits={projectLimits}
+              organizationLimits={orgLimits}
+              organizationSettingsHref={
+                canManageOrgLimits
+                  ? `/organization/${orgId}/settings/ingestion-limits`
+                  : null
+              }
+              canEdit={canEdit}
+              canDelete={(limit) => canEdit && !limit.enforcedByOrg}
+              onSet={(interval) => {
+                upsertMutation.reset();
+                openDialog({ interval, existingLimit: null });
+              }}
+              onEdit={(limit) => {
+                upsertMutation.reset();
+                openDialog({ interval: limit.interval, existingLimit: limit });
+              }}
+              onDelete={openRemoveDialog}
+            />
+          )}
+        </DialogController>
       )}
-    </DialogController>
+    </ConfirmationDialogController>
   );
 }
