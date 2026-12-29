@@ -104,8 +104,18 @@ pub fn extract_skills(
         });
         get_skill_resources_from_command(command, &available)
     } else {
-        let candidate = tool_rule
-            .and_then(|rule| skill_resource_from_arguments(rule, args.as_object()?, &available));
+        let candidate = tool_rule.and_then(|rule| {
+            let mut args = args.as_object()?;
+            // Gemini CLI OTel tool spans store the entire tool request as input.
+            if observation_name == "activate_skill"
+                && args.get("name").and_then(Value::as_str) == Some("activate_skill")
+            {
+                if let Some(nested) = args.get("args") {
+                    args = nested.as_object()?;
+                }
+            }
+            skill_resource_from_arguments(rule, args, &available)
+        });
         candidate.into_iter().collect()
     };
     let candidates = candidates
@@ -405,6 +415,58 @@ mod tests {
         assert!(loaded_names(Some(&json!(null)), false).is_empty());
         assert!(loaded_names(None, false).is_empty());
         assert!(loaded_names(Some(&json!("error")), true).is_empty());
+    }
+
+    #[test]
+    fn gemini_activate_skill_reads_nested_tool_request_arguments() {
+        let loaded_names = |tool: &str, input: &Value| {
+            let (_, loaded) = extract_skills(
+                &JsonObject::new(),
+                &JsonObject::new(),
+                "TOOL",
+                tool,
+                Some(input),
+                Some(&json!("Skill instructions")),
+                false,
+            );
+            loaded
+                .into_iter()
+                .map(|resource| (resource.skill_name, resource.file_path))
+                .collect::<Vec<_>>()
+        };
+        let request = json!({
+            "callId": "call-1",
+            "name": "activate_skill",
+            "args": {"name": "pdf"},
+            "isClientInitiated": false,
+            "prompt_id": "prompt-1"
+        });
+        let expected = [("pdf".to_owned(), "SKILL.md".to_owned())];
+        assert_eq!(loaded_names("activate_skill", &request), expected);
+        let serialized = Value::String(request.to_json_string().into());
+        assert_eq!(loaded_names("activate_skill", &serialized), expected);
+        for nested in [
+            json!({}),
+            json!({"name": 1}),
+            json!(null),
+            json!([]),
+            json!("pdf"),
+        ] {
+            let input = json!({"callId": "call-1", "name": "activate_skill", "args": nested});
+            assert!(loaded_names("activate_skill", &input).is_empty());
+        }
+        assert_eq!(
+            loaded_names("activate_skill", &json!({"name": "activate_skill"})),
+            [("activate_skill".to_owned(), "SKILL.md".to_owned())]
+        );
+        assert_eq!(
+            loaded_names("activate_skill", &json!({"skill": "pdf"})),
+            expected
+        );
+        assert_eq!(
+            loaded_names("load_skill", &request),
+            [("activate_skill".to_owned(), "SKILL.md".to_owned())]
+        );
     }
 
     #[test]

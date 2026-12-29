@@ -105,7 +105,16 @@ export function getSkillLoadRequestsFromArguments(
     case "loadSkill":
     case "load_skill":
     case "langfuse_loadSkill":
+      skillName = args.name ?? args.skill;
+      filePath = "SKILL.md";
+      break;
     case "activate_skill":
+      // Gemini CLI OTel tool spans store the entire tool request as input.
+      if (args.name === "activate_skill" && args.args !== undefined) {
+        const nested = asRecord(args.args);
+        if (!nested) return [];
+        args = nested;
+      }
       skillName = args.name ?? args.skill;
       filePath = "SKILL.md";
       break;
