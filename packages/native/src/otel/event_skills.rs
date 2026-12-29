@@ -323,13 +323,13 @@ fn extract_skill_resource_from_uri(
     let listed = |name: &str| available.iter().any(|skill| skill.name == name);
     let namespaced = segments.len() >= 2
         && (listed(&format!("{}/{}", segments[0], segments[1]))
-            || (!listed(segments[0]) && listed(segments[1])));
+            || ((!listed(segments[0]) || segments[0] == segments[1]) && listed(segments[1])));
     let (skill_name, file_segments) = if namespaced {
         (
-            if listed(segments[1]) {
-                segments[1].to_owned()
-            } else {
+            if listed(&format!("{}/{}", segments[0], segments[1])) {
                 format!("{}/{}", segments[0], segments[1])
+            } else {
+                segments[1].to_owned()
             },
             &segments[2..],
         )
@@ -454,6 +454,46 @@ mod tests {
                 None,
                 "skill://org/pdf/SKILL.md",
                 Some(("org", "pdf/SKILL.md")),
+            ),
+            (
+                Some(json!([{ "name": "pdf" }, { "name": "org/pdf" }])),
+                "skill://org/pdf/references/tables.md",
+                Some(("org/pdf", "references/tables.md")),
+            ),
+            (
+                Some(json!([{ "name": "org/pdf" }, { "name": "pdf" }])),
+                "skill://org/pdf",
+                Some(("org/pdf", "SKILL.md")),
+            ),
+            (
+                Some(json!([{ "name": "langfuse" }])),
+                "skill://langfuse/langfuse/",
+                Some(("langfuse", "SKILL.md")),
+            ),
+            (
+                Some(json!([{ "name": "langfuse" }])),
+                "skill://langfuse/langfuse/SKILL.md",
+                Some(("langfuse", "SKILL.md")),
+            ),
+            (
+                Some(json!([{ "name": "langfuse" }])),
+                "skill://langfuse/langfuse/references/cli.md",
+                Some(("langfuse", "references/cli.md")),
+            ),
+            (
+                Some(json!([{ "name": "langfuse" }, { "name": "langfuse/langfuse" }])),
+                "skill://langfuse/langfuse/SKILL.md",
+                Some(("langfuse/langfuse", "SKILL.md")),
+            ),
+            (
+                Some(json!([{ "name": "pdf" }, { "name": "reports" }])),
+                "skill://pdf/reports/summary.md",
+                Some(("pdf", "reports/summary.md")),
+            ),
+            (
+                Some(json!([{ "name": "langfuse" }])),
+                "skill://langfuse/references/cli.md",
+                Some(("langfuse", "references/cli.md")),
             ),
             (None, "skill://", None),
             (None, "skill:///", None),

@@ -51,6 +51,46 @@ describe("skill URI reads", () => {
       path: "skill://org/pdf/SKILL.md",
       expected: ["org", "pdf/SKILL.md"],
     },
+    {
+      catalog: ["pdf", "org/pdf"],
+      path: "skill://org/pdf/references/tables.md",
+      expected: ["org/pdf", "references/tables.md"],
+    },
+    {
+      catalog: ["org/pdf", "pdf"],
+      path: "skill://org/pdf",
+      expected: ["org/pdf", "SKILL.md"],
+    },
+    {
+      catalog: ["langfuse"],
+      path: "skill://langfuse/langfuse/",
+      expected: ["langfuse", "SKILL.md"],
+    },
+    {
+      catalog: ["langfuse"],
+      path: "skill://langfuse/langfuse/SKILL.md",
+      expected: ["langfuse", "SKILL.md"],
+    },
+    {
+      catalog: ["langfuse"],
+      path: "skill://langfuse/langfuse/references/cli.md",
+      expected: ["langfuse", "references/cli.md"],
+    },
+    {
+      catalog: ["langfuse", "langfuse/langfuse"],
+      path: "skill://langfuse/langfuse/SKILL.md",
+      expected: ["langfuse/langfuse", "SKILL.md"],
+    },
+    {
+      catalog: ["pdf", "reports"],
+      path: "skill://pdf/reports/summary.md",
+      expected: ["pdf", "reports/summary.md"],
+    },
+    {
+      catalog: ["langfuse"],
+      path: "skill://langfuse/references/cli.md",
+      expected: ["langfuse", "references/cli.md"],
+    },
     { catalog: [], path: "skill://", expected: undefined },
     { catalog: [], path: "skill:///", expected: undefined },
     { catalog: [], path: "skill://pdf/../secret.md", expected: undefined },

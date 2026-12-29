@@ -59,6 +59,8 @@ export function parseSkillToolArguments(
   return undefined;
 }
 
+const SKILL_URI_SCHEME = "skill://";
+
 /** Extracts requested resources; callers decide whether a load succeeded. */
 export function getSkillLoadRequestsFromArguments(
   toolName: string,
@@ -203,8 +205,6 @@ function isSkillDirectoryPath(path: string, skillName: string): boolean {
   );
 }
 
-const SKILL_URI_SCHEME = "skill://";
-
 /**
  * Resolves `skill://<name>[/<path>]` and namespaced `skill://<namespace>/<name>[/<path>]` reads.
  *
@@ -228,14 +228,15 @@ function getSkillResourceFromUri(
   const namespaced =
     segments.length >= 2 &&
     (availableNames.includes(qualified) ||
-      (!availableNames.includes(first) && availableNames.includes(second)));
+      ((!availableNames.includes(first) || first === second) &&
+        availableNames.includes(second)));
   const fileSegments = segments.slice(namespaced ? 2 : 1);
+  let skillName = first;
+  if (namespaced) {
+    skillName = availableNames.includes(qualified) ? qualified : second;
+  }
   return {
-    skillName: namespaced
-      ? availableNames.includes(second)
-        ? second
-        : qualified
-      : first,
+    skillName,
     filePath: fileSegments.length === 0 ? "SKILL.md" : fileSegments.join("/"),
     sourcePath: uri,
   };
