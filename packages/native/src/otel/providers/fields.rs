@@ -494,6 +494,14 @@ fn ai_model_parameters(
     {
         params.insert("service_tier".into(), tier.clone());
     }
+    // Claude reports fast mode as `speed` in its usage, which selects the fast-mode
+    // pricing tier.
+    if let Some(speed @ Value::String(_)) = parse_cache
+        .parse(attributes.get("ai.response.providerMetadata"))
+        .and_then(|metadata| metadata.path(["anthropic", "usage", "speed"]))
+    {
+        params.insert("speed".into(), speed.clone());
+    }
     if let Some(explicit) = explicit {
         extend_ai_model_parameters(&mut params, explicit);
     }
@@ -779,6 +787,23 @@ mod tests {
                 assert_eq!(params["system"].to_json_string(), r#""\ud800""#);
             }
         }
+    }
+
+    #[test]
+    fn ai_model_parameters_read_anthropic_speed() {
+        let attributes = json!({
+            "ai.response.providerMetadata": json!({
+                "anthropic": {"usage": {"input_tokens": 20000, "output_tokens": 2000, "speed": "fast"}}
+            })
+            .to_string(),
+        });
+        let params = extract_model_parameters(
+            attributes.as_object().unwrap(),
+            "ai",
+            &mut JsonParseCache::default(),
+        )
+        .unwrap();
+        assert_eq!(params["speed"], json!("fast"));
     }
 
     #[test]
