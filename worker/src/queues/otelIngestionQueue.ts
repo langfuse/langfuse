@@ -10,6 +10,7 @@ import {
   getCurrentSpan,
   getS3EventStorageClient,
   type IngestionEventType,
+  isSamplingConfigured,
   logger,
   markProjectIngestFailure,
   OtelIngestionProcessor,
@@ -19,6 +20,7 @@ import {
   recordHistogram,
   recordIncrement,
   redis,
+  sampleResourceSpans,
   SecondaryOtelIngestionQueue,
   TQueueJobTypes,
   traceException,
@@ -635,7 +637,9 @@ export const otelIngestionQueueProcessorBuilder = (
       const retainNativeBatch =
         earlyMediaEnabled &&
         otelDirectImplementation(projectId) === "rust" &&
-        v4WritesToEventsTable(env);
+        v4WritesToEventsTable(env) &&
+        // Sampling drops parsed spans, which the native batch does not expose.
+        !isSamplingConfigured(projectId);
       const writesToLegacyTables = v4WritesToLegacyTables(env);
       // Priority 0: deployment-level override.
       //   LANGFUSE_MIGRATION_V4_NATIVE_OTEL_BEHAVIOUR=direct forces every batch
@@ -760,6 +764,15 @@ export const otelIngestionQueueProcessorBuilder = (
           postMaskingBytes = maskingResult.data.byteLength;
         }
         inputPreparationDurationMs = performance.now() - preparationStartedAt;
+      }
+
+      // Before conversion, so that sampled-out spans reach no write path and
+      // their media is not uploaded.
+      if (parsedSpans) {
+        parsedSpans = sampleResourceSpans({
+          projectId,
+          resourceSpans: parsedSpans,
+        });
       }
 
       // One time for the whole batch, so a span without a start and end time
