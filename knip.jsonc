@@ -47,6 +47,8 @@
         "src/**/*types.assert.ts",
         // Keep the test-covered query view helpers and track their imports in production mode.
         "src/server/query-ast/views.ts!",
+        // Run by web/entrypoint.sh in the runtime image to sign the migration URL.
+        "scripts/rds-iam-url.mjs",
       ],
       "project": [
         // Regular-only patterns become exclusions in production; keep them outside src.

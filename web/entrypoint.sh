@@ -77,7 +77,9 @@ check_clickhouse_password() {
 # Check if DATABASE_URL is not set
 if [ -z "$DATABASE_URL" ]; then
     # Check if all required variables are provided
-    if [ -n "$DATABASE_HOST" ] && [ -n "$DATABASE_USERNAME" ] && [ -n "$DATABASE_PASSWORD" ]  && [ -n "$DATABASE_NAME" ]; then
+    # In aws-iam mode the URL carries no password: the app signs a token per connection.
+    if [ -n "$DATABASE_HOST" ] && [ -n "$DATABASE_USERNAME" ] && [ -n "$DATABASE_NAME" ] && \
+        { [ -n "$DATABASE_PASSWORD" ] || [ "$DATABASE_AUTH_MODE" = "aws-iam" ]; }; then
         # Append DATABASE_PORT only when it is explicitly set, so existing
         # deployments that embed the port in DATABASE_HOST keep working.
         db_host_with_port="${DATABASE_HOST}"
@@ -96,7 +98,11 @@ if [ -z "$DATABASE_URL" ]; then
             esac
         fi
         # Construct DATABASE_URL from the provided variables
-        DATABASE_URL="postgresql://${DATABASE_USERNAME}:${DATABASE_PASSWORD}@${db_host_with_port}/${DATABASE_NAME}"
+        db_credentials="${DATABASE_USERNAME}:${DATABASE_PASSWORD}"
+        if [ "$DATABASE_AUTH_MODE" = "aws-iam" ]; then
+            db_credentials="${DATABASE_USERNAME}"
+        fi
+        DATABASE_URL="postgresql://${db_credentials}@${db_host_with_port}/${DATABASE_NAME}"
         export DATABASE_URL
     else
         echo "Error: Required database environment variables are not set. Provide a postgres url for DATABASE_URL."
@@ -115,17 +121,40 @@ if [ -z "$CLICKHOUSE_URL" ]; then
     exit 1
 fi
 
-# Set DIRECT_URL to the value of DATABASE_URL if it is not set, required for migrations
+# Set DIRECT_URL to the value of DATABASE_URL if it is not set, required for migrations.
+# In aws-iam mode the Prisma CLI needs the password in the URL, so sign an RDS
+# IAM token for it; it stays valid for the 15 minutes the migrations may take
+# to log in.
 if [ -z "$DIRECT_URL" ]; then
-    export DIRECT_URL="${DATABASE_URL}"
+    if [ "$DATABASE_AUTH_MODE" = "aws-iam" ] && [ "$LANGFUSE_AUTO_POSTGRES_MIGRATION_DISABLED" != "true" ]; then
+        if ! DIRECT_URL="$(node ./packages/shared/scripts/rds-iam-url.mjs "$DATABASE_URL")"; then
+            echo "Error: could not create an RDS IAM authentication token for migrations. Check AWS credentials and AWS_REGION. Exiting..."
+            exit 1
+        fi
+        export DIRECT_URL
+        rds_ca_file="$(node -p 'new URL(process.argv[1]).searchParams.get("sslcert") ?? ""' "$DATABASE_URL")"
+    else
+        export DIRECT_URL="${DATABASE_URL}"
+    fi
 fi
+
+# Prisma reads only the first certificate of sslcert, and the RDS CA bundle has
+# one per region and key type. OpenSSL reads the whole file from SSL_CERT_FILE.
+# Set for the Prisma CLI only, since it replaces the system's trusted CAs.
+run_prisma() {
+    if [ -n "$rds_ca_file" ]; then
+        SSL_CERT_FILE="$rds_ca_file" prisma "$@"
+    else
+        prisma "$@"
+    fi
+}
 
 # Always execute the postgres migration, except when disabled.
 if [ "$LANGFUSE_AUTO_POSTGRES_MIGRATION_DISABLED" != "true" ]; then
-    prisma db execute --schema=./packages/shared/prisma/schema.prisma --file "./packages/shared/scripts/cleanup.sql"
+    run_prisma db execute --schema=./packages/shared/prisma/schema.prisma --file "./packages/shared/scripts/cleanup.sql"
 
     # Apply migrations
-    prisma migrate deploy --schema=./packages/shared/prisma/schema.prisma
+    run_prisma migrate deploy --schema=./packages/shared/prisma/schema.prisma
 fi
 status=$?
 
@@ -133,8 +162,13 @@ status=$?
 if [ $status -ne 0 ]; then
     echo "Applying database migrations failed. Common causes:"
     echo "  1. The database is unavailable or unreachable."
-    echo "  2. DATABASE_URL / DIRECT_URL credentials contain special characters that are not URL-encoded."
-    check_unencoded_credentials "$DIRECT_URL"
+    if [ "$DATABASE_AUTH_MODE" = "aws-iam" ]; then
+        echo "  2. The database user lacks the rds_iam role, or the IAM policy does not allow rds-db:connect."
+        echo "  3. The server certificate is not trusted. Set sslcert in DATABASE_URL to the RDS CA bundle."
+    else
+        echo "  2. DATABASE_URL / DIRECT_URL credentials contain special characters that are not URL-encoded."
+        check_unencoded_credentials "$DIRECT_URL"
+    fi
     echo "Exiting..."
     exit $status
 fi
