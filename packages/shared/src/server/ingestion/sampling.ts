@@ -1,6 +1,9 @@
 import crypto from "node:crypto";
 import { logger } from "../logger";
+import { recordIncrement } from "../instrumentation";
 import { env } from "../../env";
+import { getOtelIdRejectionReason, parseOtelId } from "../otel/utils";
+import type { ResourceSpan } from "../otel/OtelIngestionProcessor";
 import { IngestionEventType } from "./types";
 
 export function isTraceIdInSample(params: {
@@ -25,6 +28,77 @@ export function isTraceIdInSample(params: {
     isSampled: isInSample(traceId, sampleRate),
     isSamplingConfigured: true,
   };
+}
+
+/** Whether LANGFUSE_INGESTION_PROCESSING_SAMPLED_PROJECTS lists the project. */
+export function isSamplingConfigured(projectId: string): boolean {
+  return env.LANGFUSE_INGESTION_PROCESSING_SAMPLED_PROJECTS.has(projectId);
+}
+
+/**
+ * Removes the spans of traces that the project's sample rate leaves out. The
+ * decision per trace is the same as in isTraceIdInSample, so a trace is kept or
+ * dropped as a whole, also when its spans arrive in different batches.
+ */
+export function sampleResourceSpans(params: {
+  projectId: string;
+  resourceSpans: ResourceSpan[];
+}): ResourceSpan[] {
+  const { projectId, resourceSpans } = params;
+
+  const sampleRate =
+    env.LANGFUSE_INGESTION_PROCESSING_SAMPLED_PROJECTS.get(projectId);
+  if (sampleRate === undefined || !Array.isArray(resourceSpans))
+    return resourceSpans;
+
+  const decisions = new Map<string, boolean>();
+  const isSpanInSample = (span: { traceId?: unknown } | null | undefined) => {
+    // Keep a span without a usable trace ID, as isTraceIdInSample does
+    if (getOtelIdRejectionReason(span?.traceId) !== null) return true;
+
+    const traceId = parseOtelId(span?.traceId);
+    if (!traceId) return true;
+
+    let isSampled = decisions.get(traceId);
+    if (isSampled === undefined) {
+      isSampled = isInSample(traceId, sampleRate);
+      decisions.set(traceId, isSampled);
+    }
+    return isSampled;
+  };
+
+  let sampledIn = 0;
+  let sampledOut = 0;
+  const sampled = resourceSpans.map((resourceSpan) => {
+    if (!Array.isArray(resourceSpan?.scopeSpans)) return resourceSpan;
+
+    return {
+      ...resourceSpan,
+      scopeSpans: resourceSpan.scopeSpans.map((scopeSpan) => {
+        if (!Array.isArray(scopeSpan?.spans)) return scopeSpan;
+
+        const spans = scopeSpan.spans.filter(isSpanInSample);
+        sampledIn += spans.length;
+        sampledOut += scopeSpan.spans.length - spans.length;
+        return { ...scopeSpan, spans };
+      }),
+    };
+  });
+
+  if (sampledOut > 0) {
+    recordIncrement("langfuse.ingestion.sampling", sampledOut, {
+      projectId,
+      sampling_decision: "out",
+    });
+  }
+  if (sampledIn > 0) {
+    recordIncrement("langfuse.ingestion.sampling", sampledIn, {
+      projectId,
+      sampling_decision: "in",
+    });
+  }
+
+  return sampled;
 }
 
 function isInSample(traceId: string, sampleRate: number) {
