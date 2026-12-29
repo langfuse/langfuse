@@ -82,23 +82,27 @@ async function enrichWithUsage<T extends PrismaIngestionLimitRow>(rows: T[]) {
   });
 }
 
-function throwIfIngestionLimitsDisabled() {
-  if (!isIngestionLimitsEnabled()) {
-    throw new ForbiddenError("Ingestion limits are not enabled.");
+function throwIfIngestionLimitsDisabled(orgId: string) {
+  if (!isIngestionLimitsEnabled(orgId)) {
+    throw new ForbiddenError(
+      "Ingestion limits are not enabled for this organization.",
+    );
   }
 }
 
 const organizationLimitsProcedure = protectedOrganizationProcedure.use(
-  ({ next }) => {
-    throwIfIngestionLimitsDisabled();
+  ({ ctx, next }) => {
+    throwIfIngestionLimitsDisabled(ctx.session.orgId);
     return next();
   },
 );
 
-const projectLimitsProcedure = protectedProjectProcedure.use(({ next }) => {
-  throwIfIngestionLimitsDisabled();
-  return next();
-});
+const projectLimitsProcedure = protectedProjectProcedure.use(
+  ({ ctx, next }) => {
+    throwIfIngestionLimitsDisabled(ctx.session.orgId);
+    return next();
+  },
+);
 
 export const ingestionLimitsRouter = createTRPCRouter({
   listByOrg: organizationLimitsProcedure

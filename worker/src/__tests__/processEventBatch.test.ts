@@ -27,7 +27,7 @@ vi.mock("../../../packages/shared/src/env", () => ({
     LANGFUSE_INGESTION_PROCESSING_SAMPLED_PROJECTS: new Map([
       ["sampled-out", 0],
     ]),
-    LANGFUSE_INGESTION_LIMITS_ENABLED: "true",
+    LANGFUSE_INGESTION_LIMITS_ORGANIZATION_ID_ALLOWLIST: ["org-id"],
     LANGFUSE_INGESTION_QUEUE_DELAY_MS: 5000,
     LANGFUSE_S3_EVENT_UPLOAD_BUCKET: "event-upload",
     LANGFUSE_S3_EVENT_UPLOAD_PREFIX: "",

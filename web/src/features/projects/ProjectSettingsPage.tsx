@@ -50,7 +50,6 @@ import { useExternalMediaStorage } from "@/src/ee/features/external-media-storag
 import { ExternalMediaStorageIntegrationCard } from "@/src/ee/features/external-media-storage/components/ExternalMediaStorageIntegrationCard/ExternalMediaStorageIntegrationCard";
 import { useSlackIntegration } from "@/src/features/slack/hooks/useSlackIntegration";
 import { ProjectGroupsSettings } from "@/src/features/groups/components/ProjectGroupsSettings";
-import { useIngestionLimitsEnabled } from "@/src/features/ingestion-limits/hooks/useIngestionLimitsEnabled";
 import { ProjectIngestionLimitsCard } from "@/src/features/ingestion-limits/components/ProjectIngestionLimitsCard";
 
 type ProjectSettingsPageEntry = {
@@ -84,7 +83,6 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
     scope: "projectGroups:read",
   });
   const showGroups = canReadGroups;
-  const showIngestionLimits = useIngestionLimitsEnabled();
   if (!project || !organization || !router.query.projectId) {
     return [];
   }
@@ -100,7 +98,7 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
     showScoreConfigSettings,
     showV4Migration,
     showGroups,
-    showIngestionLimits,
+    showIngestionLimits: organization.ingestionLimitsEnabled === true,
   });
 }
 

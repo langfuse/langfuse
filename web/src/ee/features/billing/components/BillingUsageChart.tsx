@@ -27,7 +27,7 @@ export const BillingUsageChart = ({
   plan: Plan;
   /**
    * Undefined while loading, so the action does not change its label, and
-   * while ingestion limits are disabled on the instance.
+   * when the organization cannot use ingestion limits.
    */
   ingestionLimits:
     | {

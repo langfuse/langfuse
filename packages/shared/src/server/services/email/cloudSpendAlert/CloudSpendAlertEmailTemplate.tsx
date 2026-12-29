@@ -23,7 +23,7 @@ interface CloudSpendAlertEmailProps {
   currentSpend: number;
   threshold: number;
   billingUrl: string;
-  /** Omitted while ingestion limits are disabled on the instance. */
+  /** Omitted when the organization cannot use ingestion limits. */
   ingestionLimitsUrl?: string;
   detectedAtUtc?: string;
   receiverEmail: string;

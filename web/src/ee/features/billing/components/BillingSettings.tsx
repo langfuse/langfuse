@@ -19,7 +19,6 @@ import {
 } from "./ChbCheckoutActivationBanner";
 import { ChbPlanChangeBanner, useChbPlanChange } from "./ChbPlanChangeBanner";
 import { ConnectedBillingInvoiceTable } from "./ConnectedBillingInvoiceTable";
-import { useIngestionLimitsEnabled } from "@/src/features/ingestion-limits/hooks/useIngestionLimitsEnabled";
 import { useIsCloudBillingAvailable } from "@/src/ee/features/billing/utils/isCloudBilling";
 import { SpendAlertsSection } from "./SpendAlerts/SpendAlertsSection";
 import { useBillingInformation } from "./useBillingInformation";
@@ -72,11 +71,10 @@ export const BillingSettings = () => {
       },
     },
   );
-  const ingestionLimitsEnabled = useIngestionLimitsEnabled();
   const ingestionLimits = api.ingestionLimits.listByOrg.useQuery(
     { orgId: organization?.id ?? "" },
     {
-      enabled: Boolean(ingestionLimitsEnabled && organization && hasAccess),
+      enabled: Boolean(organization?.ingestionLimitsEnabled && hasAccess),
       // The limits only annotate the usage card, which works without them.
       meta: { silentAllErrors: true },
     },

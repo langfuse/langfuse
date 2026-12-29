@@ -10,20 +10,23 @@ import { incrementIngestionLimits } from "@langfuse/shared/src/server";
 const orgIds: string[] = [];
 
 describe("ingestion limits trpc", () => {
-  const originalFlag = sharedEnv.LANGFUSE_INGESTION_LIMITS_ENABLED;
-  const setFlag = (value: "true" | "false") =>
-    Object.assign(sharedEnv, { LANGFUSE_INGESTION_LIMITS_ENABLED: value });
+  const originalAllowlist =
+    sharedEnv.LANGFUSE_INGESTION_LIMITS_ORGANIZATION_ID_ALLOWLIST;
 
   beforeAll(() => {
-    setFlag("true");
+    Object.assign(sharedEnv, {
+      LANGFUSE_INGESTION_LIMITS_ORGANIZATION_ID_ALLOWLIST: orgIds,
+    });
   });
 
   afterAll(async () => {
-    setFlag(originalFlag);
+    Object.assign(sharedEnv, {
+      LANGFUSE_INGESTION_LIMITS_ORGANIZATION_ID_ALLOWLIST: originalAllowlist,
+    });
     await prisma.organization.deleteMany({ where: { id: { in: orgIds } } });
   });
 
-  it("rejects every route while the feature is disabled", async () => {
+  it("rejects every route for an organization outside the allowlist", async () => {
     const [orgId, projectId, limitId] = [v4(), v4(), v4()];
     const caller = appRouter.createCaller({
       ...createInnerTRPCContext({
@@ -42,28 +45,23 @@ describe("ingestion limits trpc", () => {
     }).ingestionLimits;
     const limit = { interval: "DAILY" as const, limitValue: 100 };
 
-    setFlag("false");
-    try {
-      const results = await Promise.allSettled([
-        caller.listByOrg({ orgId }),
-        caller.upsertOrgLimit({ orgId, ...limit }),
-        caller.deleteOrgLimit({ orgId, limitId }),
-        caller.listByProject({ projectId }),
-        caller.blockingLimit({ projectId }),
-        caller.upsertProjectLimit({ projectId, ...limit }),
-        caller.deleteProjectLimit({ projectId, limitId }),
-      ]);
-      for (const result of results) {
-        expect(result).toMatchObject({
-          status: "rejected",
-          reason: {
-            code: "FORBIDDEN",
-            message: "Ingestion limits are not enabled.",
-          },
-        });
-      }
-    } finally {
-      setFlag("true");
+    const results = await Promise.allSettled([
+      caller.listByOrg({ orgId }),
+      caller.upsertOrgLimit({ orgId, ...limit }),
+      caller.deleteOrgLimit({ orgId, limitId }),
+      caller.listByProject({ projectId }),
+      caller.blockingLimit({ projectId }),
+      caller.upsertProjectLimit({ projectId, ...limit }),
+      caller.deleteProjectLimit({ projectId, limitId }),
+    ]);
+    for (const result of results) {
+      expect(result).toMatchObject({
+        status: "rejected",
+        reason: {
+          code: "FORBIDDEN",
+          message: "Ingestion limits are not enabled for this organization.",
+        },
+      });
     }
   });
 

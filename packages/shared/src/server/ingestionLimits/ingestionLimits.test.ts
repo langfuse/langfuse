@@ -12,12 +12,17 @@ import { notifyIngestionLimitsReached } from "./notifications";
 import type { ActiveIngestionLimit } from "./types";
 import type { IngestionEventType } from "../ingestion/types";
 
-const originalFlag = env.LANGFUSE_INGESTION_LIMITS_ENABLED;
+const originalAllowlist =
+  env.LANGFUSE_INGESTION_LIMITS_ORGANIZATION_ID_ALLOWLIST;
 beforeAll(() => {
-  Object.assign(env, { LANGFUSE_INGESTION_LIMITS_ENABLED: "true" });
+  Object.assign(env, {
+    LANGFUSE_INGESTION_LIMITS_ORGANIZATION_ID_ALLOWLIST: ["org_1"],
+  });
 });
 afterAll(() => {
-  Object.assign(env, { LANGFUSE_INGESTION_LIMITS_ENABLED: originalFlag });
+  Object.assign(env, {
+    LANGFUSE_INGESTION_LIMITS_ORGANIZATION_ID_ALLOWLIST: originalAllowlist,
+  });
 });
 
 function createFakeRedis() {
@@ -227,7 +232,7 @@ describe("ingestionLimits Redis enforcement", () => {
     ).toMatchObject({ allowed: false, breachedLimit: { id: "lim_org" } });
   });
 
-  it("does not enforce existing limits while the feature is disabled", async () => {
+  it("does not enforce existing limits of an organization outside the allowlist", async () => {
     const { client } = createFakeRedis();
     await incrementIngestionLimits(
       [projectLimit],
@@ -238,11 +243,15 @@ describe("ingestionLimits Redis enforcement", () => {
       checkIngestionLimits([projectLimit], { redisClient: client, now });
     expect(await check()).toMatchObject({ allowed: false });
 
-    Object.assign(env, { LANGFUSE_INGESTION_LIMITS_ENABLED: "false" });
+    Object.assign(env, {
+      LANGFUSE_INGESTION_LIMITS_ORGANIZATION_ID_ALLOWLIST: ["another-org"],
+    });
     try {
       expect(await check()).toEqual({ allowed: true });
     } finally {
-      Object.assign(env, { LANGFUSE_INGESTION_LIMITS_ENABLED: "true" });
+      Object.assign(env, {
+        LANGFUSE_INGESTION_LIMITS_ORGANIZATION_ID_ALLOWLIST: ["org_1"],
+      });
     }
   });
 

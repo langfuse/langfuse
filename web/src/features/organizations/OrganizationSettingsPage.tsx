@@ -38,7 +38,6 @@ import { api } from "@/src/utils/api";
 import { ConnectedLLMApiKeySettingsTable } from "@/src/features/public-api/components/LLMApiKeySettingsTable/ConnectedLLMApiKeySettingsTable";
 import { OrganizationModelsSettings } from "@/src/features/models/components/OrganizationModelsSettings";
 import { OrganizationTopicsSettings } from "@/src/features/organizations/components/OrganizationTopicsSettings";
-import { useIngestionLimitsEnabled } from "@/src/features/ingestion-limits/hooks/useIngestionLimitsEnabled";
 import { OrgIngestionLimitsSettings } from "@/src/features/ingestion-limits/components/OrgIngestionLimitsSettings";
 
 type OrganizationSettingsPage = {
@@ -91,7 +90,6 @@ export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
     organizationId: organization?.id,
     scope: "organizationUsage:read",
   });
-  const ingestionLimitsEnabled = useIngestionLimitsEnabled();
   const plan = usePlan();
   const isLangfuseCloud = isCloudPlan(plan) ?? false;
   // On Cloud, plan-gated settings are shown locked rather than hidden.
@@ -111,7 +109,8 @@ export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
     // The billing page embeds the usage breakdown, so the usage page only
     // covers deployments without one (self-hosted).
     showUsageSettings: canReadUsage && !showBillingPage,
-    showIngestionLimits: ingestionLimitsEnabled && canReadUsage,
+    showIngestionLimits:
+      organization.ingestionLimitsEnabled === true && canReadUsage,
     showOrgApiKeySettings,
     showGroups,
     showAuditLogs:

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useIngestionLimitsEnabled } from "@/src/features/ingestion-limits/hooks/useIngestionLimitsEnabled";
+import { useOrganization } from "@/src/features/organizations/hooks";
 import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { Button } from "@/src/components/ui/button";
 import { Plus } from "@langfuse/icons";
@@ -12,7 +12,8 @@ interface SpendAlertsSectionProps {
 }
 
 export function SpendAlertsSection({ orgId }: SpendAlertsSectionProps) {
-  const ingestionLimitsEnabled = useIngestionLimitsEnabled();
+  const ingestionLimitsEnabled =
+    useOrganization(orgId)?.ingestionLimitsEnabled === true;
   const [refetchTrigger, setRefetchTrigger] = useState(0);
 
   return (

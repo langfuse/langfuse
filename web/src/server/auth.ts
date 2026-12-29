@@ -1013,6 +1013,9 @@ export async function getAuthOptions(
                       orgMembership.organization.accessAuditLogEnabled,
                     publicSharingDisabled:
                       orgMembership.organization.publicSharingDisabled,
+                    ingestionLimitsEnabled: isIngestionLimitsEnabled(
+                      orgMembership.organization.id,
+                    ),
                     featureFlags: parseFlagsWithOrganizationDefaults(
                       dbUser.featureFlags,
                       orgMembership.organization.featureFlagOrgDefaults,
@@ -1093,7 +1096,6 @@ export async function getAuthOptions(
               accessAuditLogMode: env.LANGFUSE_AUDIT_LOG_ACCESS_EVENTS,
               batchExportsDisabledByInstance:
                 env.LANGFUSE_S3_BATCH_EXPORT_ENABLED === "false",
-              ingestionLimitsEnabled: isIngestionLimitsEnabled(),
               publicSharingDisabledByInstance:
                 isPublicSharingDisabledByInstance(),
             },

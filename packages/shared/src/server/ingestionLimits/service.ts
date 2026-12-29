@@ -11,8 +11,11 @@ import type {
 } from "./types";
 import { buildIngestionLimitKeys, getIngestionLimitWindow } from "./windows";
 
-export function isIngestionLimitsEnabled(): boolean {
-  return env.LANGFUSE_INGESTION_LIMITS_ENABLED === "true";
+/** Whether the organization is on the deployment's ingestion limits allowlist. */
+export function isIngestionLimitsEnabled(orgId: string): boolean {
+  return env.LANGFUSE_INGESTION_LIMITS_ORGANIZATION_ID_ALLOWLIST.includes(
+    orgId,
+  );
 }
 
 type RedisLike = Redis | Cluster | null;
@@ -83,7 +86,11 @@ export async function checkIngestionLimits(
   limits: ActiveIngestionLimit[] | undefined,
   options?: { redisClient?: RedisLike; now?: Date },
 ): Promise<IngestionLimitCheckResult> {
-  if (!isIngestionLimitsEnabled() || !limits || limits.length === 0) {
+  if (
+    !limits ||
+    limits.length === 0 ||
+    !isIngestionLimitsEnabled(limits[0].orgId)
+  ) {
     return { allowed: true };
   }
 
@@ -176,7 +183,12 @@ export async function incrementIngestionLimits(
   delta: { projectId: string; units: number; traceIds: string[] },
   options?: { redisClient?: RedisLike; now?: Date },
 ): Promise<void> {
-  if (!isIngestionLimitsEnabled() || !limits || limits.length === 0) return;
+  if (
+    !limits ||
+    limits.length === 0 ||
+    !isIngestionLimitsEnabled(limits[0].orgId)
+  )
+    return;
   if (delta.units <= 0 && delta.traceIds.length === 0) return;
 
   const redisClient =
