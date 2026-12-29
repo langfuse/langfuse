@@ -1,6 +1,7 @@
 import { Pencil, Trash2 } from "@langfuse/icons";
 import { Card } from "@/src/components/design-system/Card/Card";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import {
   Table,
@@ -54,7 +55,7 @@ export function ProjectLimitsTable({
                   Set by
                   <InfoHint
                     label="About who set a limit"
-                    content="Limits set by the organization can only be changed here. Project admins can change limits set in the project."
+                    content="A limit can only be changed where it was set: here, or in the settings of the project."
                   />
                 </span>
               </TableHead>
@@ -88,18 +89,27 @@ export function ProjectLimitsTable({
                   </TableCell>
                   {canEdit ? (
                     <TableCell className="px-3 py-3">
-                      <div className="-mr-1.5 flex justify-end">
-                        <IconButton
-                          icon={Pencil}
-                          label={`Edit ${limit.projectName} limit`}
-                          onClick={() => onEdit(limit)}
-                        />
-                        <IconButton
-                          icon={Trash2}
-                          label={`Remove ${limit.projectName} limit`}
-                          onClick={() => onDelete(limit)}
-                        />
-                      </div>
+                      {limit.enforcedByOrg ? (
+                        <div className="-mr-1.5 flex justify-end">
+                          <IconButton
+                            icon={Pencil}
+                            label={`Edit ${limit.projectName} limit`}
+                            onClick={() => onEdit(limit)}
+                          />
+                          <IconButton
+                            icon={Trash2}
+                            label={`Remove ${limit.projectName} limit`}
+                            onClick={() => onDelete(limit)}
+                          />
+                        </div>
+                      ) : (
+                        <div className="flex h-7 items-center justify-end text-xs">
+                          <InlineButton
+                            text="Manage"
+                            href={`/project/${limit.projectId}/settings`}
+                          />
+                        </div>
+                      )}
                     </TableCell>
                   ) : null}
                 </TableRow>

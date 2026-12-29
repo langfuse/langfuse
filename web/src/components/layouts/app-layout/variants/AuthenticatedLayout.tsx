@@ -47,6 +47,8 @@ import {
   LegacyUiBanner,
   useLegacyUiBannerVisible,
 } from "@/src/features/v4-migration/LegacyUiBanner";
+import { IngestionBlockedBannerView } from "@/src/features/ingestion-limits/components/presentation/IngestionBlockedBannerView";
+import { useIngestionBlockedBanner } from "@/src/features/ingestion-limits/hooks/useIngestionBlockedBanner";
 import { PaymentBannerView } from "@/src/features/payment-banner/PaymentBannerView";
 import { usePaymentBanner } from "@/src/features/payment-banner/PaymentBanner";
 import { useTopBannerHeight } from "@/src/features/top-banner/useTopBannerHeight";
@@ -335,6 +337,7 @@ function AppFrame({
   const { isLangfuseCloud } = useLangfuseCloudRegion();
   const versionUpdatePrompt = useVersionUpdatePrompt();
   const paymentBanner = usePaymentBanner();
+  const ingestionBlockedBanner = useIngestionBlockedBanner();
   const v4MigrationTopBanner = useV4MigrationTopBanner();
   const topBannerRef = useTopBannerHeight();
   const { organization: currentOrganization, project: currentProject } =
@@ -370,6 +373,9 @@ function AppFrame({
             billingSettingsHref={paymentBanner.billingSettingsHref}
             severity={paymentBanner.severity}
           />
+        )}
+        {ingestionBlockedBanner && (
+          <IngestionBlockedBannerView {...ingestionBlockedBanner} />
         )}
         {v4MigrationTopBanner && (
           <V4MigrationTopBannerView {...v4MigrationTopBanner} />

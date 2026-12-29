@@ -4,6 +4,7 @@ import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import { prisma } from "@langfuse/shared/src/db";
+import { incrementIngestionLimits } from "@langfuse/shared/src/server";
 
 const orgIds: string[] = [];
 
@@ -55,6 +56,112 @@ describe("ingestion limits trpc", () => {
     await expect(
       caller.upsertOrgLimit({ orgId, ...limit, limitValue: 200 }),
     ).resolves.toMatchObject({ limitValue: 200, enforcedByOrg: true });
+  });
+
+  it("rejects an organization override while the project has its own limit", async () => {
+    const [orgId, projectId] = [v4(), v4()];
+    orgIds.push(orgId);
+    await prisma.organization.create({
+      data: {
+        id: orgId,
+        name: orgId,
+        projects: { create: { id: projectId, name: "project" } },
+      },
+    });
+    const caller = appRouter.createCaller({
+      ...createInnerTRPCContext({
+        session: createSession({
+          organizations: [
+            {
+              id: orgId,
+              role: "OWNER",
+              projects: [{ id: projectId, role: "OWNER", name: "project" }],
+            },
+          ],
+        }),
+        headers: {},
+      }),
+      prisma,
+    }).ingestionLimits;
+    const limit = { projectId, interval: "DAILY" as const };
+    await caller.upsertProjectLimit({ ...limit, limitValue: 100 });
+
+    for (const limitValue of [50, 200]) {
+      await expect(
+        caller.upsertOrgLimit({ orgId, ...limit, limitValue }),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+    }
+    await expect(
+      prisma.ingestionLimit.findMany({ where: { projectId } }),
+    ).resolves.toEqual([
+      expect.objectContaining({ limitValue: 100n, enforcedByOrg: false }),
+    ]);
+  });
+
+  it("reports the blocking limit to every project the limit covers", async () => {
+    const [orgId, projectId, otherProjectId] = [v4(), v4(), v4()];
+    orgIds.push(orgId);
+    await prisma.organization.create({
+      data: {
+        id: orgId,
+        name: orgId,
+        projects: {
+          create: [
+            { id: projectId, name: "project" },
+            { id: otherProjectId, name: "other" },
+          ],
+        },
+      },
+    });
+    const caller = appRouter.createCaller({
+      ...createInnerTRPCContext({
+        session: createSession({
+          organizations: [
+            {
+              id: orgId,
+              role: "MEMBER",
+              projects: [
+                { id: projectId, role: "OWNER", name: "project" },
+                { id: otherProjectId, role: "MEMBER", name: "other" },
+              ],
+            },
+          ],
+        }),
+        headers: {},
+      }),
+      prisma,
+    }).ingestionLimits;
+    const createLimit = async (limitProjectId: string | null) => {
+      const { limitValue, ...row } = await prisma.ingestionLimit.create({
+        data: {
+          orgId,
+          projectId: limitProjectId,
+          metric: "BILLABLE_UNITS",
+          interval: "DAILY",
+          limitValue: 5n,
+          enforcedByOrg: false,
+        },
+      });
+      return { ...row, limitValue: Number(limitValue) };
+    };
+    const fill = (limit: Awaited<ReturnType<typeof createLimit>>) =>
+      incrementIngestionLimits([limit], { projectId, units: 5, traceIds: [] });
+
+    const projectLimit = await createLimit(projectId);
+    await expect(caller.blockingLimit({ projectId })).resolves.toBeNull();
+    await fill(projectLimit);
+    await expect(caller.blockingLimit({ projectId })).resolves.toMatchObject({
+      scope: "project",
+      canManage: true,
+    });
+    await expect(
+      caller.blockingLimit({ projectId: otherProjectId }),
+    ).resolves.toBeNull();
+
+    await fill(await createLimit(null));
+    await expect(
+      caller.blockingLimit({ projectId: otherProjectId }),
+    ).resolves.toMatchObject({ scope: "organization", canManage: false });
   });
 
   it("moves project-set limits and drops organization-set limits on transfer", async () => {

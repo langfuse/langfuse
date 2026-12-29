@@ -1,4 +1,5 @@
 import { type SubmitEvent, useId, useState } from "react";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
@@ -59,13 +60,21 @@ export function IngestionLimitDialog({
   const [validationError, setValidationError] = useState<string | null>(null);
   const [projectError, setProjectError] = useState<string | null>(null);
 
+  const chosenProjectLimit =
+    target.type === "choose-project"
+      ? target.existingLimits.find(
+          (limit) =>
+            limit.projectId === projectId && limit.interval === interval,
+        )
+      : undefined;
+  const projectSetLimit =
+    chosenProjectLimit && !chosenProjectLimit.enforcedByOrg
+      ? chosenProjectLimit
+      : null;
   const existingLimit =
     target.type === "window"
       ? target.existingLimit
-      : (target.existingLimits.find(
-          (limit) =>
-            limit.projectId === projectId && limit.interval === interval,
-        ) ?? null);
+      : (chosenProjectLimit ?? null);
 
   const parsedUnits = Number(units);
   const isValid = Number.isSafeInteger(parsedUnits) && parsedUnits > 0;
@@ -82,6 +91,7 @@ export function IngestionLimitDialog({
 
   const handleSubmit = (event: SubmitEvent) => {
     event.preventDefault();
+    if (projectSetLimit) return;
     const isProjectMissing =
       target.type === "choose-project" && projectId === null;
     if (isProjectMissing) setProjectError("Select a project.");
@@ -108,6 +118,7 @@ export function IngestionLimitDialog({
           type: "submit",
           form: formId,
           loading: isSaving,
+          disabled: projectSetLimit !== null,
         },
       ]}
     >
@@ -156,32 +167,47 @@ export function IngestionLimitDialog({
             </>
           ) : null}
 
-          <FormField
-            label="Billable units"
-            description={description}
-            error={validationError ?? saveError ?? undefined}
-          >
-            {({ id, inputDescribedById }) => (
-              <Input
-                id={id}
-                aria-describedby={inputDescribedById}
-                type="number"
-                inputMode="numeric"
-                min={1}
-                step={1}
-                placeholder="250000"
-                autoFocus={target.type === "window"}
-                value={units}
-                error={Boolean(validationError ?? saveError)}
-                onChange={(event) => {
-                  setUnits(event.target.value);
-                  setValidationError(null);
-                }}
-              />
-            )}
-          </FormField>
+          {projectSetLimit ? (
+            <Banner
+              variant="info"
+              role="status"
+              actions={[
+                {
+                  text: "Open project settings",
+                  href: `/project/${projectSetLimit.projectId}/settings`,
+                },
+              ]}
+            >
+              {`This project already set its own ${INTERVAL_LABELS[interval].toLowerCase()} limit of ${formatUnits(projectSetLimit.limitValue)} units. Change it in the project settings.`}
+            </Banner>
+          ) : (
+            <FormField
+              label="Billable units"
+              description={description}
+              error={validationError ?? saveError ?? undefined}
+            >
+              {({ id, inputDescribedById }) => (
+                <Input
+                  id={id}
+                  aria-describedby={inputDescribedById}
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  step={1}
+                  placeholder="250000"
+                  autoFocus={target.type === "window"}
+                  value={units}
+                  error={Boolean(validationError ?? saveError)}
+                  onChange={(event) => {
+                    setUnits(event.target.value);
+                    setValidationError(null);
+                  }}
+                />
+              )}
+            </FormField>
+          )}
 
-          {setsOrganizationRule ? (
+          {setsOrganizationRule && !projectSetLimit ? (
             <p className="text-muted-foreground text-sm">
               Project admins cannot change this limit.
             </p>

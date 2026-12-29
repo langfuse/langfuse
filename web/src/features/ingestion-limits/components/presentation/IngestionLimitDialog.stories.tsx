@@ -54,6 +54,37 @@ export const AddProjectLimit = meta.story({
   },
 });
 
+export const ProjectAlreadySetLimit = meta.story({
+  name: "(Test) Project already set its own limit",
+  args: {
+    setsOrganizationRule: true,
+    target: {
+      type: "choose-project",
+      projects: [{ id: "p1", name: "llm-app" }],
+      existingLimits: [
+        {
+          id: "project-daily",
+          projectId: "p1",
+          projectName: "llm-app",
+          interval: "DAILY",
+          currentUnits: 41_200,
+          limitValue: 100_000,
+          resetsAtIso: "2026-12-30T00:00:00.000Z",
+          enforcedByOrg: false,
+        },
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await body.findByLabelText("Project"));
+    await userEvent.click(await body.findByRole("option", { name: "llm-app" }));
+    await waitFor(() =>
+      expect(body.getByRole("button", { name: "Save limit" })).toBeDisabled(),
+    );
+  },
+});
+
 export const BelowCurrentUsage = meta.story({
   args: {
     target: {

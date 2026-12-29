@@ -1,6 +1,11 @@
 import { z } from "zod";
-import { ForbiddenError, LangfuseNotFoundError } from "@langfuse/shared";
 import {
+  ForbiddenError,
+  LangfuseConflictError,
+  LangfuseNotFoundError,
+} from "@langfuse/shared";
+import {
+  checkIngestionLimits,
   getIngestionLimitsUsage,
   invalidateCachedOrgApiKeys,
   type ActiveIngestionLimit,
@@ -14,7 +19,10 @@ import {
   hasOrganizationAccess,
   throwIfNoOrganizationAccess,
 } from "@/src/features/rbac/utils/checkOrganizationAccess";
-import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import {
+  hasProjectAccess,
+  throwIfNoProjectAccess,
+} from "@/src/features/rbac/utils/checkProjectAccess";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 
 const IngestionLimitIntervalSchema = z.enum(["DAILY", "WEEKLY", "MONTHLY"]);
@@ -157,6 +165,12 @@ export const ingestionLimitsRouter = createTRPCRouter({
         },
       });
 
+      if (input.projectId && existing && !existing.enforcedByOrg) {
+        throw new LangfuseConflictError(
+          `This project already has a ${input.interval.toLowerCase()} limit of ${existing.limitValue.toLocaleString("en-US")} units, set in its project settings. Change it there instead.`,
+        );
+      }
+
       const saved = existing
         ? await ctx.prisma.ingestionLimit.update({
             where: { id: existing.id },
@@ -263,6 +277,55 @@ export const ingestionLimitsRouter = createTRPCRouter({
         orgLimits: enriched.filter((l) => l.projectId === null),
         projectLimits: enriched.filter((l) => l.projectId === input.projectId),
         canManageOrgLimits,
+      };
+    }),
+
+  /** The limit that currently blocks ingestion into a project, if any. */
+  blockingLimit: protectedProjectProcedure
+    .input(z.object({ projectId: z.string() }))
+    .query(async ({ input, ctx }) => {
+      throwIfNoProjectAccess({
+        projectId: input.projectId,
+        scope: "project:read",
+        session: ctx.session,
+      });
+
+      const orgId = ctx.session.orgId;
+      const limits = await ctx.prisma.ingestionLimit.findMany({
+        where: {
+          orgId,
+          OR: [{ projectId: null }, { projectId: input.projectId }],
+        },
+      });
+      const check = await checkIngestionLimits(limits.map(toActiveLimit));
+      if (check.allowed) return null;
+
+      const limit = check.breachedLimit;
+      const isManagedByOrg = limit.projectId === null || limit.enforcedByOrg;
+      const canManage = isManagedByOrg
+        ? hasOrganizationAccess({
+            session: ctx.session,
+            organizationId: orgId,
+            scope: "organization:update",
+          })
+        : hasProjectAccess({
+            session: ctx.session,
+            projectId: input.projectId,
+            scope: "project:update",
+          });
+
+      return {
+        scope: limit.projectId
+          ? ("project" as const)
+          : ("organization" as const),
+        interval: limit.interval,
+        limitValue: limit.limitValue,
+        resetsAtIso: check.resetsAtIso,
+        managedBy: isManagedByOrg
+          ? ("organization" as const)
+          : ("project" as const),
+        canManage,
+        orgId,
       };
     }),
 
