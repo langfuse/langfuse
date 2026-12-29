@@ -103,70 +103,76 @@ export function IngestionLimitDialogContent({
         },
       ]}
     >
-      <form id={formId} onSubmit={handleSubmit} className="flex flex-col gap-4">
-        {state.projectSelectable && projects && projects.length > 0 ? (
+      <Dialog.Body>
+        <form
+          id={formId}
+          onSubmit={handleSubmit}
+          className="flex flex-col gap-4"
+        >
+          {state.projectSelectable && projects && projects.length > 0 ? (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="dialog-limit-project">Project</Label>
+              <Select value={projectId} onValueChange={setProjectId}>
+                <SelectTrigger id="dialog-limit-project">
+                  <SelectValue placeholder="Select project" />
+                </SelectTrigger>
+                <SelectContent>
+                  {projects.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
+
+          {state.intervalSelectable ? (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="dialog-limit-interval">Window</Label>
+              <Select
+                value={interval}
+                onValueChange={(v) => setInterval(v as IngestionLimitInterval)}
+              >
+                <SelectTrigger id="dialog-limit-interval">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {INGESTION_LIMIT_INTERVALS.map((key) => (
+                    <SelectItem key={key} value={key}>
+                      {INTERVAL_LABELS[key]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-1">
+              <span className="text-muted-foreground text-xs">Window</span>
+              <span className="text-sm font-bold">
+                {INTERVAL_LABELS[interval]}
+              </span>
+            </div>
+          )}
+
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="dialog-limit-project">Project</Label>
-            <Select value={projectId} onValueChange={setProjectId}>
-              <SelectTrigger id="dialog-limit-project">
-                <SelectValue placeholder="Select project" />
-              </SelectTrigger>
-              <SelectContent>
-                {projects.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {p.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Label htmlFor="dialog-limit-value">Billable units</Label>
+            <Input
+              id="dialog-limit-value"
+              type="number"
+              min={1}
+              max={Number.MAX_SAFE_INTEGER}
+              step={1}
+              placeholder="e.g. 250000"
+              value={limitInput}
+              onChange={(e) => setLimitInput(e.target.value)}
+              autoFocus
+            />
           </div>
-        ) : null}
 
-        {state.intervalSelectable ? (
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="dialog-limit-interval">Window</Label>
-            <Select
-              value={interval}
-              onValueChange={(v) => setInterval(v as IngestionLimitInterval)}
-            >
-              <SelectTrigger id="dialog-limit-interval">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {INGESTION_LIMIT_INTERVALS.map((key) => (
-                  <SelectItem key={key} value={key}>
-                    {INTERVAL_LABELS[key]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-1">
-            <span className="text-muted-foreground text-xs">Window</span>
-            <span className="text-sm font-bold">
-              {INTERVAL_LABELS[interval]}
-            </span>
-          </div>
-        )}
-
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="dialog-limit-value">Billable units</Label>
-          <Input
-            id="dialog-limit-value"
-            type="number"
-            min={1}
-            max={Number.MAX_SAFE_INTEGER}
-            step={1}
-            placeholder="e.g. 250000"
-            value={limitInput}
-            onChange={(e) => setLimitInput(e.target.value)}
-            autoFocus
-          />
-        </div>
-
-        {error ? <p className="text-destructive text-sm">{error}</p> : null}
-      </form>
+          {error ? <p className="text-destructive text-sm">{error}</p> : null}
+        </form>
+      </Dialog.Body>
     </Dialog>
   );
 }
