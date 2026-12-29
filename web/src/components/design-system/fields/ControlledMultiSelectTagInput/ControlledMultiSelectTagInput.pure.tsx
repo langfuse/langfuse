@@ -45,7 +45,8 @@ type ControlledMultiSelectTagInputProps<V> = {
     value: string;
     onValueChange: (value: string) => void;
   };
-  emptyMessage: string;
+  /** Omit when values are typed, so an empty list is not a missing result. */
+  emptyMessage?: string;
   selectAllLabel?: string;
   /** Excludes selected tags and dropdown content from session replay. */
   noCapture?: boolean;
@@ -358,7 +359,7 @@ export function ControlledMultiSelectTagInput<V extends string>({
                     onValueChange={search.onValueChange}
                   />
                 </InputDropdown.Search>
-                {!loading && options.length === 0 && (
+                {!loading && emptyMessage && options.length === 0 && (
                   <InputDropdown.Empty>
                     <CommandPrimitive.Empty>
                       {emptyMessage}
