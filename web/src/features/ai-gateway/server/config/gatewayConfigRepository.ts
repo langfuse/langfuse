@@ -1,18 +1,15 @@
 import type { Prisma, PrismaClient } from "@langfuse/shared/src/db";
 import { getCapturingGatewayIngestionModes } from "@/src/features/ai-gateway/fns/gatewayIngestionModePolicy";
 
-function projectLinkWhere(params: {
+function writingToProject(params: {
   organizationId: string;
   projectId: string;
-  onlyCapturing: boolean;
 }) {
   return {
     organizationId: params.organizationId,
     defaultIngestionProjectId: params.projectId,
     // With ingestion NONE the project is only remembered, not written to.
-    ...(params.onlyCapturing
-      ? { ingestionMode: { in: getCapturingGatewayIngestionModes() } }
-      : {}),
+    ingestionMode: { in: getCapturingGatewayIngestionModes() },
   };
 }
 
@@ -46,13 +43,24 @@ export class GatewayConfigRepository {
     });
   }
 
-  getConfigForProject(params: {
+  getConfigWritingToProject(params: {
     organizationId: string;
     projectId: string;
-    onlyCapturing: boolean;
   }) {
     return this.prisma.gatewayConfig.findFirst({
-      where: projectLinkWhere(params),
+      where: writingToProject(params),
+    });
+  }
+
+  getConfigLinkedToProject(params: {
+    organizationId: string;
+    projectId: string;
+  }) {
+    return this.prisma.gatewayConfig.findFirst({
+      where: {
+        organizationId: params.organizationId,
+        defaultIngestionProjectId: params.projectId,
+      },
     });
   }
 
@@ -60,10 +68,25 @@ export class GatewayConfigRepository {
   async clearIngestionProject(params: {
     organizationId: string;
     projectId: string;
-    onlyCapturing: boolean;
   }) {
     const { count } = await this.prisma.gatewayConfig.updateMany({
-      where: projectLinkWhere(params),
+      where: writingToProject(params),
+      data: { defaultIngestionProjectId: null },
+    });
+    return count > 0;
+  }
+
+  /** Conditional so a concurrent switch to a capturing mode is not cleared. */
+  async clearNonCapturingIngestionProject(params: {
+    organizationId: string;
+    projectId: string;
+  }) {
+    const { count } = await this.prisma.gatewayConfig.updateMany({
+      where: {
+        organizationId: params.organizationId,
+        defaultIngestionProjectId: params.projectId,
+        ingestionMode: { notIn: getCapturingGatewayIngestionModes() },
+      },
       data: { defaultIngestionProjectId: null },
     });
     return count > 0;

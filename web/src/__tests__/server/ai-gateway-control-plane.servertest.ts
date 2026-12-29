@@ -2,7 +2,9 @@ import dns from "node:dns/promises";
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
 
+import type { NextApiRequest, NextApiResponse } from "next";
 import type { Session } from "next-auth";
+import { createMocks } from "node-mocks-http";
 import {
   afterEach,
   beforeEach,
@@ -13,6 +15,8 @@ import {
   vi,
 } from "vitest";
 import * as SharedServer from "@langfuse/shared/src/server";
+import { handleTransferProject } from "@/src/ee/features/admin-api/server/projects/transferProject";
+import { GATEWAY_INGESTION_PROJECT_TRANSFER_MESSAGE } from "@/src/features/ai-gateway/fns/gatewayIngestionModePolicy";
 import type * as GatewayFetch from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
 import type * as BillingServer from "@/src/ee/features/billing/utils/isCloudBillingEnabled";
 import { z } from "zod/v4";
@@ -6673,88 +6677,61 @@ describe("AI gateway control plane", () => {
     };
   }
 
-  it("clears the gateway ingestion project and evicts its resolve cache when the project is transferred", async () => {
-    const originalCache = env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED;
+  it("blocks transferring the active gateway ingestion project via tRPC and the admin API", async () => {
     const setup = await prepare();
     const { caller, org, project } = setup;
     const { targetOrg, transferCaller } = await prepareTransferTarget(setup);
 
-    try {
-      Object.assign(env, { LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED: "true" });
-      configureGatewayJwtSigning();
-      await caller.aiGateway.updateConfig({
-        orgId: org.id,
-        defaultIngestionProjectId: project.id,
-        ingestionMode: "USAGE",
-      });
-      await caller.aiGateway.createConnection({
-        orgId: org.id,
-        name: "OpenAI",
-        provider: "OPENAI",
-        credential: "sk-test",
-      });
-      const key = await caller.aiGateway.createApiKey({
-        orgId: org.id,
-        name: "Transfer cache key",
-        metadata: {},
-      });
+    await caller.aiGateway.updateConfig({
+      orgId: org.id,
+      defaultIngestionProjectId: project.id,
+      ingestionMode: "USAGE",
+    });
 
-      const apiFormat = "openai.responses" as const;
-      const fastHashedSecretKey = createShaHash(key.secretKey, env.SALT);
-      await authenticateRequest({
-        fastHashedSecretKey,
-        apiFormat,
-        model: "OpenAI:gpt-4o",
-      });
+    await expect(
+      transferCaller.projects.transferProtection({ projectId: project.id }),
+    ).resolves.toEqual({ isGatewayIngestionProject: true });
 
-      const resolveCache = new GatewayResolveCache();
-      await expect(
-        resolveCache.get({ fastHashedSecretKey, apiFormat }),
-      ).resolves.toMatchObject({ ingestionProjectId: project.id });
-
-      await transferCaller.projects.transfer({
+    await expect(
+      transferCaller.projects.transfer({
         projectId: project.id,
         targetOrgId: targetOrg.id,
-      });
+      }),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: GATEWAY_INGESTION_PROJECT_TRANSFER_MESSAGE,
+    });
 
-      await expect(
-        prisma.gatewayConfig.findUnique({ where: { organizationId: org.id } }),
-      ).resolves.toMatchObject({ defaultIngestionProjectId: null });
-      await expect(
-        caller.aiGateway.getSetupStatus({ orgId: org.id }),
-      ).resolves.toEqual({ isConfigured: false, isRecording: false });
-      await expect(
-        prisma.auditLog.findFirst({
-          where: {
-            orgId: org.id,
-            resourceType: "gatewayConfig",
-            action: "update",
-          },
-          select: { projectId: true },
-          orderBy: { createdAt: "desc" },
-        }),
-      ).resolves.toEqual({ projectId: null });
-      await expect(
-        resolveCache.get({ fastHashedSecretKey, apiFormat }),
-      ).resolves.toBeNull();
-      await expect(
-        authenticateRequest({
-          fastHashedSecretKey,
-          apiFormat,
-          model: "OpenAI:gpt-4o",
-        }),
-      ).rejects.toEqual(
-        expect.objectContaining<Partial<GatewayResolveError>>({ status: 403 }),
-      );
-    } finally {
-      await invalidateGatewayResolveCacheForOrganization(org.id);
-      Object.assign(env, {
-        LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED: originalCache,
-      });
-    }
+    const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+      method: "POST",
+      query: { projectId: project.id },
+      body: { targetOrganizationId: targetOrg.id },
+    });
+    await handleTransferProject(req, res);
+    expect(res._getStatusCode()).toBe(409);
+    expect(res._getJSONData()).toEqual({
+      error: GATEWAY_INGESTION_PROJECT_TRANSFER_MESSAGE,
+    });
+
+    await expect(
+      prisma.project.findUnique({ where: { id: project.id } }),
+    ).resolves.toMatchObject({ orgId: org.id });
+    await expect(
+      prisma.gatewayConfig.findUnique({ where: { organizationId: org.id } }),
+    ).resolves.toMatchObject({ defaultIngestionProjectId: project.id });
+    await expect(
+      prisma.auditLog.findFirst({
+        where: {
+          orgId: org.id,
+          resourceType: "project",
+          resourceId: project.id,
+          action: "transfer",
+        },
+      }),
+    ).resolves.toBeNull();
   });
 
-  it("clears the linked ingestion project on transfer even when ingestion is NONE on self-hosted", async () => {
+  it("allows transferring the linked ingestion project while ingestion is NONE on self-hosted and clears the stale link", async () => {
     const originalCloudRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
     const originalDeployed = env.LANGFUSE_AI_GATEWAY_DEPLOYED;
     const originalCache = env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED;
@@ -6773,6 +6750,10 @@ describe("AI gateway control plane", () => {
         defaultIngestionProjectId: project.id,
         ingestionMode: "NONE",
       });
+      await expect(
+        transferCaller.projects.transferProtection({ projectId: project.id }),
+      ).resolves.toEqual({ isGatewayIngestionProject: false });
+
       const key = await caller.aiGateway.createApiKey({
         orgId: org.id,
         name: "Transfer NONE key",
@@ -6795,6 +6776,9 @@ describe("AI gateway control plane", () => {
         targetOrgId: targetOrg.id,
       });
 
+      await expect(
+        prisma.project.findUnique({ where: { id: project.id } }),
+      ).resolves.toMatchObject({ orgId: targetOrg.id });
       await expect(
         prisma.gatewayConfig.findUnique({ where: { organizationId: org.id } }),
       ).resolves.toMatchObject({
