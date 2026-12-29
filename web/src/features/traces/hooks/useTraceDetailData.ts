@@ -88,25 +88,32 @@ export function useTraceDetailData({
   )?.data?.code;
   const eventsIsNotFound =
     !eventsData.isLoading &&
+    !eventsData.isPlaceholderData &&
     !eventsData.data &&
     (eventsErrorCode === "NOT_FOUND" || !eventsData.error);
   let rawIsNotFound = false;
   let rawIsUnauthorized = false;
+  let rawIsError = false;
   let isFetching = false;
   if (!isTraceSourceLoading && enabled && !!traceId && !!projectId) {
     rawIsNotFound = useEventsTraceSource
       ? eventsIsNotFound
-      : tracesQuery.error?.data?.code === "NOT_FOUND";
+      : !tracesQuery.isPlaceholderData &&
+        tracesQuery.error?.data?.code === "NOT_FOUND";
     rawIsUnauthorized = useEventsTraceSource
-      ? eventsErrorCode === "UNAUTHORIZED"
-      : tracesQuery.error?.data?.code === "UNAUTHORIZED";
+      ? !eventsData.isPlaceholderData && eventsErrorCode === "UNAUTHORIZED"
+      : !tracesQuery.isPlaceholderData &&
+        tracesQuery.error?.data?.code === "UNAUTHORIZED";
+    rawIsError = useEventsTraceSource
+      ? !eventsData.isPlaceholderData && !!eventsData.error
+      : !tracesQuery.isPlaceholderData && tracesQuery.isError;
     isFetching = useEventsTraceSource
       ? Boolean(eventsData.isFetching)
       : Boolean(tracesQuery.isFetching);
   }
-  // Hold unavailable states across an in-place retry of the same trace id:
-  // refetching an errored query with no data resets TanStack Query v5 back to
-  // `pending` with `error: null` until the retry settles.
+  // Hold error and unavailable states across an in-place retry of the same
+  // trace id: refetching an errored query with no data resets TanStack Query v5
+  // back to `pending` with `error: null` until the retry settles.
   const notFoundTraceId = useLatched(
     rawIsNotFound ? (traceId ?? null) : null,
     isFetching,
@@ -119,6 +126,11 @@ export function useTraceDetailData({
   );
   const isUnauthorized =
     rawIsUnauthorized || (isFetching && unauthorizedTraceId === traceId);
+  const errorTraceId = useLatched(
+    rawIsError ? (traceId ?? null) : null,
+    isFetching,
+  );
+  const isError = rawIsError || (isFetching && errorTraceId === traceId);
 
   if (isTraceSourceLoading) {
     return {
@@ -136,16 +148,17 @@ export function useTraceDetailData({
     };
   }
 
-  const isUnavailable = isNotFound || isUnauthorized;
+  const hasTerminalError = isNotFound || isUnauthorized || isError;
 
   if (useEventsTraceSource) {
-    const dropStalePlaceholder = isUnavailable && eventsData.isPlaceholderData;
+    const dropStalePlaceholder =
+      hasTerminalError && eventsData.isPlaceholderData;
     return {
       data: dropStalePlaceholder ? undefined : eventsData.data,
       isLoading: eventsData.isLoading,
       isFetching,
       error: eventsData.error,
-      isError: !!eventsData.error,
+      isError,
       isNotFound,
       isUnauthorized,
       truncatedAtObservations: eventsData.truncatedAtObservations,
@@ -157,13 +170,14 @@ export function useTraceDetailData({
     };
   }
 
-  const dropStalePlaceholder = isUnavailable && tracesQuery.isPlaceholderData;
+  const dropStalePlaceholder =
+    hasTerminalError && tracesQuery.isPlaceholderData;
   return {
     data: dropStalePlaceholder ? undefined : tracesQuery.data,
     isLoading: tracesQuery.isLoading,
     isFetching,
     error: tracesQuery.error,
-    isError: tracesQuery.isError,
+    isError,
     isNotFound,
     isUnauthorized,
     // The traces-table read path has no row cap.

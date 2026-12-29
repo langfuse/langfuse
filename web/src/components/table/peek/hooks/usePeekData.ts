@@ -16,10 +16,37 @@ export const usePeekData = ({
   projectId,
   traceId,
   timestamp,
-}: UsePeekDataProps) =>
-  useTraceDetailData({
+}: UsePeekDataProps) => {
+  const trace = useTraceDetailData({
     projectId,
     traceId,
     timestamp,
     silenceNotFound: true,
   });
+
+  let errorState:
+    | {
+        kind: "unavailable" | "error";
+        isRetrying: boolean;
+        onRetry: () => void;
+      }
+    | undefined;
+  if (trace.isNotFound || trace.isUnauthorized) {
+    errorState = {
+      kind: "unavailable",
+      isRetrying: trace.isFetching,
+      onRetry: trace.refetch,
+    };
+  } else if (trace.isError && !trace.data) {
+    errorState = {
+      kind: "error",
+      isRetrying: trace.isFetching,
+      onRetry: trace.refetch,
+    };
+  }
+
+  return {
+    ...trace,
+    errorState,
+  };
+};

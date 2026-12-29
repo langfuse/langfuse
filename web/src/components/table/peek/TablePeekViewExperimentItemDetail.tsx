@@ -53,14 +53,7 @@ const PeekViewExperimentItemDetail = ({
       context="peek"
       keySuffix={peekId}
       truncatedAtObservations={trace.truncatedAtObservations}
-      unavailable={
-        trace.isNotFound || trace.isUnauthorized
-          ? {
-              isRetrying: trace.isFetching,
-              onRetry: trace.refetch,
-            }
-          : undefined
-      }
+      errorState={trace.errorState}
     />
   );
 };

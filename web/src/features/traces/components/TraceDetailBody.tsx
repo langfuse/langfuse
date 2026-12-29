@@ -24,7 +24,7 @@ export function TraceDetailBody({
   truncatedAtObservations,
   isPlaceholderData = false,
   rootIOStatus,
-  unavailable,
+  errorState,
   layout,
   header,
 }: {
@@ -38,8 +38,9 @@ export function TraceDetailBody({
   /** `trace` is the previous trace, kept while the next one loads. */
   isPlaceholderData?: boolean;
   rootIOStatus: RootIOStatus | undefined;
-  /** Inline unavailable state rendered in place of the trace body on 401/404. */
-  unavailable?: {
+  /** Inline unavailable or error state rendered in place of the trace body. */
+  errorState?: {
+    kind: "unavailable" | "error";
     isRetrying: boolean;
     onRetry: () => void;
   };
@@ -50,17 +51,25 @@ export function TraceDetailBody({
     keySuffix ? `${trace?.id}-${keySuffix}` : trace?.id,
     isPlaceholderData,
   );
-  if (unavailable && (!trace || isPlaceholderData)) {
+  if (errorState && (!trace || isPlaceholderData)) {
     return (
       <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
         <ObservabilityEntityDetailHeader {...header} metrics={[]} />
         <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-          <InlineErrorState
-            message="This trace isn't available"
-            description="It may still be processing or was deleted."
-            onRetry={unavailable.onRetry}
-            isRetrying={unavailable.isRetrying}
-          />
+          {errorState.kind === "unavailable" ? (
+            <InlineErrorState
+              message="This trace isn't available"
+              description="It may still be processing or was deleted."
+              onRetry={errorState.onRetry}
+              isRetrying={errorState.isRetrying}
+            />
+          ) : (
+            <InlineErrorState
+              message="Couldn't load this trace"
+              onRetry={errorState.onRetry}
+              isRetrying={errorState.isRetrying}
+            />
+          )}
         </div>
       </div>
     );

@@ -154,6 +154,38 @@ describe("useTraceDetailData (beta / events path)", () => {
     expect(result.current.isNotFound).toBe(false);
   });
 
+  it("does not report a newly navigated trace as not-found while placeholder data is active on the events path", () => {
+    mockUseEventsTraceData.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isFetching: false,
+      error: { data: { code: "NOT_FOUND" } },
+      truncatedAtObservations: undefined,
+      isPlaceholderData: false,
+      refetch: vi.fn(),
+    });
+    const { result, rerender } = renderHook(
+      ({ traceId }) => useTraceDetailData({ projectId: "p", traceId }),
+      { initialProps: { traceId: "missing-b" } },
+    );
+    expect(result.current.isNotFound).toBe(true);
+
+    // Moving to valid trace C: keepPreviousData holds isPlaceholderData=true with
+    // isLoading=false and undefined latched data from B while C fetches.
+    mockUseEventsTraceData.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isFetching: true,
+      error: null,
+      truncatedAtObservations: undefined,
+      isPlaceholderData: true,
+      refetch: vi.fn(),
+    });
+    rerender({ traceId: "valid-c" });
+    expect(result.current.isNotFound).toBe(false);
+    expect(result.current.isUnauthorized).toBe(false);
+  });
+
   it("treats no-data-after-loading (no error) as a genuine not-found", () => {
     mockUseEventsTraceData.mockReturnValue({
       data: undefined,
