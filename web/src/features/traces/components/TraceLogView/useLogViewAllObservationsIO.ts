@@ -10,7 +10,7 @@
 import { useState, useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import chunk from "lodash/chunk";
-import { api } from "@/src/utils/api";
+import { api, shouldRetryResourceQuery } from "@/src/utils/api";
 import { TRACE_VIEW_CONFIG } from "@/src/features/traces/constants/traceViewConfig";
 import { type FlatLogItem } from "./log-view-types";
 import { formatDisplayName } from "./log-view-formatters";
@@ -198,12 +198,18 @@ export function useLogViewAllObservationsIO({
         const chunkResults = await Promise.all(
           itemChunk.map(async (item) => {
             try {
-              const result = await utils.observations.byId.fetch({
-                observationId: item.node.observationId ?? item.node.id,
-                traceId: item.node.traceId ?? traceId,
-                projectId,
-                startTime: item.node.startTime,
-              });
+              const result = await utils.observations.byId.fetch(
+                {
+                  observationId: item.node.observationId ?? item.node.id,
+                  traceId: item.node.traceId ?? traceId,
+                  projectId,
+                  startTime: item.node.startTime,
+                },
+                {
+                  retry: shouldRetryResourceQuery,
+                  meta: { silentAllErrors: true },
+                },
+              );
 
               const baseData: ObservationIOData = {
                 id: item.node.observationId ?? item.node.id,

@@ -91,16 +91,20 @@ export function useTraceDetailData({
     !eventsData.data &&
     (eventsErrorCode === "NOT_FOUND" || !eventsData.error);
   let rawIsNotFound = false;
+  let rawIsUnauthorized = false;
   let isFetching = false;
   if (!isTraceSourceLoading && enabled && !!traceId && !!projectId) {
     rawIsNotFound = useEventsTraceSource
       ? eventsIsNotFound
       : tracesQuery.error?.data?.code === "NOT_FOUND";
+    rawIsUnauthorized = useEventsTraceSource
+      ? eventsErrorCode === "UNAUTHORIZED"
+      : tracesQuery.error?.data?.code === "UNAUTHORIZED";
     isFetching = useEventsTraceSource
       ? Boolean(eventsData.isFetching)
       : Boolean(tracesQuery.isFetching);
   }
-  // Hold the not-found state across an in-place retry of the same trace id:
+  // Hold unavailable states across an in-place retry of the same trace id:
   // refetching an errored query with no data resets TanStack Query v5 back to
   // `pending` with `error: null` until the retry settles.
   const notFoundTraceId = useLatched(
@@ -109,6 +113,12 @@ export function useTraceDetailData({
   );
   const isNotFound =
     rawIsNotFound || (isFetching && notFoundTraceId === traceId);
+  const unauthorizedTraceId = useLatched(
+    rawIsUnauthorized ? (traceId ?? null) : null,
+    isFetching,
+  );
+  const isUnauthorized =
+    rawIsUnauthorized || (isFetching && unauthorizedTraceId === traceId);
 
   if (isTraceSourceLoading) {
     return {
@@ -127,7 +137,6 @@ export function useTraceDetailData({
   }
 
   if (useEventsTraceSource) {
-    const isUnauthorized = eventsErrorCode === "UNAUTHORIZED";
     return {
       data: eventsData.data,
       isLoading: eventsData.isLoading,
@@ -150,7 +159,7 @@ export function useTraceDetailData({
     error: tracesQuery.error,
     isError: tracesQuery.isError,
     isNotFound,
-    isUnauthorized: tracesQuery.error?.data?.code === "UNAUTHORIZED",
+    isUnauthorized,
     // The traces-table read path has no row cap.
     truncatedAtObservations: undefined,
     isPlaceholderData: tracesQuery.isPlaceholderData,

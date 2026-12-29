@@ -68,18 +68,40 @@ describe("useTraceDetailData (beta / events path)", () => {
     });
   });
 
-  it("surfaces an UNAUTHORIZED error as isUnauthorized, not isNotFound", () => {
+  it("surfaces an UNAUTHORIZED error as isUnauthorized, not isNotFound, and holds it during an in-place retry", () => {
     mockUseEventsTraceData.mockReturnValue({
       data: undefined,
       isLoading: false,
+      isFetching: false,
       error: { data: { code: "UNAUTHORIZED" } },
       truncatedAtObservations: undefined,
+      isPlaceholderData: false,
+      refetch: vi.fn(),
     });
-    const r = render();
-    expect(r.isUnauthorized).toBe(true);
+    const { result, rerender } = renderHook(
+      ({ traceId }) => useTraceDetailData({ projectId: "p", traceId }),
+      { initialProps: { traceId: "t" } },
+    );
+    expect(result.current.isUnauthorized).toBe(true);
     // The two flags must be mutually exclusive — an access error is not a
     // missing trace (else the page shows "Trace not found" for a 403).
-    expect(r.isNotFound).toBe(false);
+    expect(result.current.isNotFound).toBe(false);
+
+    mockUseEventsTraceData.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      isFetching: true,
+      error: null,
+      truncatedAtObservations: undefined,
+      isPlaceholderData: false,
+      refetch: vi.fn(),
+    });
+    rerender({ traceId: "t" });
+    expect(result.current.isUnauthorized).toBe(true);
+    expect(result.current.isFetching).toBe(true);
+
+    rerender({ traceId: "other" });
+    expect(result.current.isUnauthorized).toBe(false);
   });
 
   it("does NOT report a non-UNAUTHORIZED error (e.g. 500) as not-found", () => {

@@ -5,9 +5,14 @@
  * Uses staleTime: Infinity to cache results indefinitely within the session.
  */
 
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { api, sendAsPostOption } from "@/src/utils/api";
+import {
+  api,
+  sendAsPostOption,
+  shouldRetryResourceQuery,
+} from "@/src/utils/api";
+import { useLatched } from "@/src/hooks/useLatched";
 import { type FlatLogItem } from "./log-view-types";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 
@@ -24,7 +29,7 @@ export interface UseLogViewObservationIOParams {
  * Fetches observation I/O data (input, output, metadata) lazily.
  *
  * @param params - Parameters including observationId, traceId, projectId, startTime, and enabled flag
- * @returns Query result with observation data, loading state, and error state
+ * @returns Query result with observation data, loading state, and inline error/retry state
  */
 export function useLogViewObservationIO({
   observationId,
@@ -45,8 +50,10 @@ export function useLogViewObservationIO({
     },
     {
       enabled: enabled && !isV4,
+      retry: shouldRetryResourceQuery,
       staleTime: Infinity,
       refetchOnWindowFocus: false,
+      meta: { silentAllErrors: true },
     },
   );
 
@@ -63,22 +70,53 @@ export function useLogViewObservationIO({
     {
       ...sendAsPostOption,
       enabled: enabled && isV4,
+      retry: shouldRetryResourceQuery,
       staleTime: Infinity,
       refetchOnWindowFocus: false,
       select: (data) => data[0], // Extract single result from batch
+      meta: { silentAllErrors: true },
     },
   );
 
-  if (isV4) {
-    return {
-      data: eventsQuery.data,
-      isLoading: eventsQuery.isLoading,
-      error: eventsQuery.error,
-      isError: eventsQuery.isError,
-    };
-  }
+  const activeQuery = isV4 ? eventsQuery : observationsQuery;
+  const errorKey = `${isV4 ? "v4" : "v3"}:${traceId}:${observationId}`;
+  const rawIsError = activeQuery.isError;
+  const errorCode = activeQuery.error?.data?.code;
+  const rawIsUnavailable =
+    rawIsError && (errorCode === "NOT_FOUND" || errorCode === "UNAUTHORIZED");
+  const isFetching = Boolean(activeQuery.isFetching);
+  // Hold the error state across an in-place retry: TanStack Query v5 resets an
+  // errored query with no data back to `pending` (`isError: false`) while refetching.
+  const latchedErrorKey = useLatched(rawIsError ? errorKey : null, isFetching);
+  const latchedUnavailableKey = useLatched(
+    rawIsUnavailable ? errorKey : null,
+    isFetching,
+  );
+  const isRetrying = isFetching && latchedErrorKey === errorKey;
+  const isError = rawIsError || isRetrying;
+  const isUnavailable =
+    rawIsUnavailable || (isRetrying && latchedUnavailableKey === errorKey);
+  const isLoading = activeQuery.isLoading && !isRetrying;
 
-  return observationsQuery;
+  const { refetch: refetchObservation } = observationsQuery;
+  const { refetch: refetchEvents } = eventsQuery;
+  const refetch = useCallback(() => {
+    if (isV4) {
+      refetchEvents();
+      return;
+    }
+    refetchObservation();
+  }, [isV4, refetchEvents, refetchObservation]);
+
+  return {
+    data: activeQuery.data,
+    isLoading,
+    error: activeQuery.error,
+    isError,
+    isUnavailable,
+    isRetrying,
+    refetch,
+  };
 }
 
 /**

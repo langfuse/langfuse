@@ -2,6 +2,8 @@ import { Trace, type TraceProps } from "@/src/features/traces/components/Trace";
 import { type RootIOStatus } from "@/src/features/events/hooks/useEventsTraceData";
 import { type useTraceDetailData } from "@/src/features/traces/hooks/useTraceDetailData";
 import { useLatched } from "@/src/hooks/useLatched";
+import { ObservabilityEntityDetailHeader } from "@/src/components/ObservabilityEntityDetailHeader/ObservabilityEntityDetailHeader";
+import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 
 type TraceDetailData = NonNullable<
   ReturnType<typeof useTraceDetailData>["data"]
@@ -22,6 +24,7 @@ export function TraceDetailBody({
   truncatedAtObservations,
   isPlaceholderData = false,
   rootIOStatus,
+  unavailable,
   layout,
   header,
 }: {
@@ -35,6 +38,11 @@ export function TraceDetailBody({
   /** `trace` is the previous trace, kept while the next one loads. */
   isPlaceholderData?: boolean;
   rootIOStatus: RootIOStatus | undefined;
+  /** Inline unavailable state rendered in place of the trace body on 401/404. */
+  unavailable?: {
+    isRetrying: boolean;
+    onRetry: () => void;
+  };
 }) {
   // Held while placeholder: `keySuffix` already names the next item, and a key
   // mixing it with the previous trace's id would remount twice per switch.
@@ -42,6 +50,21 @@ export function TraceDetailBody({
     keySuffix ? `${trace?.id}-${keySuffix}` : trace?.id,
     isPlaceholderData,
   );
+  if (!trace && unavailable) {
+    return (
+      <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
+        <ObservabilityEntityDetailHeader {...header} metrics={[]} />
+        <div className="flex min-h-0 flex-1 items-center justify-center p-6">
+          <InlineErrorState
+            message="This trace isn't available"
+            description="It may still be processing or was deleted."
+            onRetry={unavailable.onRetry}
+            isRetrying={unavailable.isRetrying}
+          />
+        </div>
+      </div>
+    );
+  }
   if (!trace)
     return (
       <Trace isLoading context={context} layout={layout} header={header} />
