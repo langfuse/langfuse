@@ -51,10 +51,13 @@ import {
   validateAndProcessOrderBy,
 } from "./viewQuerySteps";
 
+/** A query dimension of a SQL-text view: its `sql` is set. */
 type SqlTextAppliedDimension = AppliedDimensionType<SqlTextDimension>;
+/** A query metric of a SQL-text view: its `sql` is set. */
 type SqlTextAppliedMetric = AppliedMetricType<
   SqlTextViewDeclaration["measures"][string]
 >;
+/** The time or entity bucket of a SQL-text view query. */
 type SqlTextAppliedBucket = AppliedBucketingDimension<SqlTextDimension>;
 
 /** `metric`'s aggregation of `operand`, the SQL text it aggregates. */
