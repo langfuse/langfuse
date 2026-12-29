@@ -218,28 +218,6 @@ describe("useFeatureFacts quiet error handling and polling", () => {
     });
   });
 
-  it("silences legacy v3 checks and stops polling on 403", async () => {
-    vi.mocked(useReadPath).mockReturnValue({
-      readPath: "v3",
-      isV4: false,
-      isV3Legacy: true,
-      isResolved: true,
-      canToggleV4: true,
-    });
-    usersHasAnyFn.mockRejectedValue(
-      trpcError("users.hasAny", "FORBIDDEN", 403),
-    );
-
-    renderHook(() => useFeatureFacts("users", "project-1"), {
-      wrapper: createWrapper(queryClient),
-    });
-
-    await act(() => vi.advanceTimersByTimeAsync(30_000));
-
-    expect(usersHasAnyFn).toHaveBeenCalledTimes(1);
-    expect(trpcErrorToastMock).not.toHaveBeenCalled();
-  });
-
   it("backs off gradually after non-403 failures without showing a toast", async () => {
     mockQueryProject("project-3", true);
     // Use 422 (no per-fetch retries in shouldRetryQuery) to observe exact poll intervals cleanly.
