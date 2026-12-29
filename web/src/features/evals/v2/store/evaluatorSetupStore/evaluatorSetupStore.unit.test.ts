@@ -279,6 +279,18 @@ describe("createEvaluatorSetupStore", () => {
     expect(withoutTarget.getState().targetObject).toBe(EvalTargetObject.EVENT);
   });
 
+  it("opens an evaluator on sessions when that is its initial target", () => {
+    const store = createEvaluatorSetupStore({
+      initialEvaluator: null,
+      initialTargetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+      mode: "edit",
+    });
+
+    expect(store.getState().targetObject).toBe(
+      EvalTargetObject.SESSION_TRANSCRIPT,
+    );
+  });
+
   it("initializes an existing code evaluator", () => {
     const store = createEvaluatorSetupStore({
       initialEvaluator: {

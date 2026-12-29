@@ -65,11 +65,7 @@ export default function EvaluatorDetailPage() {
     },
   );
 
-  const target = useEvaluatorInitialTargetObject({
-    projectId,
-    evaluatorId,
-    evaluatorType: evaluator.data?.type,
-  });
+  const target = useEvaluatorInitialTargetObject({ projectId, evaluatorId });
 
   const loadState = resolveEvaluatorDetailLoadState({
     isPending: !router.isReady || evaluator.isPending,

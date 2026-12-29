@@ -372,9 +372,8 @@ export function createEvaluatorSetupStore({
     initialDefinition?.type === "DECISION_MODEL";
   const initialQuestions = buildInitialQuestions(initialDefinition);
   const targetObject =
-    initialTargetObject === EvalTargetObject.TRACE_TRANSCRIPT &&
-    isTranscriptEvalType(type)
-      ? EvalTargetObject.TRACE_TRANSCRIPT
+    initialTargetObject && isTranscriptEvalType(type)
+      ? initialTargetObject
       : EvalTargetObject.EVENT;
   const initialSourceCode =
     initialDefinition?.type === "CODE"
