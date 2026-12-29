@@ -143,7 +143,7 @@ export default async function handler(
 
     const limitCheck = await checkIngestionLimits(scope.ingestionLimits);
     if (!limitCheck.allowed) {
-      sendIngestionLimitExceededResponse(res, limitCheck);
+      await sendIngestionLimitExceededResponse(res, limitCheck);
       return;
     }
     const authCheck = { validKey: true as const, scope };

@@ -344,7 +344,7 @@ export const createAuthedProjectAPIRoute = <
     if (routeConfig.isLegacyTraceWrite) {
       const limitCheck = await checkIngestionLimits(auth.scope.ingestionLimits);
       if (!limitCheck.allowed) {
-        sendIngestionLimitExceededResponse(res, limitCheck);
+        await sendIngestionLimitExceededResponse(res, limitCheck);
         return;
       }
     }

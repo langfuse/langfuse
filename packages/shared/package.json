@@ -71,6 +71,10 @@
       "import": "./dist/src/server/services/email/aiGatewaySpendLimit/GatewaySpendLimitEmailTemplate.js",
       "require": "./dist/src/server/services/email/aiGatewaySpendLimit/GatewaySpendLimitEmailTemplate.js"
     },
+    "./src/server/services/email/ingestionLimitReached/IngestionLimitReachedEmailTemplate": {
+      "import": "./dist/src/server/services/email/ingestionLimitReached/IngestionLimitReachedEmailTemplate.js",
+      "require": "./dist/src/server/services/email/ingestionLimitReached/IngestionLimitReachedEmailTemplate.js"
+    },
     "./src/server/services/email/featureEnablementRequest/FeatureEnablementRequestEmailTemplate": {
       "import": "./dist/src/server/services/email/featureEnablementRequest/FeatureEnablementRequestEmailTemplate.js",
       "require": "./dist/src/server/services/email/featureEnablementRequest/FeatureEnablementRequestEmailTemplate.js"

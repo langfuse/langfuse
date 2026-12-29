@@ -94,34 +94,28 @@ export async function checkIngestionLimits(
   try {
     const counts = await readCurrentCounts(entries, redisClient);
 
-    // Requests stay blocked until the last breached window resets, so that is
-    // the window clients are told to wait for.
-    let breached: {
-      entry: ResolvedLimitEntry;
-      currentUnits: number;
-    } | null = null;
+    const breached = entries
+      .map((entry, index) => ({ ...entry, currentUnits: counts[index] }))
+      .filter((entry) => entry.currentUnits >= entry.limit.limitValue);
 
-    for (let i = 0; i < entries.length; i++) {
-      const entry = entries[i];
-      const currentUnits = counts[i];
-      if (currentUnits >= entry.limit.limitValue) {
-        if (
-          !breached ||
-          entry.window.retryAfterSeconds >
-            breached.entry.window.retryAfterSeconds
-        ) {
-          breached = { entry, currentUnits };
-        }
-      }
-    }
-
-    if (breached) {
+    if (breached.length > 0) {
+      // Requests stay blocked until the last breached window resets, so that is
+      // the window clients are told to wait for.
+      const last = breached.reduce((a, b) =>
+        b.window.retryAfterSeconds > a.window.retryAfterSeconds ? b : a,
+      );
       return {
         allowed: false,
-        breachedLimit: breached.entry.limit,
-        currentUnits: breached.currentUnits,
-        retryAfterSeconds: breached.entry.window.retryAfterSeconds,
-        resetsAtIso: breached.entry.window.resetsAtIso,
+        breachedLimits: breached.map(({ limit, window }) => ({
+          limit,
+          windowKey: window.windowKey,
+          retryAfterSeconds: window.retryAfterSeconds,
+          resetsAtIso: window.resetsAtIso,
+        })),
+        breachedLimit: last.limit,
+        currentUnits: last.currentUnits,
+        retryAfterSeconds: last.window.retryAfterSeconds,
+        resetsAtIso: last.window.resetsAtIso,
       };
     }
 

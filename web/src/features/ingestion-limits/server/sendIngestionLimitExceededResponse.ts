@@ -1,12 +1,16 @@
 import { type NextApiResponse } from "next";
-import { type IngestionLimitCheckResult } from "@langfuse/shared/src/server";
+import {
+  type IngestionLimitCheckResult,
+  notifyIngestionLimitsReached,
+} from "@langfuse/shared/src/server";
 
 type BreachedIngestionLimit = Extract<
   IngestionLimitCheckResult,
   { allowed: false }
 >;
 
-export function sendIngestionLimitExceededResponse(
+/** Rejects the request, then emails admins if it is the first one rejected. */
+export async function sendIngestionLimitExceededResponse(
   res: NextApiResponse,
   breached: BreachedIngestionLimit,
 ) {
@@ -34,5 +38,6 @@ export function sendIngestionLimitExceededResponse(
 
   res.setHeader("Retry-After", String(breached.retryAfterSeconds));
   res.status(429).json(body);
+  await notifyIngestionLimitsReached(breached.breachedLimits);
   return body;
 }

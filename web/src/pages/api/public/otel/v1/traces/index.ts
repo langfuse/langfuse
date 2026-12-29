@@ -47,7 +47,7 @@ export default withMiddlewares({
 
       const limitCheck = await checkIngestionLimits(auth.scope.ingestionLimits);
       if (!limitCheck.allowed) {
-        return sendIngestionLimitExceededResponse(res, limitCheck);
+        return await sendIngestionLimitExceededResponse(res, limitCheck);
       }
 
       // Mark project as using OTEL API

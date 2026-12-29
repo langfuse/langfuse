@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Redis } from "ioredis";
 import { buildIngestionLimitKeys, getIngestionLimitWindow } from "./windows";
 import {
@@ -7,6 +7,7 @@ import {
   getIngestionLimitsUsage,
   incrementIngestionLimits,
 } from "./service";
+import { notifyIngestionLimitsReached } from "./notifications";
 import type { ActiveIngestionLimit } from "./types";
 import type { IngestionEventType } from "../ingestion/types";
 
@@ -239,6 +240,48 @@ describe("ingestionLimits Redis enforcement", () => {
       now,
     });
     expect(result).toEqual({ allowed: true });
+  });
+});
+
+describe("notifyIngestionLimitsReached", () => {
+  const limit: ActiveIngestionLimit = {
+    id: "limit",
+    orgId: "org",
+    projectId: "project",
+    metric: "BILLABLE_UNITS",
+    interval: "DAILY",
+    limitValue: 100,
+    enforcedByOrg: false,
+  };
+  const breached = {
+    limit,
+    windowKey: "2026-12-29",
+    retryAfterSeconds: 60,
+    resetsAtIso: "2026-12-30T00:00:00.000Z",
+  };
+
+  it("emails once per limit, value and window, and retries a failed enqueue", async () => {
+    const claims = new Set<string>();
+    const redisClient = {
+      set: async (key: string) => {
+        if (claims.has(key)) return null;
+        claims.add(key);
+        return "OK";
+      },
+      del: async (key: string) => Number(claims.delete(key)),
+    } as unknown as Redis;
+    const add = vi.fn().mockRejectedValueOnce(new Error("queue down"));
+    const notify = (...limits: (typeof breached)[]) =>
+      notifyIngestionLimitsReached(limits, { redisClient, queue: { add } });
+
+    await notify(breached);
+    await notify(breached);
+    await notify(breached);
+    expect(add).toHaveBeenCalledTimes(2);
+
+    await notify({ ...breached, limit: { ...limit, limitValue: 200 } });
+    await notify({ ...breached, windowKey: "2026-12-30" });
+    expect(add).toHaveBeenCalledTimes(4);
   });
 });
 
