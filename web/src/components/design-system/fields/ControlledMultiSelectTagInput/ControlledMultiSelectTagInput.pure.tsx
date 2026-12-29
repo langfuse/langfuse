@@ -44,6 +44,8 @@ type ControlledMultiSelectTagInputProps<V> = {
     placeholder: string;
     value: string;
     onValueChange: (value: string) => void;
+    /** Enter without search text does nothing, instead of toggling the first option. */
+    enterRequiresText?: boolean;
   };
   /** Omit when values are typed, so an empty list is not a missing result. */
   emptyMessage?: string;
@@ -357,6 +359,15 @@ export function ControlledMultiSelectTagInput<V extends string>({
                     placeholder={search.placeholder}
                     value={search.value}
                     onValueChange={search.onValueChange}
+                    onKeyDown={(event) => {
+                      if (
+                        event.key === "Enter" &&
+                        search.enterRequiresText &&
+                        !search.value.trim()
+                      ) {
+                        event.preventDefault();
+                      }
+                    }}
                   />
                 </InputDropdown.Search>
                 {!loading && emptyMessage && options.length === 0 && (

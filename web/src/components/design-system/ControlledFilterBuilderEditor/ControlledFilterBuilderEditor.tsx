@@ -868,6 +868,7 @@ function FilterValueFields({
             placeholder="Value"
             search={{
               placeholder: typedValues ? "Add value" : "Search values",
+              enterRequiresText: typedValues,
               ...picker.searchState,
             }}
             selectAllLabel={query || typedValues ? undefined : "Select all"}
