@@ -1,9 +1,7 @@
-import { useState } from "react";
-import { Plus } from "@langfuse/icons";
+import { Pencil, Plus, Trash2 } from "@langfuse/icons";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/ui/button";
 import { Card } from "@/src/components/ui/card";
-import { Input } from "@/src/components/ui/input";
 
 export type IngestionLimitInterval = "DAILY" | "WEEKLY" | "MONTHLY";
 
@@ -64,130 +62,51 @@ export function WindowLimitCardGrid({
   limits,
   canEdit,
   canDeleteLimit,
-  isSaving,
   isDeleting,
-  onSave,
+  onSetOrEdit,
   onDelete,
 }: {
   limits: WindowLimitItem[];
   canEdit: boolean;
   canDeleteLimit: (limit: WindowLimitItem) => boolean;
-  isSaving: boolean;
   isDeleting: boolean;
-  onSave: (
+  onSetOrEdit: (
     interval: IngestionLimitInterval,
-    limitValue: number,
-  ) => Promise<void>;
+    existingLimit?: WindowLimitItem,
+  ) => void;
   onDelete: (limitId: string) => void;
 }) {
-  const [editingInterval, setEditingInterval] =
-    useState<IngestionLimitInterval | null>(null);
-  const [inputValue, setInputValue] = useState("");
-  const [error, setError] = useState<string | null>(null);
-
   const byInterval = new Map(limits.map((l) => [l.interval, l]));
-
-  function startEdit(interval: IngestionLimitInterval, currentLimit?: number) {
-    setEditingInterval(interval);
-    setInputValue(currentLimit ? String(currentLimit) : "");
-    setError(null);
-  }
-
-  function cancelEdit() {
-    setEditingInterval(null);
-    setInputValue("");
-    setError(null);
-  }
-
-  async function handleSubmit(
-    e: { preventDefault: () => void },
-    interval: IngestionLimitInterval,
-  ) {
-    e.preventDefault();
-    setError(null);
-    const parsed = Number.parseInt(inputValue.trim(), 10);
-    if (!Number.isFinite(parsed) || parsed <= 0) {
-      setError("Enter a positive whole number of billable units.");
-      return;
-    }
-    try {
-      await onSave(interval, parsed);
-      cancelEdit();
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to save ingestion limit.",
-      );
-    }
-  }
 
   return (
     <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
       {INGESTION_LIMIT_INTERVALS.map((interval) => {
         const limit = byInterval.get(interval);
-        const isEditing = editingInterval === interval;
 
         if (!limit) {
           return (
             <Card
               key={interval}
-              className="flex flex-col justify-between gap-4 border-dashed p-4"
+              className="flex min-h-32 flex-col justify-between gap-4 border-dashed p-4"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-bold">
+                <span className="text-sm leading-none font-bold">
                   {INTERVAL_LABELS[interval]}
                 </span>
                 <Badge color="outline" size="sm" text="Not set" />
               </div>
 
-              {isEditing ? (
-                <form
-                  onSubmit={(e) => handleSubmit(e, interval)}
-                  className="flex flex-col gap-2"
+              {canEdit ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onSetOrEdit(interval)}
                 >
-                  <Input
-                    type="number"
-                    min={1}
-                    step={1}
-                    placeholder="Billable units (e.g. 500000)"
-                    value={inputValue}
-                    onChange={(e) => setInputValue(e.target.value)}
-                    aria-label={`${INTERVAL_LABELS[interval]} billable units`}
-                  />
-                  {error ? (
-                    <p className="text-destructive text-xs">{error}</p>
-                  ) : null}
-                  <div className="flex justify-end gap-1.5">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={cancelEdit}
-                    >
-                      Cancel
-                    </Button>
-                    <Button type="submit" size="sm" disabled={isSaving}>
-                      Save
-                    </Button>
-                  </div>
-                </form>
-              ) : (
-                <>
-                  <p className="text-muted-foreground text-xs">
-                    No cap active for this window.
-                  </p>
-                  {canEdit ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => startEdit(interval)}
-                    >
-                      <Plus />
-                      Set limit
-                    </Button>
-                  ) : null}
-                </>
-              )}
+                  <Plus />
+                  Set limit
+                </Button>
+              ) : null}
             </Card>
           );
         }
@@ -199,18 +118,18 @@ export function WindowLimitCardGrid({
         return (
           <Card
             key={interval}
-            className="flex flex-col justify-between gap-3 p-4"
+            className="flex min-h-32 flex-col justify-between gap-3 p-4"
           >
-            <div className="flex flex-wrap items-center justify-between gap-1.5">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-sm font-bold">
-                  {INTERVAL_LABELS[interval]}
-                </span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm leading-none font-bold">
+                {INTERVAL_LABELS[interval]}
+              </span>
+              <div className="flex items-center gap-1.5">
                 {limit.enforcedByOrg ? (
                   <Badge color="filled" size="sm" text="Org-enforced" />
                 ) : null}
+                <Badge color={badge.color} size="sm" text={badge.text} />
               </div>
-              <Badge color={badge.color} size="sm" text={badge.text} />
             </div>
 
             <div className="flex flex-col gap-1.5">
@@ -230,68 +149,40 @@ export function WindowLimitCardGrid({
                   style={{ width: `${pct}%` }}
                 />
               </div>
-              {limit.resetsAtIso ? (
-                <span className="text-muted-foreground text-xs">
-                  Resets {formatResetUtc(limit.resetsAtIso)}
-                </span>
-              ) : null}
             </div>
 
-            {isEditing ? (
-              <form
-                onSubmit={(e) => handleSubmit(e, interval)}
-                className="flex flex-col gap-2 border-t pt-2"
-              >
-                <Input
-                  type="number"
-                  min={1}
-                  step={1}
-                  value={inputValue}
-                  onChange={(e) => setInputValue(e.target.value)}
-                  aria-label={`Edit ${INTERVAL_LABELS[interval]} billable units`}
-                />
-                {error ? (
-                  <p className="text-destructive text-xs">{error}</p>
-                ) : null}
-                <div className="flex justify-end gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-muted-foreground text-xs">
+                {limit.resetsAtIso
+                  ? `Resets ${formatResetUtc(limit.resetsAtIso)}`
+                  : ""}
+              </span>
+              {canEdit ? (
+                <div className="flex items-center gap-1">
                   <Button
                     type="button"
                     variant="ghost"
-                    size="sm"
-                    onClick={cancelEdit}
+                    size="icon-xs"
+                    aria-label={`Edit ${INTERVAL_LABELS[interval]} limit`}
+                    onClick={() => onSetOrEdit(interval, limit)}
                   >
-                    Cancel
+                    <Pencil />
                   </Button>
-                  <Button type="submit" size="sm" disabled={isSaving}>
-                    Save
-                  </Button>
+                  {showDelete ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      disabled={isDeleting}
+                      aria-label={`Remove ${INTERVAL_LABELS[interval]} limit`}
+                      onClick={() => onDelete(limit.id)}
+                    >
+                      <Trash2 />
+                    </Button>
+                  ) : null}
                 </div>
-              </form>
-            ) : null}
-
-            {!isEditing && canEdit ? (
-              <div className="flex justify-end gap-1 border-t pt-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => startEdit(interval, limit.limitValue)}
-                >
-                  Edit
-                </Button>
-                {showDelete ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={isDeleting}
-                    onClick={() => onDelete(limit.id)}
-                  >
-                    Remove
-                  </Button>
-                ) : null}
-              </div>
-            ) : null}
+              ) : null}
+            </div>
           </Card>
         );
       })}
