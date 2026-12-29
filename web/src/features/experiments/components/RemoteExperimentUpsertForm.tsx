@@ -108,11 +108,6 @@ export const RemoteExperimentUpsertForm = ({
   const upsertRemoteExperimentMutation =
     api.datasets.upsertRemoteExperiment.useMutation({
       onSuccess: (data) => {
-        showSuccessToast({
-          operation: "remote_experiment.configure",
-          title: "Setup successfully",
-          description: "Your changes have been saved.",
-        });
         utils.datasets.getRemoteExperiment.invalidate({
           projectId,
           datasetId,
