@@ -29,16 +29,13 @@ export type IngestionLimitDialogTarget =
 export function IngestionLimitDialog({
   target,
   setsOrganizationRule,
-  maxLimitValue,
   isSaving,
   saveError,
   onSave,
 }: {
   target: IngestionLimitDialogTarget;
-  /** The saved limit can only be raised or removed in organization settings. */
+  /** The saved limit can only be changed in organization settings. */
   setsOrganizationRule: boolean;
-  /** The current value of an organization-set limit, which cannot be raised from project settings. */
-  maxLimitValue?: number;
   isSaving: boolean;
   saveError: string | null;
   onSave: (input: {
@@ -90,10 +87,6 @@ export function IngestionLimitDialog({
     if (isProjectMissing) setProjectError("Select a project.");
     if (!isValid) setValidationError("Enter a whole number greater than 0.");
     if (isProjectMissing || !isValid) return;
-    if (maxLimitValue !== undefined && parsedUnits > maxLimitValue) {
-      setValidationError(`Enter ${formatUnits(maxLimitValue)} or less.`);
-      return;
-    }
     onSave({ projectId, interval, limitValue: parsedUnits });
   };
 
@@ -190,8 +183,7 @@ export function IngestionLimitDialog({
 
           {setsOrganizationRule ? (
             <p className="text-muted-foreground text-sm">
-              Project admins can lower this limit, but it can only be raised or
-              removed in organization settings.
+              Project admins cannot change this limit.
             </p>
           ) : null}
         </form>

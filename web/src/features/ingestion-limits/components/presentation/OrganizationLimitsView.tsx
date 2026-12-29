@@ -45,7 +45,6 @@ export function OrganizationLimitsView({
         <IngestionLimitCards
           limits={organizationLimits}
           canEdit={canEdit}
-          canDelete={() => canEdit}
           onSet={onSet}
           onEdit={onEdit}
           onDelete={onDelete}

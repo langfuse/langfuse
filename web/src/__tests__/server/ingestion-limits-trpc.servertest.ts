@@ -12,7 +12,7 @@ describe("ingestion limits trpc", () => {
     await prisma.organization.deleteMany({ where: { id: { in: orgIds } } });
   });
 
-  it("only raises or removes an organization-set project limit through the organization routes", async () => {
+  it("only changes an organization-set project limit through the organization routes", async () => {
     const orgId = v4();
     const projectId = v4();
     orgIds.push(orgId);
@@ -47,14 +47,11 @@ describe("ingestion limits trpc", () => {
     });
 
     await expect(
-      caller.upsertProjectLimit({ ...limit, limitValue: 101 }),
+      caller.upsertProjectLimit({ ...limit, limitValue: 50 }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(
       caller.deleteProjectLimit({ projectId, limitId }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
-    await expect(
-      caller.upsertProjectLimit({ ...limit, limitValue: 50 }),
-    ).resolves.toMatchObject({ limitValue: 50, enforcedByOrg: true });
     await expect(
       caller.upsertOrgLimit({ orgId, ...limit, limitValue: 200 }),
     ).resolves.toMatchObject({ limitValue: 200, enforcedByOrg: true });

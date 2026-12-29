@@ -54,7 +54,7 @@ export function ProjectLimitsTable({
                   Set by
                   <InfoHint
                     label="About who set a limit"
-                    content="Project admins can lower a limit set by the organization, but not raise or remove it. They can freely change limits set in the project."
+                    content="Limits set by the organization can only be changed here. Project admins can change limits set in the project."
                   />
                 </span>
               </TableHead>

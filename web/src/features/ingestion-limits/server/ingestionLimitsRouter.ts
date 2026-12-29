@@ -292,24 +292,16 @@ export const ingestionLimitsRouter = createTRPCRouter({
         },
       });
 
-      if (
-        existing &&
-        existing.enforcedByOrg &&
-        BigInt(input.limitValue) > existing.limitValue
-      ) {
+      if (existing?.enforcedByOrg) {
         throw new ForbiddenError(
-          "This limit was set in organization settings. It can be lowered here, but only raised there.",
+          "This limit was set in organization settings and can only be changed there.",
         );
       }
 
       const saved = existing
         ? await ctx.prisma.ingestionLimit.update({
             where: { id: existing.id },
-            data: {
-              limitValue: BigInt(input.limitValue),
-              // Lowering an organization-set limit here does not hand it to the project.
-              enforcedByOrg: existing.enforcedByOrg,
-            },
+            data: { limitValue: BigInt(input.limitValue) },
           })
         : await ctx.prisma.ingestionLimit.create({
             data: {

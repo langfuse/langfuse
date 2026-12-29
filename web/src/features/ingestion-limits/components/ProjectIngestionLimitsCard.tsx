@@ -84,12 +84,7 @@ export function ProjectIngestionLimitsCard({
                 appliesTo: "This project",
                 existingLimit: state.existingLimit,
               }}
-              setsOrganizationRule={state.existingLimit?.enforcedByOrg ?? false}
-              maxLimitValue={
-                state.existingLimit?.enforcedByOrg
-                  ? state.existingLimit.limitValue
-                  : undefined
-              }
+              setsOrganizationRule={false}
               isSaving={upsertMutation.isPending}
               saveError={
                 upsertMutation.error
@@ -118,7 +113,6 @@ export function ProjectIngestionLimitsCard({
                   : null
               }
               canEdit={canEdit}
-              canDelete={(limit) => canEdit && !limit.enforcedByOrg}
               onSet={(interval) => {
                 upsertMutation.reset();
                 openDialog({ interval, existingLimit: null });

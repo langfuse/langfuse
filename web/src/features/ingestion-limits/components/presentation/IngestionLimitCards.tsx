@@ -2,6 +2,7 @@ import { Pencil, Plus, Trash2 } from "@langfuse/icons";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Card } from "@/src/components/design-system/Card/Card";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { IngestionLimitUsage } from "./IngestionLimitUsage";
 import {
@@ -16,14 +17,16 @@ import {
 export function IngestionLimitCards({
   limits,
   canEdit,
-  canDelete,
+  organizationSettingsHref = null,
   onSet,
   onEdit,
   onDelete,
 }: {
   limits: IngestionLimitView[];
+  /** Limits set by the organization stay read-only. */
   canEdit: boolean;
-  canDelete: (limit: IngestionLimitView) => boolean;
+  /** Links limits set by the organization to where they can be changed. */
+  organizationSettingsHref?: string | null;
   onSet: (interval: IngestionLimitInterval) => void;
   onEdit: (limit: IngestionLimitView) => void;
   onDelete: (limit: IngestionLimitView) => void;
@@ -71,7 +74,7 @@ export function IngestionLimitCards({
                       Set by org
                       <InfoHint
                         label="About limits set by the organization"
-                        content="Set in organization settings. You can lower it here, but it can only be raised or removed there."
+                        content="Set in organization settings. It can only be changed there."
                       />
                     </span>
                   ) : null}
@@ -83,20 +86,26 @@ export function IngestionLimitCards({
                   <span className="text-muted-foreground text-xs whitespace-nowrap">
                     Resets {formatResetTime(limit.resetsAtIso)} UTC
                   </span>
-                  {canEdit ? (
+                  {limit.enforcedByOrg && organizationSettingsHref ? (
+                    <span className="text-xs">
+                      <InlineButton
+                        text="Manage"
+                        href={organizationSettingsHref}
+                      />
+                    </span>
+                  ) : null}
+                  {canEdit && !limit.enforcedByOrg ? (
                     <div className="-mr-1.5 flex items-center">
                       <IconButton
                         icon={Pencil}
                         label={`Edit ${label.toLowerCase()} limit`}
                         onClick={() => onEdit(limit)}
                       />
-                      {canDelete(limit) ? (
-                        <IconButton
-                          icon={Trash2}
-                          label={`Remove ${label.toLowerCase()} limit`}
-                          onClick={() => onDelete(limit)}
-                        />
-                      ) : null}
+                      <IconButton
+                        icon={Trash2}
+                        label={`Remove ${label.toLowerCase()} limit`}
+                        onClick={() => onDelete(limit)}
+                      />
                     </div>
                   ) : null}
                 </div>

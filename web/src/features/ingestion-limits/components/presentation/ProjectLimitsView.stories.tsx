@@ -1,17 +1,11 @@
-import { type ComponentProps } from "react";
 import { fn } from "storybook/test";
 import preview from "../../../../../.storybook/preview";
 import { ProjectLimitsView } from "./ProjectLimitsView";
-
-const canDeleteProjectSet: ComponentProps<
-  typeof ProjectLimitsView
->["canDelete"] = (limit) => !limit.enforcedByOrg;
 
 const meta = preview.meta({
   component: ProjectLimitsView,
   args: {
     canEdit: true,
-    canDelete: canDeleteProjectSet,
     onSet: fn(),
     onEdit: fn(),
     onDelete: fn(),

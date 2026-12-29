@@ -13,7 +13,6 @@ export function ProjectLimitsView({
   organizationLimits,
   organizationSettingsHref,
   canEdit,
-  canDelete,
   onSet,
   onEdit,
   onDelete,
@@ -24,7 +23,7 @@ export function ProjectLimitsView({
   organizationSettingsHref: string | null;
 } & Pick<
   ComponentProps<typeof IngestionLimitCards>,
-  "canEdit" | "canDelete" | "onSet" | "onEdit" | "onDelete"
+  "canEdit" | "onSet" | "onEdit" | "onDelete"
 >) {
   return (
     <div className="flex flex-col gap-8">
@@ -41,7 +40,7 @@ export function ProjectLimitsView({
         <IngestionLimitCards
           limits={projectLimits}
           canEdit={canEdit}
-          canDelete={canDelete}
+          organizationSettingsHref={organizationSettingsHref}
           onSet={onSet}
           onEdit={onEdit}
           onDelete={onDelete}
