@@ -587,7 +587,7 @@ describe("public flag on legacy trace writes", () => {
   /** ingestedTrace posts the body with a key of the role and returns the trace handed to processing. */
   async function ingestedTrace(
     route: typeof handler,
-    role: "INGEST" | "APPLICATION",
+    role: "INGEST" | "APPLICATION" | "MEMBER",
     body: Record<string, unknown>,
   ) {
     enforceAuth.mockResolvedValue({
@@ -630,24 +630,26 @@ describe("public flag on legacy trace writes", () => {
   };
 
   it.each([
-    ["/api/public/ingestion", handler, batchBody],
-    ["/api/public/traces", tracesHandler, trace],
-  ])("%s ignores the flag from an INGEST key", async (_path, route, body) => {
-    const ingested = await ingestedTrace(route, "INGEST", body);
+    ["/api/public/ingestion", "INGEST", handler, batchBody],
+    ["/api/public/ingestion", "APPLICATION", handler, batchBody],
+    ["/api/public/traces", "INGEST", tracesHandler, trace],
+    ["/api/public/traces", "APPLICATION", tracesHandler, trace],
+  ] as const)(
+    "%s ignores the flag from a key with role %s",
+    async (_path, role, route, body) => {
+      const ingested = await ingestedTrace(route, role, body);
 
-    expect(ingested.name).toBe("trace");
-    expect(ingested.public).toBeUndefined();
-  });
+      expect(ingested.name).toBe("trace");
+      expect(ingested.public).toBeUndefined();
+    },
+  );
 
   it.each([
     ["/api/public/ingestion", handler, batchBody],
     ["/api/public/traces", tracesHandler, trace],
-  ])(
-    "%s keeps the flag from an APPLICATION key",
-    async (_path, route, body) => {
-      const ingested = await ingestedTrace(route, "APPLICATION", body);
+  ])("%s keeps the flag from a MEMBER key", async (_path, route, body) => {
+    const ingested = await ingestedTrace(route, "MEMBER", body);
 
-      expect(ingested.public).toBe(true);
-    },
-  );
+    expect(ingested.public).toBe(true);
+  });
 });

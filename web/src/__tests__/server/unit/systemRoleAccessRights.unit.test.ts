@@ -114,7 +114,6 @@ describe("systemRoleAccessRights", () => {
           "project:read",
           "prompts:read",
           "skills:read",
-          "objects:publish",
         ],
       },
     ]);
