@@ -75,20 +75,4 @@ export class GatewayConfigRepository {
     });
     return count > 0;
   }
-
-  /** Conditional so a concurrent switch to a capturing mode is not cleared. */
-  async clearNonCapturingIngestionProject(params: {
-    organizationId: string;
-    projectId: string;
-  }) {
-    const { count } = await this.prisma.gatewayConfig.updateMany({
-      where: {
-        organizationId: params.organizationId,
-        defaultIngestionProjectId: params.projectId,
-        ingestionMode: { notIn: getCapturingGatewayIngestionModes() },
-      },
-      data: { defaultIngestionProjectId: null },
-    });
-    return count > 0;
-  }
 }

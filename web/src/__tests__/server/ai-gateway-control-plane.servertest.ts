@@ -6623,38 +6623,37 @@ describe("AI gateway control plane", () => {
     );
   });
 
-  async function prepareTransferTarget(
-    setup: Awaited<ReturnType<typeof prepare>>,
-  ) {
+  it("blocks transferring the gateway default ingestion project via tRPC and the admin API", async () => {
+    const { caller, org, project, user } = await prepare();
     const targetOrg = await prisma.organization.create({
       data: { name: `Gateway target org ${randomUUID()}` },
     });
     cleanupOrganizations.push(targetOrg.id);
     await createOrgMembership(prisma, {
       orgId: targetOrg.id,
-      userId: setup.user.id,
+      userId: user.id,
       role: Role.OWNER,
     });
-    const session = createSession({
+    const transferSession = createSession({
       user: {
-        id: setup.user.id,
-        name: setup.user.name,
+        id: user.id,
+        name: user.name,
         featureFlags: testFeatureFlags({ templateFlag: false }),
       },
       organizations: [
         {
-          id: setup.org.id,
+          id: org.id,
           role: Role.OWNER,
-          name: setup.org.name,
+          name: org.name,
           plan: "oss",
           aiTelemetryEnabled: true,
           projects: [
             {
-              id: setup.project.id,
+              id: project.id,
               role: Role.OWNER,
               retentionDays: 0,
-              name: setup.project.name,
-              createdAt: setup.project.createdAt.toISOString(),
+              name: project.name,
+              createdAt: project.createdAt.toISOString(),
             },
           ],
         },
@@ -6668,19 +6667,10 @@ describe("AI gateway control plane", () => {
         },
       ],
     });
-    return {
-      targetOrg,
-      transferCaller: appRouter.createCaller({
-        ...createInnerTRPCContext({ session, headers: {} }),
-        prisma,
-      }),
-    };
-  }
-
-  it("blocks transferring the active gateway ingestion project via tRPC and the admin API", async () => {
-    const setup = await prepare();
-    const { caller, org, project } = setup;
-    const { targetOrg, transferCaller } = await prepareTransferTarget(setup);
+    const transferCaller = appRouter.createCaller({
+      ...createInnerTRPCContext({ session: transferSession, headers: {} }),
+      prisma,
+    });
 
     await caller.aiGateway.updateConfig({
       orgId: org.id,
@@ -6729,73 +6719,6 @@ describe("AI gateway control plane", () => {
         },
       }),
     ).resolves.toBeNull();
-  });
-
-  it("allows transferring the linked ingestion project while ingestion is NONE on self-hosted and clears the stale link", async () => {
-    const originalCloudRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
-    const originalDeployed = env.LANGFUSE_AI_GATEWAY_DEPLOYED;
-    const originalCache = env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED;
-    const setup = await prepare();
-    const { caller, org, project } = setup;
-    const { targetOrg, transferCaller } = await prepareTransferTarget(setup);
-
-    try {
-      Object.assign(env, {
-        NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined,
-        LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
-        LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED: "true",
-      });
-      await caller.aiGateway.updateConfig({
-        orgId: org.id,
-        defaultIngestionProjectId: project.id,
-        ingestionMode: "NONE",
-      });
-      await expect(
-        transferCaller.projects.transferProtection({ projectId: project.id }),
-      ).resolves.toEqual({ isGatewayIngestionProject: false });
-
-      const key = await caller.aiGateway.createApiKey({
-        orgId: org.id,
-        name: "Transfer NONE key",
-        metadata: {},
-      });
-      const apiFormat = "openai.responses" as const;
-      const fastHashedSecretKey = createShaHash(key.secretKey, env.SALT);
-      await new GatewayApiKeyAuthenticator(prisma).authenticateKey({
-        fastHashedSecretKey,
-        apiFormat,
-      });
-
-      const resolveCache = new GatewayResolveCache();
-      await expect(
-        resolveCache.get({ fastHashedSecretKey, apiFormat }),
-      ).resolves.toMatchObject({ ingestionProjectId: project.id });
-
-      await transferCaller.projects.transfer({
-        projectId: project.id,
-        targetOrgId: targetOrg.id,
-      });
-
-      await expect(
-        prisma.project.findUnique({ where: { id: project.id } }),
-      ).resolves.toMatchObject({ orgId: targetOrg.id });
-      await expect(
-        prisma.gatewayConfig.findUnique({ where: { organizationId: org.id } }),
-      ).resolves.toMatchObject({
-        defaultIngestionProjectId: null,
-        ingestionMode: "NONE",
-      });
-      await expect(
-        resolveCache.get({ fastHashedSecretKey, apiFormat }),
-      ).resolves.toBeNull();
-    } finally {
-      await invalidateGatewayResolveCacheForOrganization(org.id);
-      Object.assign(env, {
-        NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: originalCloudRegion,
-        LANGFUSE_AI_GATEWAY_DEPLOYED: originalDeployed,
-        LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED: originalCache,
-      });
-    }
   });
 
   it("allows deleting the linked ingestion project while ingestion is NONE on self-hosted", async () => {

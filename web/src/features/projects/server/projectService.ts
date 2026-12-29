@@ -1,6 +1,10 @@
 import { randomUUID } from "crypto";
 import { deleteSessionViewsWithoutProjectAccess } from "@/src/features/sessions/server/fns/deleteSessionViewsWithoutProjectAccess";
-import { ForbiddenError, InternalServerError } from "@langfuse/shared";
+import {
+  ForbiddenError,
+  InternalServerError,
+  LangfuseConflictError,
+} from "@langfuse/shared";
 import type { Prisma, PrismaClient } from "@langfuse/shared/src/db";
 import {
   clearModelCacheForProject,
@@ -17,6 +21,7 @@ import {
   transferApiKeyRoles,
 } from "@langfuse/shared/rbac/server";
 import { reconcileTopicsConnectionsForProject } from "@langfuse/shared/topics/server";
+import { GATEWAY_INGESTION_PROJECT_TRANSFER_MESSAGE } from "@/src/features/ai-gateway/fns/gatewayIngestionModePolicy";
 import { GatewayConfigService } from "@/src/features/ai-gateway/server/config/gatewayConfigService";
 import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import {
@@ -125,7 +130,7 @@ export class ProjectService {
 
   /**
    * transfer moves a project into another organization. Transferring the source
-   * organization's active AI Gateway ingestion project is rejected with a
+   * organization's AI Gateway default ingestion project is rejected with a
    * conflict error so gateway tracing is not silently disabled. The project
    * keeps its data and API keys, loses its memberships and user role
    * assignments, and rebinds its default eval model and topics connections to
@@ -135,14 +140,17 @@ export class ProjectService {
   async transfer(params: TransferProjectParams) {
     const { organizationId, targetOrganizationId, projectId } = params;
 
-    const clearedGateway = await this.prisma.$transaction(async (tx) => {
-      const clearedGateway = await new GatewayConfigService(
-        tx,
-      ).prepareProjectTransfer({
-        organizationId,
-        projectId,
-        actor: params.actor,
-      });
+    await this.prisma.$transaction(async (tx) => {
+      if (
+        await new GatewayConfigService(tx).isDefaultIngestionProject({
+          organizationId,
+          projectId,
+        })
+      ) {
+        throw new LangfuseConflictError(
+          GATEWAY_INGESTION_PROJECT_TRANSFER_MESSAGE,
+        );
+      }
       await tx.project.update({
         where: { id: projectId, orgId: organizationId },
         data: { orgId: targetOrganizationId },
@@ -166,12 +174,7 @@ export class ProjectService {
           projectId,
         });
       }
-      return clearedGateway;
     });
-
-    if (clearedGateway) {
-      await invalidateGatewayResolveCacheForOrganization(organizationId);
-    }
 
     await auditLog({
       ...params.actor,

@@ -1,4 +1,4 @@
-import { InvalidRequestError, LangfuseConflictError } from "@langfuse/shared";
+import { InvalidRequestError } from "@langfuse/shared";
 import type {
   GatewayIngestionMode,
   Prisma,
@@ -12,7 +12,6 @@ import type { OrgAuthedContext } from "@/src/server/api/trpc";
 import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import { isGatewayIngestionConfigured } from "@/src/features/ai-gateway/fns/isGatewayIngestionConfigured";
 import {
-  GATEWAY_INGESTION_PROJECT_TRANSFER_MESSAGE,
   getEffectiveGatewayIngestionMode,
   isGatewayIngestionModeAvailable,
 } from "@/src/features/ai-gateway/fns/gatewayIngestionModePolicy";
@@ -43,6 +42,14 @@ export class GatewayConfigService {
     return (await this.repository.getConfigWritingToProject(params)) !== null;
   }
 
+  /** isDefaultIngestionProject reports whether the gateway config references the project, regardless of ingestion mode. */
+  async isDefaultIngestionProject(params: {
+    organizationId: string;
+    projectId: string;
+  }) {
+    return (await this.repository.getConfigLinkedToProject(params)) !== null;
+  }
+
   /**
    * clearIngestionProject unlinks a project from the gateway, which turns the
    * gateway off until another ingestion project is selected. It returns
@@ -58,61 +65,19 @@ export class GatewayConfigService {
     if (!before) return false;
     if (!(await this.repository.clearIngestionProject(params))) return false;
 
-    await this.auditConfigUpdate(params.organizationId, params.actor, before);
-    return true;
-  }
-
-  /**
-   * prepareProjectTransfer blocks transferring a project that the source
-   * organization's AI Gateway actively captures into. In non-capturing `NONE`
-   * mode (self-hosted), it clears the remembered link so no cross-organization
-   * reference remains and returns `true` so callers evict the resolve cache
-   * after commit.
-   */
-  async prepareProjectTransfer(params: {
-    organizationId: string;
-    projectId: string;
-    actor: AuditLogActor;
-  }): Promise<boolean> {
-    const before = await this.repository.getConfigLinkedToProject(params);
-    if (!before) return false;
-
-    if (getEffectiveGatewayIngestionMode(before.ingestionMode) !== "NONE") {
-      throw new LangfuseConflictError(
-        GATEWAY_INGESTION_PROJECT_TRANSFER_MESSAGE,
-      );
-    }
-
-    if (!(await this.repository.clearNonCapturingIngestionProject(params))) {
-      if (await this.isIngestionProject(params)) {
-        throw new LangfuseConflictError(
-          GATEWAY_INGESTION_PROJECT_TRANSFER_MESSAGE,
-        );
-      }
-      return false;
-    }
-
-    await this.auditConfigUpdate(params.organizationId, params.actor, before);
-    return true;
-  }
-
-  private async auditConfigUpdate(
-    organizationId: string,
-    actor: AuditLogActor,
-    before: unknown,
-  ) {
-    const after = await this.repository.getConfig(organizationId);
+    const after = await this.repository.getConfig(params.organizationId);
     await auditLog(
       {
-        ...withoutProjectContext(actor),
+        ...withoutProjectContext(params.actor),
         resourceType: "gatewayConfig",
-        resourceId: organizationId,
+        resourceId: params.organizationId,
         action: "update",
         before,
         after,
       },
       this.prisma,
     );
+    return true;
   }
 
   async getConfig(organizationId: string) {

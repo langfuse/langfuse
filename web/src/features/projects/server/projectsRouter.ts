@@ -214,7 +214,7 @@ export const projectsRouter = createTRPCRouter({
       return {
         isGatewayIngestionProject: await new GatewayConfigService(
           ctx.prisma,
-        ).isIngestionProject({
+        ).isDefaultIngestionProject({
           organizationId: ctx.session.orgId,
           projectId: input.projectId,
         }),
