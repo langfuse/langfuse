@@ -8,6 +8,7 @@ import {
 import { StrictMode, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { vi } from "vitest";
+import { TRPCClientError } from "@trpc/client";
 import { DetailPageListsProvider } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { AnnotationQueuesItem } from "./AnnotationQueuesItem";
 
@@ -27,7 +28,9 @@ function render(ui: ReactNode) {
 
 const {
   router,
+  fetchById,
   fetchNext,
+  fetchNextMutationOptions,
   complete,
   refreshItems,
   refreshQueue,
@@ -42,7 +45,9 @@ const {
     push: vi.fn(),
     replace: vi.fn(),
   },
+  fetchById: vi.fn(),
   fetchNext: vi.fn(),
+  fetchNextMutationOptions: [] as Array<{ onError?: unknown } | undefined>,
   complete: vi.fn(),
   refreshItems: vi.fn(),
   refreshQueue: vi.fn(),
@@ -74,14 +79,23 @@ vi.mock("@/src/features/scores/lib/keyboardShortcuts", () => ({
 vi.mock("@/src/utils/api", async () => {
   const { useQuery } = await import("@tanstack/react-query");
   return {
+    getTrpcErrorCode: (error: unknown) =>
+      error &&
+      typeof error === "object" &&
+      "data" in error &&
+      typeof (error as { data?: { code?: unknown } }).data?.code === "string"
+        ? (error as { data: { code: string } }).data.code
+        : undefined,
     reportNonTrpcError,
     api: {
       useUtils: () => ({
         annotationQueueItems: {
           invalidate: refreshItems,
           byId: {
-            fetch: ({ itemId }: { itemId: string }) =>
-              Promise.resolve(items.get(itemId) ?? null),
+            fetch: (
+              input: { projectId: string; itemId: string },
+              opts?: unknown,
+            ) => fetchById(input, opts),
             setData: (
               { itemId }: { itemId: string },
               item: Record<string, unknown>,
@@ -111,7 +125,13 @@ vi.mock("@/src/utils/api", async () => {
             }),
         },
         fetchAndLockNext: {
-          useMutation: () => ({ mutateAsync: fetchNext, isPending: false }),
+          useMutation: (options?: { onError?: unknown }) => {
+            fetchNextMutationOptions.push(options);
+            return {
+              mutateAsync: (input: unknown) => fetchNext(input, options),
+              isPending: false,
+            };
+          },
         },
       },
       annotationQueueItems: {
@@ -181,7 +201,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   router.push.mockReset();
   router.replace.mockReset();
+  fetchById.mockReset();
   fetchNext.mockReset();
+  fetchNextMutationOptions.length = 0;
   complete.mockReset();
   refreshItems.mockReset();
   refreshQueue.mockReset();
@@ -206,6 +228,9 @@ beforeEach(() => {
       lockedByUser: { name: "Reviewer" },
     });
   }
+  fetchById.mockImplementation(({ itemId }: { itemId: string }) =>
+    Promise.resolve(items.get(itemId) ?? null),
+  );
   router.query = {};
   router.isReady = true;
   router.push.mockImplementation(
@@ -498,4 +523,87 @@ it("shows InlineErrorState, silences the bootstrap query toast, and reports fron
     screen.queryByText("Couldn't load the annotation queue."),
   ).not.toBeInTheDocument();
   expect(reportNonTrpcError).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  {
+    code: "NOT_FOUND",
+    httpStatus: 404,
+    message: "Observation not found",
+    expectedTitle: "Annotation queue item not found",
+  },
+  {
+    code: "FORBIDDEN",
+    httpStatus: 403,
+    message: "User does not have access to this resource",
+    expectedTitle: "Access denied",
+  },
+])(
+  "renders ErrorPage without Retry for expected $code bootstrap errors",
+  async ({ code, httpStatus, message, expectedTitle }) => {
+    router.query = { itemId: "first-item" };
+    fetchById.mockRejectedValueOnce(
+      new TRPCClientError(message, {
+        result: {
+          error: {
+            code: -32004,
+            message,
+            data: { code, httpStatus, path: "annotationQueueItems.byId" },
+          },
+        },
+      }),
+    );
+
+    render(
+      <AnnotationQueuesItem
+        projectId="project"
+        annotationQueueId="first"
+        itemId="first-item"
+      />,
+    );
+
+    expect(
+      await screen.findByRole("heading", { name: expectedTitle }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Retry" }),
+    ).not.toBeInTheDocument();
+  },
+);
+
+it("uses a toast-silenced fetchAndLockNext mutation during no-item bootstrap while keeping default transition error handling", async () => {
+  fetchNext
+    .mockRejectedValueOnce(
+      new TRPCClientError("Internal server error", {
+        result: {
+          error: {
+            code: -32603,
+            message: "Internal server error",
+            data: {
+              code: "INTERNAL_SERVER_ERROR",
+              httpStatus: 500,
+              path: "annotationQueues.fetchAndLockNext",
+            },
+          },
+        },
+      }),
+    )
+    .mockResolvedValueOnce(items.get("first-item"));
+
+  render(
+    <AnnotationQueuesItem projectId="project" annotationQueueId="first" />,
+  );
+
+  expect(await screen.findByRole("status")).toHaveTextContent(
+    "Couldn't load the annotation queue.",
+  );
+  // First call used the bootstrap mutation (with custom onError silencing toast)
+  expect(fetchNext.mock.calls[0]?.[1]?.onError).toEqual(expect.any(Function));
+  // Transition mutation still uses default mutation error handling (no custom onError)
+  expect(
+    fetchNextMutationOptions.some((opts) => opts?.onError === undefined),
+  ).toBe(true);
+
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByText("first-observation")).toBeVisible();
 });

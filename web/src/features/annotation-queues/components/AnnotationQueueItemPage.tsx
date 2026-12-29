@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { Card } from "@/src/components/ui/card";
+import { ErrorPage } from "@/src/components/ErrorPage";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import { api, reportNonTrpcError } from "@/src/utils/api";
+import { api, getTrpcErrorCode, reportNonTrpcError } from "@/src/utils/api";
 import {
   AnnotationQueueStatus,
   AnnotationQueueObjectType,
@@ -79,6 +80,19 @@ export function AnnotationQueueItemPage(props: QueuePageProps) {
   );
 }
 
+function getBootstrapErrorKind(
+  error: unknown,
+): "access_denied" | "not_found" | "load_error" {
+  const code = getTrpcErrorCode(error);
+  if (code === "UNAUTHORIZED" || code === "FORBIDDEN") {
+    return "access_denied";
+  }
+  if (code === "NOT_FOUND") {
+    return "not_found";
+  }
+  return "load_error";
+}
+
 function AnnotationQueueRunLoader({
   annotationQueueId,
   projectId,
@@ -94,6 +108,11 @@ function AnnotationQueueRunLoader({
     createAnnotationQueueRun({ initialItemId: queryItemId, singleItem }),
   );
   const utils = api.useUtils();
+  const fetchInitialNext = api.annotationQueues.fetchAndLockNext.useMutation({
+    // Bootstrap failures render inline via the bootstrap query, whose
+    // QueryCache handler and queryFn catch own Sentry reporting.
+    onError: () => {},
+  });
   const fetchNext = api.annotationQueues.fetchAndLockNext.useMutation();
   const complete = api.annotationQueueItems.complete.useMutation();
   const dependencies: QueueRunDependencies = {
@@ -104,8 +123,9 @@ function AnnotationQueueRunLoader({
         { projectId, itemId },
         { meta: { silentAllErrors: true } },
       ),
-    loadNext: async (seenItemIds) => {
-      const item = await fetchNext.mutateAsync({
+    loadNext: async (seenItemIds, options) => {
+      const mutation = options?.isBootstrap ? fetchInitialNext : fetchNext;
+      const item = await mutation.mutateAsync({
         queueId: annotationQueueId,
         projectId,
         seenItemIds,
@@ -170,6 +190,33 @@ function AnnotationQueueRunLoader({
   if (bootstrap.isPending)
     return <div className="bg-skeleton h-full w-full rounded-md" />;
   if (bootstrap.isError) {
+    const errorKind = getBootstrapErrorKind(bootstrap.error);
+    if (errorKind === "access_denied") {
+      return (
+        <ErrorPage
+          title="Access denied"
+          message="You don't have access to this annotation queue."
+          additionalButton={{
+            label: "Back to annotation queues",
+            variant: "secondary",
+            href: `/project/${projectId}/annotation-queues`,
+          }}
+        />
+      );
+    }
+    if (errorKind === "not_found") {
+      return (
+        <ErrorPage
+          title="Annotation queue item not found"
+          message="This annotation queue item or its underlying observation doesn't exist or has been deleted."
+          additionalButton={{
+            label: "Back to annotation queue",
+            variant: "primary",
+            href: `/project/${projectId}/annotation-queues/${annotationQueueId}`,
+          }}
+        />
+      );
+    }
     return (
       <div className="flex h-full items-center justify-center p-6">
         <InlineErrorState
