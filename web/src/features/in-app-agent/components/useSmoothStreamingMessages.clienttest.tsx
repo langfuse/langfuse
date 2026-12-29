@@ -610,6 +610,39 @@ describe("useSmoothStreamingMessages", () => {
     );
   });
 
+  it("finishes revealing tools when a timer fires before its due time", () => {
+    const readClock = performance.now.bind(performance);
+    let clockOffsetMs = 0.5;
+    const clock = vi
+      .spyOn(performance, "now")
+      .mockImplementation(() => readClock() + clockOffsetMs);
+    const { rerender } = render(
+      <TestConsumer liveMessageVersion={0} messages={[userMessage]} />,
+    );
+    rerender(
+      <TestConsumer
+        liveMessageVersion={1}
+        messages={[
+          userMessage,
+          assistantToolMessage(["tool-1", "tool-2"], false),
+          toolResultMessage("tool-1"),
+          toolResultMessage("tool-2"),
+        ]}
+      />,
+    );
+    expect(screen.getByTestId("tool-call-ids")).not.toHaveTextContent("tool-2");
+
+    // The pending timer now fires 0.5 ms before the reveal it was set for.
+    clockOffsetMs = 0;
+    advanceAnimationFrames(100);
+    clock.mockRestore();
+
+    expect(screen.getByTestId("tool-result-ids")).toHaveTextContent(
+      "tool-1,tool-2",
+    );
+    expect(screen.getByTestId("animating")).toHaveTextContent("false");
+  });
+
   it("preserves tool pacing across loading-only updates", () => {
     const { rerender } = render(
       <TestConsumer liveMessageVersion={0} messages={[userMessage]} />,

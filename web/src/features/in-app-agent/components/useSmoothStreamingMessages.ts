@@ -121,7 +121,13 @@ export function useSmoothStreamingMessages({
     const timeoutId = window.setTimeout(() => {
       dispatch({
         type: canAnimate() ? "tick" : "finish",
-        nowMs: performance.now(),
+        // Browsers can fire a timer slightly before its delay has elapsed. A
+        // tick before the due time changes nothing, so no new timer would be
+        // set and the reveal would never finish.
+        nowMs:
+          animation === null && nextToolTransitionAtMs !== null
+            ? Math.max(performance.now(), nextToolTransitionAtMs)
+            : performance.now(),
       });
     }, delayMs);
 
