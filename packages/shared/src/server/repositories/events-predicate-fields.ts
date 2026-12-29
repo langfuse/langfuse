@@ -196,7 +196,7 @@ const isCachedInputKey = (
  * The sum of `map`'s cached-input entries, NULL when it has none:
  * `if(mapExists((k, v) -> <cached k>, map), arraySum(mapValues(mapFilter(x -> <cached x.1>, map))), NULL)`.
  */
-const cachedInputOf = (
+export const cachedInputOf = (
   eb: EventsExpressionBuilder,
   map: Expression<Record<string, number>>,
 ) =>

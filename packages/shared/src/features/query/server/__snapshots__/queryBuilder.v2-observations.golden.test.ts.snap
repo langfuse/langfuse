@@ -2124,6 +2124,26 @@ ORDER BY sum_countScores DESC",
 ]
 `;
 
+exports[`golden: executeQuery v2 observations > measures > build level=single measure=cachedInputTokens agg=sum 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-01 00:00:00.000",
+      "param3": "2026-01-08 00:00:00.000",
+    },
+    "route": "unknown",
+    "sql": "SELECT sum(if(mapExists((k, v) -> ((positionCaseInsensitive(k, 'cached') > 0) OR (positionCaseInsensitive(k, 'cache_read') > 0)), e.usage_details), arraySum(mapValues(mapFilter(x -> ((positionCaseInsensitive(x.1, 'cached') > 0) OR (positionCaseInsensitive(x.1, 'cache_read') > 0)), e.usage_details))), NULL)) AS sum_cachedInputTokens
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param3:DateTime64(3, 'UTC')})
+ORDER BY sum_cachedInputTokens DESC",
+  },
+]
+`;
+
 exports[`golden: executeQuery v2 observations > measures > build level=single measure=costByType agg=sum 1`] = `
 [
   {
@@ -2249,6 +2269,54 @@ WHERE (e.project_id = {param1:String})
     AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
     AND (e.start_time <= {param3:DateTime64(3, 'UTC')})
 ORDER BY sum_totalTokens DESC",
+  },
+]
+`;
+
+exports[`golden: executeQuery v2 observations > measures > build level=two measure=cachedInputTokens agg=sum 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-01 00:00:00.000",
+      "param3": "2026-01-08 00:00:00.000",
+    },
+    "route": "unknown",
+    "sql": "SELECT sum(cachedInputTokens) AS sum_cachedInputTokens
+FROM
+(
+    SELECT
+        e.project_id,
+        e.span_id,
+        if(
+            mapExists(
+                (k, v) -> ((positionCaseInsensitive(k, 'cached') > 0) OR (positionCaseInsensitive(k, 'cache_read') > 0)),
+                any(e.usage_details)
+            ),
+            arraySum(
+                mapValues(
+                    mapFilter(
+                        x -> (
+                            (
+                                positionCaseInsensitive(x.1, 'cached') > 0
+                            ) OR (positionCaseInsensitive(x.1, 'cache_read') > 0)
+                        ),
+                        any(e.usage_details)
+                    )
+                )
+            ),
+            NULL
+        ) AS cachedInputTokens
+    FROM events_core AS e
+    WHERE (e.project_id = {param1:String})
+        AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+        AND (e.start_time <= {param3:DateTime64(3, 'UTC')})
+    GROUP BY
+        e.project_id,
+        e.span_id
+) AS per_span
+ORDER BY sum_cachedInputTokens DESC",
   },
 ]
 `;

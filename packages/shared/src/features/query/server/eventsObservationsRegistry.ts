@@ -57,9 +57,10 @@ import {
 } from "../../../server/query-ast/extensions";
 import { QueryCompileError } from "../../../server/query-ast/errors";
 import type { ClickHouseDatabase } from "../../../server/query-ast/schema";
-import type {
-  EventsFieldLowering,
-  ScalarFieldLowering,
+import {
+  cachedInputOf,
+  type EventsFieldLowering,
+  type ScalarFieldLowering,
 } from "../../../server/repositories/events-predicate-fields";
 import {
   eventsIsRootObservation,
@@ -651,6 +652,11 @@ export const EVENTS_OBSERVATIONS_MEASURES = {
         literal("input"),
       ),
   }),
+  cachedInputTokens: templateMeasure({
+    aggs: { agg1: "any" },
+    expression: (eb, agg) =>
+      cachedInputOf(eb, agg("agg1", eb.ref("e.usage_details"))),
+  }),
   outputTokens: templateMeasure({
     aggs: { agg1: "any" },
     expression: (eb, agg) =>
@@ -710,6 +716,11 @@ export const EVENTS_OBSERVATIONS_MEASURES = {
         agg("agg1", eb.ref("e.cost_details")),
         literal("input"),
       ),
+  }),
+  cachedInputCost: templateMeasure({
+    aggs: { agg1: "any" },
+    expression: (eb, agg) =>
+      cachedInputOf(eb, agg("agg1", eb.ref("e.cost_details"))),
   }),
   outputCost: templateMeasure({
     aggs: { agg1: "any" },
