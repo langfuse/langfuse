@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import { getDefaultCodeEvalSource } from "@/src/features/evals/utils/code-eval-template-starter-examples";
 import { prepareEvaluatorDraft } from "@/src/features/evals/v2/fns/evaluators/prepareEvaluatorDraft";
 import { createEmptyQuestion } from "@/src/features/evals/v2/fns/evaluators/decisionModelQuestions";
+import { targetForDefaultMapping } from "@/src/features/evals/v2/fns/evaluators/targetForDefaultMapping";
 import {
   TRANSCRIPT_DEFAULT_FIELDS,
   variableFieldsForTarget,
@@ -21,6 +22,37 @@ import type { NormalizedEvaluatorDefinition } from "@/src/features/evals/v2/serv
 
 const TRACE_DEFAULT_FIELD =
   TRANSCRIPT_DEFAULT_FIELDS[EvalTargetObject.TRACE_TRANSCRIPT];
+
+/** A judge whose default mapping reads the given column for each variable. */
+function judge(
+  columns: Record<string, string>,
+  jsonSelector: string | null = null,
+): NormalizedEvaluatorDefinition {
+  const vars = Object.keys(columns);
+  return {
+    type: "LLM_AS_JUDGE",
+    promptMessages: [
+      {
+        role: "user",
+        content: `Judge ${vars.map((variable) => `{{${variable}}}`).join(" ")}`,
+      },
+    ],
+    provider: null,
+    model: null,
+    modelParams: null,
+    vars,
+    variableMapping: vars.map((variable) => ({
+      templateVariable: variable,
+      selectedColumnId: columns[variable]!,
+      jsonSelector,
+    })),
+    outputDefinition: {
+      dataType: "NUMERIC",
+      score: { description: "Score" },
+      reasoning: { description: "Reasoning" },
+    },
+  };
+}
 
 describe("createEvaluatorSetupStore", () => {
   it("starts new evaluator descriptions empty", () => {
@@ -311,13 +343,101 @@ describe("createEvaluatorSetupStore", () => {
     expect(withoutTarget.getState().targetObject).toBe(EvalTargetObject.EVENT);
   });
 
-  it("opens an evaluator on sessions when that is its initial target", () => {
+  it.each([
+    {
+      name: "a threads mapping on its linked session rule",
+      definition: judge({ messages: "threads" }),
+      linked: EvalTargetObject.SESSION_TRANSCRIPT,
+      expected: EvalTargetObject.SESSION_TRANSCRIPT,
+    },
+    {
+      name: "a threads mapping without a trace or session rule on traces",
+      definition: judge({ messages: "threads" }),
+      linked: undefined,
+      expected: EvalTargetObject.TRACE_TRANSCRIPT,
+    },
+    {
+      name: "an observation mapping on observations despite a linked session rule",
+      definition: judge({ output: "output" }),
+      linked: EvalTargetObject.SESSION_TRANSCRIPT,
+      expected: EvalTargetObject.EVENT,
+    },
+    {
+      name: "a mapping of threads and observation fields on observations",
+      definition: judge({ messages: "threads", output: "output" }),
+      linked: EvalTargetObject.TRACE_TRANSCRIPT,
+      expected: EvalTargetObject.EVENT,
+    },
+    {
+      name: "a judge without variables on its linked trace rule",
+      definition: judge({}),
+      linked: EvalTargetObject.TRACE_TRANSCRIPT,
+      expected: EvalTargetObject.TRACE_TRANSCRIPT,
+    },
+    {
+      name: "a code evaluator on its linked session rule",
+      definition: {
+        type: "CODE" as const,
+        sourceCode: "return { score: 1 };",
+        sourceCodeLanguage: "TYPESCRIPT" as const,
+      },
+      linked: EvalTargetObject.SESSION_TRANSCRIPT,
+      expected: EvalTargetObject.SESSION_TRANSCRIPT,
+    },
+  ])("opens $name", ({ definition, linked, expected }) => {
     const store = createEvaluatorSetupStore({
-      initialEvaluator: null,
-      initialTargetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+      initialEvaluator: { name: "Judge", description: null, definition },
+      initialTargetObject: targetForDefaultMapping(definition, linked),
       mode: "edit",
     });
 
+    expect(store.getState().targetObject).toBe(expected);
+  });
+
+  it("restores a saved observation mapping when returning from traces", () => {
+    const definition = judge({ output: "metadata" }, "$.docs");
+    const store = createEvaluatorSetupStore({
+      initialEvaluator: { name: "Judge", description: null, definition },
+      mode: "edit",
+    });
+    const { actions } = store.getState();
+
+    actions.setTargetObject(EvalTargetObject.TRACE_TRANSCRIPT);
+    expect(store.getState().variableFields).toEqual({
+      output: TRACE_DEFAULT_FIELD,
+    });
+
+    actions.setTargetObject(EvalTargetObject.EVENT);
+    expect(store.getState().variableFields).toEqual({
+      output: { selectedColumnId: "metadata", jsonSelector: "$.docs" },
+    });
+  });
+
+  it("follows the default mapping of a restored version", () => {
+    const definition = judge({ output: "output" });
+    const store = createEvaluatorSetupStore({
+      initialEvaluator: { name: "Judge", description: null, definition },
+      mode: "edit",
+    });
+    const { actions } = store.getState();
+
+    actions.applyDefinition(judge({ output: "threads" }));
+    expect(store.getState().targetObject).toBe(
+      EvalTargetObject.TRACE_TRANSCRIPT,
+    );
+
+    actions.applyDefinition(judge({ output: "metadata" }, "$.docs"));
+    expect(store.getState().targetObject).toBe(EvalTargetObject.EVENT);
+    actions.setTargetObject(EvalTargetObject.TRACE_TRANSCRIPT);
+    actions.setTargetObject(EvalTargetObject.EVENT);
+    expect(store.getState().variableFields).toEqual({
+      output: { selectedColumnId: "metadata", jsonSelector: "$.docs" },
+    });
+
+    actions.applyDefinition(
+      judge({ output: "threads" }),
+      EvalTargetObject.SESSION_TRANSCRIPT,
+    );
     expect(store.getState().targetObject).toBe(
       EvalTargetObject.SESSION_TRANSCRIPT,
     );

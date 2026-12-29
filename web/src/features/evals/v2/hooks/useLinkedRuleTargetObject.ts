@@ -4,8 +4,8 @@ import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcript
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { api, shouldRetryResourceQuery } from "@/src/utils/api";
 
-/** An evaluator opens on the target of its first linked rule, active rules first. */
-export function useEvaluatorInitialTargetObject({
+/** The trace or session target of an evaluator's first linked rule, active rules first. */
+export function useLinkedRuleTargetObject({
   projectId,
   evaluatorId,
 }: {
@@ -36,7 +36,7 @@ export function useEvaluatorInitialTargetObject({
 
   return {
     isPending: enabled && assignments.isPending,
-    initialTargetObject:
+    linkedTargetObject:
       firstRule && isTranscriptTargetObject(firstRule.targetObject)
         ? firstRule.targetObject
         : undefined,
