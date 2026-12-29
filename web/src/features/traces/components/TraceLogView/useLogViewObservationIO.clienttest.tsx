@@ -189,7 +189,7 @@ describe("TraceLogView observation I/O error handling", () => {
     expect(refetchObservation).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps loaded payload visible in LogViewExpandedContent when a background refetch fails", () => {
+  it("keeps loaded payload (including empty I/O) visible in LogViewExpandedContent when a background refetch fails", () => {
     const refetchObservation = vi.fn();
     mockObservationsByIdQuery.mockReturnValue({
       data: { input: { prompt: "hello" }, output: { reply: "world" } },
@@ -200,7 +200,7 @@ describe("TraceLogView observation I/O error handling", () => {
       refetch: refetchObservation,
     });
 
-    render(
+    const { unmount } = render(
       <LogViewExpandedContent
         node={node}
         traceId="trace-1"
@@ -215,6 +215,31 @@ describe("TraceLogView observation I/O error handling", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(refetchObservation).toHaveBeenCalledTimes(1);
+
+    unmount();
+
+    // Loaded observation with empty input/output/metadata still treats a refetch
+    // failure as a refresh error rather than an initial load failure.
+    mockObservationsByIdQuery.mockReturnValue({
+      data: { input: null, output: null, metadata: null },
+      isLoading: false,
+      isFetching: false,
+      isError: true,
+      error: { data: { code: "INTERNAL_SERVER_ERROR", httpStatus: 500 } },
+      refetch: refetchObservation,
+    });
+    render(
+      <LogViewExpandedContent
+        node={node}
+        traceId="trace-1"
+        projectId="proj-1"
+      />,
+    );
+
+    expect(
+      screen.getByText("Couldn't refresh this observation"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("No input/output/metadata")).toBeInTheDocument();
   });
 
   it("silences 401/404 toasts when batch-fetching observations.byId and surfaces failed items inline in LogViewJsonMode", async () => {

@@ -72,6 +72,8 @@ export const LogViewExpandedContent = memo(function LogViewExpandedContent({
     return Object.keys(result).length > 0 ? result : null;
   }, [data]);
 
+  const hasLoadedData = data !== undefined;
+
   return (
     <div className="w-full">
       {isLoading && (
@@ -81,7 +83,7 @@ export const LogViewExpandedContent = memo(function LogViewExpandedContent({
         </div>
       )}
 
-      {isError && !jsonData && (
+      {isError && !hasLoadedData && (
         <div className="flex w-full items-center px-6 py-3">
           {isUnavailable ? (
             <InlineErrorState
@@ -100,7 +102,7 @@ export const LogViewExpandedContent = memo(function LogViewExpandedContent({
         </div>
       )}
 
-      {isError && jsonData && (
+      {isError && hasLoadedData && (
         <div className="flex w-full items-center px-6 pt-2">
           <InlineErrorState
             message="Couldn't refresh this observation"
@@ -126,7 +128,7 @@ export const LogViewExpandedContent = memo(function LogViewExpandedContent({
         </div>
       )}
 
-      {!jsonData && !isLoading && !isError && (
+      {!jsonData && !isLoading && (!isError || hasLoadedData) && (
         <div className="text-muted-foreground py-2 pl-6 text-xs">
           No input/output/metadata
         </div>
