@@ -84,8 +84,11 @@ export function EditRuleDialogContent({
     onError: (error) => trpcErrorToast(error, "evaluator_rule.update"),
   });
 
-  const { saveIdleTime, isPending: idleTimePending } =
-    useSaveRuleIdleTime(projectId);
+  const {
+    saveIdleTime,
+    isPending: idleTimePending,
+    error: idleTimeError,
+  } = useSaveRuleIdleTime(projectId);
 
   const save = async () => {
     const draft = ruleSetupStore.getState();
@@ -170,6 +173,7 @@ export function EditRuleDialogContent({
         </fieldset>
       </DialogBody>
       <RuleDialogFooter
+        saveError={idleTimeError}
         mutationPending={update.isPending || idleTimePending}
         nameGenerationPending={false}
         isEditing

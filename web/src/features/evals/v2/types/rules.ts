@@ -68,7 +68,7 @@ export type RuleSetupStoreState = RuleDraft & {
   initialDraft: RuleDraft;
   selectedObservation: SampleObservation | null;
   targetObject: EvalTargetObject;
-  /** Unsaved idle time input; null while it equals the project setting. */
+  /** Unsaved idle time input, empty to clear it; null while unchanged. */
   idleSeconds: string | null;
   actions: RuleSetupStoreActions;
 };

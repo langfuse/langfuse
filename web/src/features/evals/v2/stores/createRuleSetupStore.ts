@@ -123,8 +123,7 @@ export function findIdleTimeError({
   targetObject,
   idleSeconds,
 }: Pick<RuleSetupStoreState, "targetObject" | "idleSeconds">): string | null {
-  if (idleSeconds === null || !isTranscriptTargetObject(targetObject))
-    return null;
+  if (!idleSeconds || !isTranscriptTargetObject(targetObject)) return null;
   const { maxSeconds } = RULE_IDLE_TIME[targetObject];
   const seconds = Number(idleSeconds);
   return Number.isInteger(seconds) &&

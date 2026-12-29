@@ -76,7 +76,9 @@ export function RuleIdleTime({
                   max={maxSeconds}
                   value={idleSeconds}
                   onChange={(event) => {
-                    const { value } = event.target;
+                    const { value, validity } = event.target;
+                    // An unparsable entry also reads as "", which would clear.
+                    if (validity.badInput) return;
                     setIdleSeconds(value === projectSeconds ? null : value);
                   }}
                   onKeyDown={(event) => {

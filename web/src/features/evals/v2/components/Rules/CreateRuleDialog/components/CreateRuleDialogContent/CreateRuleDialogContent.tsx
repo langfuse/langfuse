@@ -170,8 +170,11 @@ export function CreateRuleDialogContent({
       onError: (error) => trpcErrorToast(error, "evaluator_rule.create"),
     });
 
-  const { saveIdleTime, isPending: idleTimePending } =
-    useSaveRuleIdleTime(projectId);
+  const {
+    saveIdleTime,
+    isPending: idleTimePending,
+    error: idleTimeError,
+  } = useSaveRuleIdleTime(projectId);
 
   const create = async () => {
     const draft = ruleSetupStore.getState();
@@ -299,6 +302,7 @@ export function CreateRuleDialogContent({
             />
           </DialogBody>
           <RuleDialogFooter
+            saveError={idleTimeError}
             mutationPending={
               createRule.isPending ||
               createTraceTranscriptRule.isPending ||

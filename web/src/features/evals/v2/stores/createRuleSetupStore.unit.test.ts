@@ -72,6 +72,10 @@ describe("rule setup store", () => {
       expect(isRuleDraftDirty(store.getState())).toBe(true);
       expect(findIdleTimeError(store.getState())).toBeNull();
 
+      store.getState().actions.setIdleSeconds("");
+      expect(isRuleDraftDirty(store.getState())).toBe(true);
+      expect(findIdleTimeError(store.getState())).toBeNull();
+
       store.getState().actions.setIdleSeconds(tooLong);
       expect(findIdleTimeError(store.getState())).not.toBeNull();
     },

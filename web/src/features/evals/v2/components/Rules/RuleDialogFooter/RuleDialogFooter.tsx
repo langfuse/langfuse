@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { Button } from "@/src/components/ui/button";
 import { DialogFooter } from "@/src/components/ui/dialog";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import {
   findIdleTimeError,
@@ -11,6 +12,7 @@ import { useRuleSetupStore } from "@/src/features/evals/v2/stores/RuleSetupStore
 import { ruleMappingTargetLabel } from "@/src/features/evals/v2/fns/rules/ruleMappingTargetLabel";
 
 export function RuleDialogFooter({
+  saveError,
   mutationPending,
   nameGenerationPending,
   isEditing,
@@ -19,6 +21,7 @@ export function RuleDialogFooter({
   onCancel,
   onSave,
 }: {
+  saveError: string | null;
   mutationPending: boolean;
   nameGenerationPending: boolean;
   isEditing: boolean;
@@ -66,6 +69,9 @@ export function RuleDialogFooter({
 
   return (
     <DialogFooter>
+      <div className="mr-auto self-center">
+        <FormError announce message={saveError} />
+      </div>
       <Button type="button" variant="outline" onClick={onCancel}>
         {dirty ? "Cancel" : "Close"}
       </Button>
