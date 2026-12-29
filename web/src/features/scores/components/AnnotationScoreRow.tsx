@@ -35,6 +35,7 @@ import {
   type DropdownMenuItemDefinition,
 } from "@/src/components/design-system/ControlledDropdownMenu/ControlledDropdownMenu";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { ScoreConfigDescription } from "./ScoreConfigDescription";
 import { CategoricalScoreInput } from "@/src/features/scores/components/CategoricalScoreInput";
 import {
@@ -203,6 +204,10 @@ export function AnnotationScoreRow({
   );
   const locked = editsDisabled && !isScoreUnsaved(score.id);
   const controlDisabled = config.isArchived || locked || !canSaveScores;
+  const isReadOnlyText =
+    isTextDataType(score.dataType) &&
+    !canSaveScores &&
+    Boolean(score.stringValue);
   const hasScoreValue = Boolean(
     score.id || isPresent(score.value) || score.stringValue || score.comment,
   );
@@ -345,8 +350,12 @@ export function AnnotationScoreRow({
                   {...field}
                   value={field.value ?? ""}
                   maxLength={TEXT_SCORE_MAX_LENGTH}
-                  className="text-xs"
-                  disabled={controlDisabled}
+                  className={cn(
+                    "text-xs",
+                    isReadOnlyText && "bg-muted/50 cursor-default opacity-80",
+                  )}
+                  disabled={controlDisabled && !isReadOnlyText}
+                  readOnly={isReadOnlyText}
                   placeholder="Enter free form text..."
                   onBlur={(event) => {
                     field.onBlur();
@@ -445,6 +454,26 @@ export function AnnotationScoreRow({
       ) : null}
     </div>
   );
+
+  const renderedScoreControl = (() => {
+    if (canSaveScores) return scoreControl;
+    if (isReadOnlyText) {
+      return (
+        <Tooltip label={NO_SCORE_PERMISSION_LABEL}>
+          {({ getTriggerProps }) => (
+            <div {...getTriggerProps()} className="w-full">
+              {scoreControl}
+            </div>
+          )}
+        </Tooltip>
+      );
+    }
+    return (
+      <DisabledActionTooltip label={NO_SCORE_PERMISSION_LABEL} isFullWidth>
+        {scoreControl}
+      </DisabledActionTooltip>
+    );
+  })();
 
   return (
     <Form {...form} formState={fieldState}>
@@ -558,16 +587,7 @@ export function AnnotationScoreRow({
           {/* data-score-control wraps only the value control so
                               keyboard 1-9 scoring targets it, not the in-row
                               comment or score actions. */}
-          {!canSaveScores ? (
-            <DisabledActionTooltip
-              label={NO_SCORE_PERMISSION_LABEL}
-              isFullWidth
-            >
-              {scoreControl}
-            </DisabledActionTooltip>
-          ) : (
-            scoreControl
-          )}
+          {renderedScoreControl}
           {locked ? (
             <p className="text-muted-foreground mt-1 text-xs">
               Saved scores cannot be edited in this project.

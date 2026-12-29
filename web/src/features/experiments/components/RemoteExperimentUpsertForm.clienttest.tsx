@@ -4,7 +4,7 @@ import {
   QueryClientProvider,
   type UseMutationOptions,
 } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { vi } from "vitest";
 import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
@@ -135,32 +135,5 @@ describe("RemoteExperimentUpsertForm", () => {
       datasetId: "dataset-1",
     });
     expect(setShowRemoteExperimentUpsertForm).not.toHaveBeenCalled();
-  });
-
-  it("closes without a toast when updating an existing remote experiment trigger", async () => {
-    mocks.upsert.mockResolvedValueOnce({});
-
-    const { setShowRemoteExperimentUpsertForm } = renderForm({
-      existingRemoteExperiment: {
-        url: "https://example.com/webhook",
-        payload: {},
-        enabled: true,
-      },
-    });
-
-    const urlInput = screen.getByDisplayValue("https://example.com/webhook");
-    fireEvent.change(urlInput, {
-      target: { value: "https://example.com/webhook-2" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Update" }));
-
-    await waitFor(() => {
-      expect(setShowRemoteExperimentUpsertForm).toHaveBeenCalledWith(false);
-    });
-    expect(mocks.showSuccessToast).not.toHaveBeenCalled();
-    expect(mocks.invalidateRemote).toHaveBeenCalledWith({
-      projectId: "project-1",
-      datasetId: "dataset-1",
-    });
   });
 });

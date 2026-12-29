@@ -1764,11 +1764,31 @@ describe("unified annotation targets", () => {
       minValue: 1,
       maxValue: 5,
     };
+    const textConfig = {
+      ...defaultConfig,
+      id: "feedback",
+      name: "Feedback",
+      dataType: "TEXT" as const,
+      categories: null,
+    };
+    const savedTextScore = {
+      ...serverQualityScore(),
+      id: "saved-feedback",
+      configId: "feedback",
+      name: "Feedback",
+      dataType: "TEXT" as const,
+      value: 0,
+      stringValue: "Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6",
+      comment: null,
+      observationId: null,
+      traceId: "trace-1",
+      metadata: "{}",
+    };
 
     renderContent(
       <AnnotationForm
         scoreTarget={{ type: "trace", traceId: "trace-1" }}
-        serverScores={[]}
+        serverScores={[savedTextScore]}
         scoreMetadata={{ projectId: "project", queueId: "queue-1" }}
         analyticsData={{
           type: "trace",
@@ -1777,7 +1797,7 @@ describe("unified annotation targets", () => {
         }}
         configSelection={{
           mode: "fixed",
-          configs: [defaultConfig, numericConfig],
+          configs: [defaultConfig, numericConfig, textConfig],
         }}
       />,
     );
@@ -1796,9 +1816,29 @@ describe("unified annotation targets", () => {
         name: "You don't have permission to create scores.",
       }),
     ).toBeInTheDocument();
+    fireEvent.blur(tooltipTrigger);
+
+    // Saved free-text scores stay read-only without a blocking overlay so
+    // viewers can still scroll and select long values.
+    const textInput = screen.getByRole("textbox");
+    expect(textInput).toHaveAttribute("readonly");
+    expect(textInput).not.toBeDisabled();
+    expect(
+      textInput
+        .closest("[data-score-control]")
+        ?.parentElement?.querySelector(".cursor-not-allowed"),
+    ).toBeNull();
+    fireEvent.focus(textInput);
+    expect(
+      await screen.findByRole("tooltip", {
+        name: "You don't have permission to create scores.",
+      }),
+    ).toBeInTheDocument();
+    fireEvent.blur(textInput);
 
     fireEvent.keyDown(window, { key: "1" });
     expect(mocks.create).not.toHaveBeenCalled();
+    expect(mocks.update).not.toHaveBeenCalled();
   });
 
   it("disables Add score with a permission tooltip in selectable mode without scores:save", async () => {
