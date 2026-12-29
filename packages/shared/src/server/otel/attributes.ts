@@ -42,6 +42,7 @@ export enum LangfuseOtelSpanAttributes {
   // but have a new assignment
   TRACE_COMPAT_USER_ID = "langfuse.user.id",
   TRACE_COMPAT_SESSION_ID = "langfuse.session.id",
+  TRACE_COMPAT_PUBLIC = "langfuse.public",
 
   // Experiment attributes
   EXPERIMENT_ID = "langfuse.experiment.id",

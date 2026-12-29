@@ -8,6 +8,7 @@ import {
 } from "@langfuse/shared/src/server";
 import { z } from "zod";
 import { ForbiddenError } from "@langfuse/shared";
+import { canPublishTraces } from "@/src/features/public-api/server/tracePublishing";
 import { env } from "@/src/env.mjs";
 import {
   gunzipOtelRequestBody,
@@ -34,7 +35,7 @@ export default withMiddlewares({
     responseSchema: z.any(),
     rateLimitResource: "ingestion",
     allowGatewayIngestionToken: true,
-    fn: async ({ req, res, auth }) => {
+    fn: async ({ req, res, auth, ctx }) => {
       // Check if ingestion is suspended due to usage threshold
       if (auth.scope.isIngestionSuspended) {
         throw new ForbiddenError(
@@ -122,6 +123,10 @@ export default withMiddlewares({
         body,
         contentType,
         encodedBodyBytes,
+        canPublishTraces: canPublishTraces({
+          ctx,
+          projectId: auth.scope.projectId,
+        }),
         config: {
           projectId: auth.scope.projectId,
           publicKey: auth.scope.publicKey,

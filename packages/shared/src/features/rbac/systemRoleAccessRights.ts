@@ -182,7 +182,7 @@ export const systemRoleAccessRights: Record<SystemRole, SystemRoleDefinition> =
       id: "APPLICATION",
       name: "Application",
       description:
-        "Send traces and fetch prompts and skills for your application.",
+        "Send traces, make them public, and fetch prompts and skills for your application.",
       policies: [
         allow("project", [
           "traces:create",
@@ -191,6 +191,7 @@ export const systemRoleAccessRights: Record<SystemRole, SystemRoleDefinition> =
           "project:read",
           "prompts:read",
           "skills:read",
+          "objects:publish",
         ]),
       ],
       tags: ["principal:apiKey", "owner:organization", "owner:project"],

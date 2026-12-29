@@ -1273,7 +1273,7 @@ export class OtelIngestionProcessor {
   ): boolean | undefined {
     const value =
       attributes?.[LangfuseOtelSpanAttributes.TRACE_PUBLIC] ??
-      attributes?.["langfuse.public"];
+      attributes?.[LangfuseOtelSpanAttributes.TRACE_COMPAT_PUBLIC];
 
     if (value == null) return;
     return value === true || value === "true";
