@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
 import { type Job } from "bullmq";
 import {
   afterAll,
+  afterEach,
   beforeEach,
   describe,
   expect,
@@ -26,6 +28,7 @@ import {
   type TranscriptStorage,
 } from "@langfuse/shared/src/server";
 import { prisma } from "@langfuse/shared/src/db";
+import type { env as SharedEnv } from "@langfuse/shared/src/env";
 import { env } from "../../env";
 import { ACKNOWLEDGE_RECORDING_SCRIPT } from "../../features/eventsDispatch/readiness";
 import {
@@ -39,6 +42,7 @@ import {
   sessionMaps,
 } from "../../features/eventsDispatch/session/recording";
 import { sessionDispatchConfig } from "../../features/eventsDispatch/session/config";
+import { SESSION_EXPERIMENT_MARKER } from "../../features/eventsDispatch/session/experiment";
 import { eventsDispatchQueueProcessor } from "../eventsDispatchQueue";
 
 // Keys share the local Redis, so each run uses its own project. Shared code
@@ -113,9 +117,16 @@ trace.setGlobalTracerProvider(
   }),
 );
 
+// The copy that shared code reads; an ESM import resolves to another one.
+const sharedEnv = createRequire(import.meta.url)("@langfuse/shared/src/env")
+  .env as typeof SharedEnv;
+
 const originals = {
   region: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
   eventsDispatch: env.LANGFUSE_EVENTS_DISPATCH_ENABLED,
+  experimentRate:
+    env.LANGFUSE_EVENTS_DISPATCH_SESSION_SAMPLING_RATE_EXPERIMENTAL,
+  allowlist: sharedEnv.LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS,
 };
 const MINUTE_MS = 60_000;
 const member = (traceId: string) => JSON.stringify([projectId, traceId]);
@@ -134,6 +145,17 @@ const readSessionPending = async (sessionId: string) => {
   );
   return value === null ? null : JSON.parse(value);
 };
+
+/** Values recorded for one `langfuse.session_dispatch` distribution. */
+const sessionDispatchValues = (metric: string, tags?: Record<string, string>) =>
+  vi
+    .mocked(recordDistribution)
+    .mock.calls.filter(
+      ([name, , callTags]) =>
+        name === `langfuse.session_dispatch.${metric}` &&
+        JSON.stringify(callTags) === JSON.stringify(tags),
+    )
+    .map(([, value]) => value);
 
 /** Record ingestion activity; acknowledge removes pending state as the dispatcher does after enqueueing. */
 async function recordAndAcknowledge(traceIds: string[], acknowledge = true) {
@@ -213,7 +235,10 @@ const job = (
     opts: {},
   }) as unknown as Job<TQueueJobTypes[QueueName.EventsDispatch]>;
 
-const sessionJob = (sessionIds: string[]) =>
+const sessionJob = (
+  sessionIds: string[],
+  ruleIds: Record<string, string[]> = {},
+) =>
   ({
     name: QueueJobs.EventsDispatchSessionJob,
     data: {
@@ -227,7 +252,7 @@ const sessionJob = (sessionIds: string[]) =>
           minStart: 1_000_000,
           maxStart: 1_000_000,
           revision: "r1",
-          ruleIds: ["session-rule"],
+          ruleIds: ruleIds[sessionId] ?? ["session-rule"],
           failedCount: 0,
           serializedEventBytes: 100,
         })),
@@ -236,15 +261,17 @@ const sessionJob = (sessionIds: string[]) =>
     opts: {},
   }) as unknown as Job<TQueueJobTypes[QueueName.EventsDispatch]>;
 
-/** The read yields one message row for each listed session, or `rowCounts` rows; other sessions have no rows. */
-function mockSessionReads(
+type SessionRows = [
   withRows: string[],
-  rowCounts: Record<string, number> = {},
-  rowOverrides: Record<
+  rowCounts?: Record<string, number>,
+  rowOverrides?: Record<
     string,
     (index: number) => Partial<EventsDispatchEventRow>
-  > = {},
-) {
+  >,
+];
+
+/** One active rule for the job's sessions, and their rows. */
+function mockSessionReads(...rows: SessionRows) {
   vi.mocked(
     prisma.evaluationRuleEvaluatorAssignment.findMany,
   ).mockResolvedValueOnce([
@@ -255,6 +282,13 @@ function mockSessionReads(
       evaluationRule: { id: "session-rule", delay: null },
     },
   ] as never);
+  mockSessionRows(...rows);
+}
+
+/** The read yields one message row for each listed session, or `rowCounts` rows; other sessions have no rows. */
+function mockSessionRows(
+  ...[withRows, rowCounts = {}, rowOverrides = {}]: SessionRows
+) {
   vi.mocked(getEventsDispatchSessionEventStream).mockImplementation(
     async function* (sessions) {
       for (const { projectId, sessionId } of sessions) {
@@ -303,6 +337,12 @@ describe("events dispatch consumer", () => {
       jsonLength: 10,
       key: "stored.json",
     });
+  });
+
+  afterEach(() => {
+    env.LANGFUSE_EVENTS_DISPATCH_SESSION_SAMPLING_RATE_EXPERIMENTAL =
+      originals.experimentRate;
+    sharedEnv.LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS = originals.allowlist;
   });
 
   afterAll(async () => {
@@ -512,6 +552,78 @@ describe("events dispatch consumer", () => {
     );
   });
 
+  it("reads and assembles experiment sessions within the limits, without storing them or starting an eval, until the rate is 0", async () => {
+    const limited = ["crowded", "heavy", "long"];
+    const sessionIds = ["marked", "marked-with-rule", ...limited];
+    const experimentJob = () =>
+      sessionJob(sessionIds, {
+        ...Object.fromEntries(
+          sessionIds.map((id) => [id, [SESSION_EXPERIMENT_MARKER]]),
+        ),
+        "marked-with-rule": ["session-rule", SESSION_EXPERIMENT_MARKER],
+      });
+    mockSessionRows(
+      sessionIds,
+      { crowded: sessionDispatchConfig.maxSessionRows + 1 },
+      {
+        heavy: () => ({
+          tool_definitions: {
+            search_orders: "x".repeat(sessionDispatchConfig.maxSessionBytes),
+          },
+        }),
+        long: () => ({
+          input: JSON.stringify([
+            { role: "user", content: "x".repeat(TRANSCRIPT_MAX_CHARACTERS) },
+          ]),
+        }),
+      },
+    );
+    // The rate alone runs session jobs, without any allowlisted project.
+    sharedEnv.LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS = [];
+    env.LANGFUSE_EVENTS_DISPATCH_SESSION_SAMPLING_RATE_EXPERIMENTAL = 1;
+
+    expect(await eventsDispatchQueueProcessor(experimentJob())).toEqual({
+      built: 2,
+      too_large: 3,
+    });
+    expect(
+      sessionIdsOf(vi.mocked(getEventsDispatchSessionEventStream).mock.calls),
+    ).toEqual([sessionIds]);
+    // Load is measured like that of any other session: one read, every session's
+    // rows, and the assembly of those within the row and byte limits.
+    const readDurations = () =>
+      sessionDispatchValues("read_duration_ms", { query: "payload" });
+    expect(readDurations()).toHaveLength(1);
+    expect(sessionDispatchValues("observations")).toEqual([
+      1,
+      1,
+      sessionDispatchConfig.maxSessionRows + 1,
+      1,
+      1,
+    ]);
+    expect(sessionDispatchValues("assembly_duration_ms")).toHaveLength(3);
+    expect(sessionDispatchValues("transcript_json_characters")).toHaveLength(3);
+    vi.mocked(recordDistribution).mockClear();
+
+    // An allowlisted project keeps the consumer running at a rate of 0.
+    sharedEnv.LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS = originals.allowlist;
+    env.LANGFUSE_EVENTS_DISPATCH_SESSION_SAMPLING_RATE_EXPERIMENTAL = 0;
+    expect(await eventsDispatchQueueProcessor(experimentJob())).toEqual({
+      skipped: sessionIds.length,
+    });
+    expect(getEventsDispatchSessionEventStream).toHaveBeenCalledTimes(1);
+    expect(readDurations()).toEqual([]);
+    expect(sessionDispatchValues("observations")).toEqual([]);
+    expect(sessionDispatchValues("assembly_duration_ms")).toEqual([]);
+
+    expect(
+      prisma.evaluationRuleEvaluatorAssignment.findMany,
+    ).not.toHaveBeenCalled();
+    expect(inputStorage.put).not.toHaveBeenCalled();
+    expect(prisma.jobExecution.upsert).not.toHaveBeenCalled();
+    expect(judgeAdd).not.toHaveBeenCalled();
+  });
+
   it("leaves internal-environment rows out of a mixed session's transcript", async () => {
     mockSessionReads(
       ["mixed"],
@@ -601,24 +713,15 @@ describe("events dispatch consumer", () => {
       sessionJob(["first", "crowded", "oversized"]),
     );
 
-    const values = (metric: string, tags?: Record<string, string>) =>
-      vi
-        .mocked(recordDistribution)
-        .mock.calls.filter(
-          ([name, , callTags]) =>
-            name === `langfuse.session_dispatch.${metric}` &&
-            JSON.stringify(callTags) === JSON.stringify(tags),
-        )
-        .map(([, value]) => value);
-    expect(values("observations")).toEqual([1, crowdedRows, 1]);
-    expect(values("assembly_duration_ms")).toEqual([40, 40]);
+    expect(sessionDispatchValues("observations")).toEqual([1, crowdedRows, 1]);
+    expect(sessionDispatchValues("assembly_duration_ms")).toEqual([40, 40]);
     // One millisecond per row; the first session's assembly ran inside the read.
-    expect(values("read_duration_ms", { query: "payload" })).toEqual([
-      crowdedRows + 2,
-    ]);
+    expect(
+      sessionDispatchValues("read_duration_ms", { query: "payload" }),
+    ).toEqual([crowdedRows + 2]);
     // An oversized transcript is measured although nothing is stored for it.
     expect(inputStorage.put).toHaveBeenCalledTimes(1);
-    const characters = values("transcript_json_characters");
+    const characters = sessionDispatchValues("transcript_json_characters");
     expect(characters).toHaveLength(2);
     expect(characters[1]).toBeGreaterThan(TRANSCRIPT_MAX_CHARACTERS);
   });

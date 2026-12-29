@@ -269,6 +269,7 @@ pub(super) fn finalize_inner(
             None => row.output = Some(reference),
         }
     }
+    let returns_session_ids = session_activity_ids.is_some();
     let trace_activity_ids = id_set(trace_activity_ids);
     let session_activity_ids = id_set(session_activity_ids);
     let events: Vec<FinalizedOtelEvent> = rows
@@ -279,6 +280,9 @@ pub(super) fn finalize_inner(
             let weighed = trace_activity_ids.contains(&row.row.trace_id)
                 || session_id.is_some_and(|id| session_activity_ids.contains(id));
             let serialized_event_bytes = weighed.then(|| row.row.estimated_dispatch_bytes() as f64);
+            let session_id = session_id
+                .filter(|_| returns_session_ids)
+                .map(str::to_owned);
             let environment = row.row.environment.clone();
             let trace_id = row.row.trace_id.clone();
             let span_id = row.row.span_id.clone();
@@ -294,6 +298,7 @@ pub(super) fn finalize_inner(
                 start_time_iso: row.start_time_iso,
                 environment,
                 serialized_event_bytes,
+                session_id,
             })
         })
         .collect::<NativeResult<Vec<_>>>()?;
