@@ -17,6 +17,16 @@ export function hasUnstorableYear(dateTime: string): boolean {
   return /^[+-]\d{6}-/.test(dateTime);
 }
 
+/**
+ * An OTLP trace/span id as the hex string it is stored under. Use
+ * getOtelIdRejectionReason first for input that may not be an id.
+ */
+export function parseOtelId(data: any): string {
+  // JS SDK sends IDs already in hex strings
+  // Python SDK sends Int array
+  return typeof data === "string" ? data : Buffer.from(data).toString("hex");
+}
+
 export type OtelIdRejectionReason = "absent" | "not_an_id";
 
 /**
