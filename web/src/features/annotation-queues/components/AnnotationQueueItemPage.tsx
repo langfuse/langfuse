@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { Card } from "@/src/components/ui/card";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import { api } from "@/src/utils/api";
+import { api, reportNonTrpcError } from "@/src/utils/api";
 import {
   AnnotationQueueStatus,
   AnnotationQueueObjectType,
@@ -18,6 +18,7 @@ import {
   type QueueRunDependencies,
 } from "../state/annotationQueueRun";
 import { Button } from "@/src/components/ui/button";
+import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import { KeyboardShortcut } from "@/src/components/design-system/KeyboardShortcut/KeyboardShortcut";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import {
@@ -99,7 +100,10 @@ function AnnotationQueueRunLoader({
     isActive: () =>
       queryClient.getQueryCache().find({ queryKey })?.isActive() ?? false,
     loadItem: (itemId) =>
-      utils.annotationQueueItems.byId.fetch({ projectId, itemId }),
+      utils.annotationQueueItems.byId.fetch(
+        { projectId, itemId },
+        { meta: { silentAllErrors: true } },
+      ),
     loadNext: async (seenItemIds) => {
       const item = await fetchNext.mutateAsync({
         queueId: annotationQueueId,
@@ -144,7 +148,16 @@ function AnnotationQueueRunLoader({
   };
   const bootstrap = useQuery({
     queryKey,
-    queryFn: ({ signal }) => run.actions.start(dependencies, signal),
+    queryFn: async ({ signal }) => {
+      try {
+        return await run.actions.start(dependencies, signal);
+      } catch (error) {
+        if (!signal.aborted) {
+          reportNonTrpcError(error, "annotation-queues");
+        }
+        throw error;
+      }
+    },
     enabled: sessionReady,
     staleTime: Infinity,
     gcTime: 0,
@@ -152,15 +165,20 @@ function AnnotationQueueRunLoader({
     refetchOnMount: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    meta: { toastOperation: "annotation_queue.load" },
+    meta: { silentAllErrors: true },
   });
   if (bootstrap.isPending)
     return <div className="bg-skeleton h-full w-full rounded-md" />;
   if (bootstrap.isError) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3">
-        <p>Unable to load the annotation queue.</p>
-        <Button onClick={() => bootstrap.refetch()}>Try again</Button>
+      <div className="flex h-full items-center justify-center p-6">
+        <InlineErrorState
+          message="Couldn't load the annotation queue."
+          onRetry={() => {
+            bootstrap.refetch();
+          }}
+          isRetrying={bootstrap.isFetching}
+        />
       </div>
     );
   }

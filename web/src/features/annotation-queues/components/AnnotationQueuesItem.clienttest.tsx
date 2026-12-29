@@ -31,6 +31,7 @@ const {
   complete,
   refreshItems,
   refreshQueue,
+  reportNonTrpcError,
   queueFields,
   items,
 } = vi.hoisted(() => ({
@@ -45,6 +46,7 @@ const {
   complete: vi.fn(),
   refreshItems: vi.fn(),
   refreshQueue: vi.fn(),
+  reportNonTrpcError: vi.fn(),
   queueFields: { configs: [] as { id: string; name: string }[] },
   items: new Map<string, Record<string, unknown>>(),
 }));
@@ -72,6 +74,7 @@ vi.mock("@/src/features/scores/lib/keyboardShortcuts", () => ({
 vi.mock("@/src/utils/api", async () => {
   const { useQuery } = await import("@tanstack/react-query");
   return {
+    reportNonTrpcError,
     api: {
       useUtils: () => ({
         annotationQueueItems: {
@@ -182,6 +185,7 @@ beforeEach(() => {
   complete.mockReset();
   refreshItems.mockReset();
   refreshQueue.mockReset();
+  reportNonTrpcError.mockReset();
   queueFields.configs = [];
   refreshQueue.mockImplementation(() =>
     Promise.resolve({
@@ -455,4 +459,43 @@ it("selects a direct observation item once and preserves reviewer selection on r
   items.set("first-item", { ...items.get("first-item") });
   rerender(view());
   expect(router.query.observation).toBeUndefined();
+});
+
+it("shows InlineErrorState, silences the bootstrap query toast, and reports frontend load errors once", async () => {
+  const loadError = new TypeError("history.replaceState failed");
+  router.query = { itemId: "first-item" };
+  router.replace.mockRejectedValueOnce(loadError);
+
+  const { queryClient } = render(
+    <AnnotationQueuesItem
+      projectId="project"
+      annotationQueueId="first"
+      itemId="first-item"
+    />,
+  );
+
+  expect(await screen.findByRole("status")).toHaveTextContent(
+    "Couldn't load the annotation queue.",
+  );
+  const bootstrapQuery = queryClient
+    .getQueryCache()
+    .getAll()
+    .find(
+      (query) =>
+        Array.isArray(query.queryKey) &&
+        query.queryKey[0] === "annotation-queue-run",
+    );
+  expect(bootstrapQuery?.meta).toEqual({ silentAllErrors: true });
+  expect(reportNonTrpcError).toHaveBeenCalledTimes(1);
+  expect(reportNonTrpcError).toHaveBeenCalledWith(
+    loadError,
+    "annotation-queues",
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByText("first-observation")).toBeVisible();
+  expect(
+    screen.queryByText("Couldn't load the annotation queue."),
+  ).not.toBeInTheDocument();
+  expect(reportNonTrpcError).toHaveBeenCalledTimes(1);
 });
