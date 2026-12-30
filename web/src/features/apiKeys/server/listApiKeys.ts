@@ -427,7 +427,7 @@ function pageWindow({
   return { skip: (page ?? 0) * limit, take: limit };
 }
 
-/** toApiKeyListRow names the key and flattens its role, null unless it has exactly one */
+/** toApiKeyListRow names the key and flattens its first role */
 function toApiKeyListRow({
   note,
   roleAssignments,
@@ -436,14 +436,8 @@ function toApiKeyListRow({
   return {
     ...apiKey,
     name: note,
-    role: soleRole(roleAssignments),
+    role: roleAssignments[0]?.systemRole ?? null,
   };
-}
-
-/** soleRole is the one role assigned, or null for none or several */
-function soleRole(roleAssignments: { systemRole: SystemRole }[]) {
-  if (roleAssignments.length !== 1) return null;
-  return roleAssignments[0]?.systemRole ?? null;
 }
 
 /** ListApiKeysInput is the org, the key scopes to list, an optional project narrowing, the filter and search text, the page and the sort */
