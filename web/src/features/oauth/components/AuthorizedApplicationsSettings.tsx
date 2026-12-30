@@ -3,15 +3,15 @@ import { createContext, use } from "react";
 
 import Header from "@/src/components/layouts/header";
 import { TableCard } from "@/src/components/TableCard/TableCard";
+import { Button } from "@/src/components/design-system/Button/Button";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
-import { type AsyncTableData } from "@/src/components/design-system/table/Table";
-import { createButtonTableColumn } from "@/src/components/design-system/table/columns/createButtonTableColumn";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
+import { toAsyncTableData } from "@/src/components/table/toAsyncTableData";
 import {
   ACCESS_LABELS,
   groupSections,
@@ -58,19 +58,22 @@ function TwoLines({ value, detail }: { value: string; detail: string }) {
   );
 }
 
-/** OpenPermissionsContext lets a row's permissions button open the page's permissions dialog. */
-const OpenPermissionsContext = createContext<
-  ((opener: HTMLElement, application: Application) => void) | null
->(null);
+/** ApplicationActions lets a row open the page's dialogs for its application. */
+const ApplicationActions = createContext<{
+  openPermissions: (opener: HTMLElement, application: Application) => void;
+  openRevoke: (application: Application) => void;
+} | null>(null);
 
 /** PermissionsButton shows an application's access and opens its permissions. */
 function PermissionsButton({ application }: { application: Application }) {
-  const openPermissions = use(OpenPermissionsContext);
+  const actions = use(ApplicationActions);
   const sections = groupSections(application.scopes);
   return (
     <button
       type="button"
-      onClick={(event) => openPermissions?.(event.currentTarget, application)}
+      onClick={(event) =>
+        actions?.openPermissions(event.currentTarget, application)
+      }
       aria-haspopup="dialog"
       className="group/permissions focus-visible:ring-ring flex min-w-0 items-center gap-2 rounded-sm text-left outline-none focus-visible:ring-2"
     >
@@ -107,6 +110,19 @@ function PermissionsDialog({ application }: { application: Application }) {
         />
       </div>
     </Dialog>
+  );
+}
+
+function RevokeButton({ application }: { application: Application }) {
+  const actions = use(ApplicationActions);
+  return (
+    <Button
+      text="Revoke"
+      size="sm"
+      variant="outline"
+      icon={Trash}
+      onClick={() => actions?.openRevoke(application)}
+    />
   );
 }
 
@@ -163,16 +179,17 @@ const columns = [
         "When it last renewed its access, which it does every few minutes while in use.",
     },
   }),
+  createTableColumn<Application, string>({
+    id: "revoke",
+    header: "",
+    size: 110,
+    cellClassName: "text-right",
+    enableResizing: false,
+    accessorFn: (row) => row.id,
+    loadingCell: <div className="bg-skeleton h-7 w-16 rounded-md" />,
+    renderCell: (_, { row }) => <RevokeButton application={row.original} />,
+  }),
 ];
-
-function tableData(list: {
-  data?: { applications: Application[] };
-  error: { message: string } | null;
-}): AsyncTableData<Application[]> {
-  if (list.data) return { status: "success", data: list.data.applications };
-  if (list.error) return { status: "error", error: list.error.message };
-  return { status: "loading" };
-}
 
 /**
  * AuthorizedApplicationsSettings lists the tools the user authorized with
@@ -198,49 +215,38 @@ export function AuthorizedApplicationsSettings() {
         renderDialog={({ state }) => <PermissionsDialog application={state} />}
       >
         {({ openDialogFrom }) => (
-          <OpenPermissionsContext value={openDialogFrom}>
-            <ConfirmationDialogController<Application>
-              title={(application) =>
-                `Revoke ${application.clientName}'s access to ${application.organization.name}?`
-              }
-              text="It loses access now on every device where you signed in. To use it again, sign in from the application."
-              confirmLabel="Revoke"
-              variant="destructive"
-              noCapture
-              loading={revoke.isPending}
-              onConfirm={async (application) => {
-                await revoke.mutateAsync({
-                  applicationId: application.applicationId,
-                  organizationId: application.organization.id,
-                });
-              }}
-            >
-              {({ openDialog }) => (
+          <ConfirmationDialogController<Application>
+            title={(application) =>
+              `Revoke ${application.clientName}'s access to ${application.organization.name}?`
+            }
+            text="It loses access now on every device where you signed in. To use it again, sign in from the application."
+            confirmLabel="Revoke"
+            variant="destructive"
+            noCapture
+            loading={revoke.isPending}
+            onConfirm={async (application) => {
+              await revoke.mutateAsync({
+                applicationId: application.applicationId,
+                organizationId: application.organization.id,
+              });
+            }}
+          >
+            {({ openDialog }) => (
+              <ApplicationActions
+                value={{
+                  openPermissions: openDialogFrom,
+                  openRevoke: openDialog,
+                }}
+              >
                 <TableCard<Application>
                   tableName="oauth-authorized-applications"
-                  columns={[
-                    ...columns,
-                    createButtonTableColumn<Application, string>({
-                      id: "revoke",
-                      header: "",
-                      size: 110,
-                      cellClassName: "text-right",
-                      accessorFn: (row) => row.id,
-                      getButton: ({ row }) => ({
-                        text: "Revoke",
-                        variant: "outline",
-                        icon: Trash,
-                        disabled: revoke.isPending,
-                        onClick: () => openDialog(row.original),
-                      }),
-                    }),
-                  ]}
-                  data={tableData(list)}
+                  columns={columns}
+                  data={toAsyncTableData(list, list.data?.applications)}
                   noResultsMessage="No applications are authorized"
                 />
-              )}
-            </ConfirmationDialogController>
-          </OpenPermissionsContext>
+              </ApplicationActions>
+            )}
+          </ConfirmationDialogController>
         )}
       </DialogController>
     </div>
