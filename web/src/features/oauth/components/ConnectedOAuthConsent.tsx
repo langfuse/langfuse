@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/router";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { z } from "zod";
 
 import { Form } from "@/src/components/design-system/Form/Form";
@@ -25,7 +25,6 @@ import {
   type ConsentRequest,
 } from "@/src/features/oauth/server/consent";
 import { type InteractionErrorCode } from "@/src/features/oauth/server/http";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 
 const ERROR_MESSAGES: Record<InteractionErrorCode, string> = {
   expired:
@@ -181,18 +180,6 @@ function ConsentForm({
   const organizations = (session.data?.user?.organizations ?? []).map(
     (organization) => ({ value: organization.id, label: organization.name }),
   );
-  const capture = usePostHogClientCapture();
-  const funnel = {
-    clientTrust: request.trust,
-    requestedScopeCount: request.scopes.length,
-    organizationCount: organizations.length,
-  };
-  const hasCapturedViewRef = useRef(false);
-  useEffect(() => {
-    if (hasCapturedViewRef.current) return;
-    hasCapturedViewRef.current = true;
-    capture("oauth_consent:view", funnel);
-  });
   // With a single organization there is nothing to pick.
   const organizationId =
     pickedOrganizationId ||
@@ -264,17 +251,8 @@ function ConsentForm({
               organizationId,
               scopes,
             )}
-            onAuthorize={() => {
-              capture("oauth_consent:approve", {
-                ...funnel,
-                grantedScopeCount: scopes.length,
-              });
-              send({ approve: true, organizationId, scopes });
-            }}
-            onCancel={() => {
-              capture("oauth_consent:deny", funnel);
-              send({ approve: false });
-            }}
+            onAuthorize={() => send({ approve: true, organizationId, scopes })}
+            onCancel={() => send({ approve: false })}
           />
         </OAuthConsentCard.Footer>
       </OAuthConsentCard.Panel>

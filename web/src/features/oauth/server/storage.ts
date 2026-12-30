@@ -124,22 +124,7 @@ export async function createGrant(params: {
 }
 
 /** RevocationReason is why a connection ended, recorded with it. */
-type RevocationReason =
-  | "user"
-  | "client"
-  | "refresh_reuse"
-  | "code_reuse"
-  | "membership_removed"
-  | "user_deleted";
-
-type RevocationActor = { userId: string } | { apiKeyId: string };
-
-const GRANT_RECORD_SELECT = {
-  id: true,
-  scopes: true,
-  client: { select: { clientId: true } },
-  organizationMembership: { select: { userId: true, orgId: true } },
-} satisfies Prisma.OAuthGrantSelect;
+type RevocationReason = "user" | "client" | "refresh_reuse" | "code_reuse";
 
 /** providerRevocationReason is why the provider ends a grant: a reused code or refresh token at the token endpoint, or the client revoking a token. */
 function providerRevocationReason(): RevocationReason {
@@ -150,77 +135,50 @@ function providerRevocationReason(): RevocationReason {
     : "refresh_reuse";
 }
 
-/** recordRevocation audits and counts one ended connection; the actor defaults to the user who granted it. */
-async function recordRevocation(
-  grant: Prisma.OAuthGrantGetPayload<{ select: typeof GRANT_RECORD_SELECT }>,
-  reason: RevocationReason,
-  actor: RevocationActor | undefined,
-  db: typeof prisma | Prisma.TransactionClient = prisma,
-): Promise<void> {
-  const { userId, orgId } = grant.organizationMembership;
-  const clientId = grant.client.clientId;
-  recordIncrement("langfuse.oauth.grant.revoked", 1, { reason });
-  if (reason === "refresh_reuse" || reason === "code_reuse") {
-    logger.warn("OAuth connection revoked for a reused credential", {
-      grantId: grant.id,
-      reason,
-      clientId,
-      userId,
-      orgId,
-    });
-  }
-  await auditLog(
-    {
-      ...(actor ?? { userId }),
-      orgId,
-      resourceType: "oauthGrant",
-      resourceId: grant.id,
-      action: "delete",
-      before: { clientId, userId, scopes: grant.scopes },
-      after: { reason },
-    },
-    db,
-  );
-}
-
 /**
- * revokeGrant ends a connection: it is deleted with its tokens and recorded
- * once, by the call that deleted it.
+ * revokeGrant ends a connection: it is deleted with its tokens and audited
+ * once, with the reason, by the call that deleted it. The actor defaults to
+ * the user who granted it, as when the client revokes it or reuses a token.
  */
 export async function revokeGrant(
   grantId: string,
-  actor?: RevocationActor,
+  actor?: { userId: string } | { apiKeyId: string },
   reason: RevocationReason = actor ? "user" : providerRevocationReason(),
 ): Promise<void> {
   const grant = await prisma.oAuthGrant.findUnique({
     where: { id: grantId },
-    select: GRANT_RECORD_SELECT,
+    select: {
+      scopes: true,
+      client: { select: { clientId: true } },
+      organizationMembership: { select: { userId: true, orgId: true } },
+    },
   });
   if (!grant) return;
   const { count } = await prisma.oAuthGrant.deleteMany({
     where: { id: grantId },
   });
   if (count === 0) return;
-  await recordRevocation(grant, reason, actor);
-}
-
-/**
- * recordEndingConnections records, within the transaction that removes a
- * member or a user, the connections that removal deletes by cascade.
- */
-export async function recordEndingConnections(
-  tx: Prisma.TransactionClient,
-  member: { userId: string; orgId?: string },
-  actor: RevocationActor,
-  reason: "membership_removed" | "user_deleted",
-): Promise<void> {
-  const grants = await tx.oAuthGrant.findMany({
-    where: { organizationMembership: member },
-    select: GRANT_RECORD_SELECT,
-  });
-  for (const grant of grants) {
-    await recordRevocation(grant, reason, actor, tx);
+  const { userId, orgId } = grant.organizationMembership;
+  const clientId = grant.client.clientId;
+  recordIncrement("langfuse.oauth.grant.revoked", 1, { reason });
+  if (reason === "refresh_reuse" || reason === "code_reuse") {
+    logger.warn("OAuth connection revoked for a reused credential", {
+      grantId,
+      reason,
+      clientId,
+      userId,
+      orgId,
+    });
   }
+  await auditLog({
+    ...(actor ?? { userId }),
+    orgId,
+    resourceType: "oauthGrant",
+    resourceId: grantId,
+    action: "delete",
+    before: { clientId, userId, scopes: grant.scopes },
+    after: { reason },
+  });
 }
 
 /** Grants: createGrant made the row, with its organization membership, scopes and resources; the provider saves its copy into it. */

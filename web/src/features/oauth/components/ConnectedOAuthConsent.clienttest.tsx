@@ -13,16 +13,13 @@ import {
   type ConsentRequest,
 } from "@/src/features/oauth/server/consent";
 
-const { session, push, capture } = vi.hoisted(() => ({
+const { session, push } = vi.hoisted(() => ({
   session: {
     organizations: [] as { id: string; name: string }[],
     canCreateOrganizations: true,
   },
   push: vi.fn(),
-  capture: vi.fn(),
 }));
-
-vi.mock("posthog-js/react", () => ({ usePostHog: () => ({ capture }) }));
 
 vi.mock("next-auth/react", () => ({
   useSession: () => ({
@@ -91,7 +88,6 @@ const sortScopes = (decision: ConsentDecision) =>
 beforeEach(() => {
   session.organizations = ONE_ORG;
   push.mockReset();
-  capture.mockReset();
 });
 
 afterEach(() => {
@@ -164,27 +160,6 @@ describe("OAuth consent page", () => {
         scopes: ["prompts:read", "traces:read"],
       },
     ]);
-  });
-
-  it("counts the consent as shown once and then approved, with no client names or scopes", async () => {
-    answer();
-    renderConsent();
-
-    fireEvent.click(await authorizeButton());
-
-    await waitFor(() => expect(push).toHaveBeenCalled());
-    const funnel = {
-      clientTrust: "unverified",
-      requestedScopeCount: 3,
-      organizationCount: 1,
-    };
-    expect(capture.mock.calls.map(([event, props]) => [event, props])).toEqual([
-      ["oauth_consent:view", funnel],
-      ["oauth_consent:approve", { ...funnel, grantedScopeCount: 2 }],
-    ]);
-    expect(JSON.stringify(capture.mock.calls)).not.toMatch(
-      /Claude|claude\.ai|localhost|prompts:|traces:|org-1/,
-    );
   });
 
   it("sets every section at once with the access picker, and still lets one section differ", async () => {
