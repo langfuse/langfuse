@@ -7,7 +7,7 @@ import {
 import { Prisma } from "@langfuse/shared/src/db";
 import { logger, recordIncrement } from "@langfuse/shared/src/server";
 import { createEvalSchedulerDeps, scheduleEvals } from "../scheduleEvals";
-import { prepareTraceDispatchRules } from "../../traceDispatch/traceDispatchRules";
+import { prepareTraceDispatchRules } from "../../eventsDispatch/trace/rules";
 import type { EvalRules } from "../fetchEvalRules";
 import {
   createMockSchedulerDeps,
@@ -34,7 +34,7 @@ vi.mock("@langfuse/shared/topics/server", () => ({
 vi.mock("../observationEval/createSchedulerDeps", () => ({
   createObservationEvalSchedulerDeps: mocks.createObservationDeps,
 }));
-vi.mock("../../traceDispatch/traceRuleRecording", () => ({
+vi.mock("../../eventsDispatch/trace/recording", () => ({
   recordTraceActivity: async (projectId: string, events: unknown) =>
     mocks.record(projectId, structuredClone(events)),
 }));

@@ -42,6 +42,9 @@ const trace = {
   userId: "customer-48291",
   observationCount: 5,
   latencyMs: 4260,
+  totalCost: 0,
+  usageDetails: {},
+  costDetails: {},
   scores: [],
 } satisfies TraceProps["trace"];
 
@@ -1903,6 +1906,9 @@ const inAppAgentTrace = {
   userId: "user-demo-analyst",
   observationCount: inAppAgentObservations.length,
   latencyMs: 205_058,
+  totalCost: 0,
+  usageDetails: {},
+  costDetails: {},
   scores: [],
 } satisfies TraceProps["trace"];
 
@@ -1914,6 +1920,9 @@ const researchCodingAgentTrace = {
   userId: "demo-user",
   observationCount: researchCodingAgentObservations.length,
   latencyMs: 87_347,
+  totalCost: 0,
+  usageDetails: {},
+  costDetails: {},
   scores: [],
 } satisfies TraceProps["trace"];
 
@@ -1925,6 +1934,9 @@ const implementationCodingAgentTrace = {
   userId: "demo-user",
   observationCount: implementationCodingAgentObservations.length,
   latencyMs: 167_662,
+  totalCost: 0,
+  usageDetails: {},
+  costDetails: {},
   scores: [],
 } satisfies TraceProps["trace"];
 
@@ -2017,6 +2029,9 @@ const manySimpleTurnsWorkflow: WorkflowFixture[] = Array.from(
         userId: null,
         observationCount: 1,
         latencyMs: 100,
+        totalCost: 0,
+        usageDetails: {},
+        costDetails: {},
         scores: [],
       },
       turnNumber,
@@ -2231,6 +2246,9 @@ const traces: TraceProps[] = [
       userId: null,
       observationCount: 0,
       latencyMs: 1000,
+      totalCost: 0,
+      usageDetails: {},
+      costDetails: {},
       scores: [],
     },
     turnNumber: 1,
@@ -2285,6 +2303,9 @@ const traces: TraceProps[] = [
       userId: null,
       observationCount: 1,
       latencyMs: null,
+      totalCost: 0,
+      usageDetails: {},
+      costDetails: {},
       scores: [],
     },
     turnNumber: 2,

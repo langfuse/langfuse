@@ -1,5 +1,4 @@
 /* eslint-disable @typescript-eslint/no-deprecated, @typescript-eslint/no-use-before-define -- Legacy UI usage retained during migration to design-system components. */
-import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus, X } from "@langfuse/icons";
@@ -9,6 +8,7 @@ import { z } from "zod";
 
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { Button } from "@/src/components/ui/button";
 import {
   DialogBody,
@@ -31,13 +31,17 @@ import { Input } from "@/src/components/ui/input";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { areDestinationUrlsEquivalent } from "@/src/features/automations/destinationUrl";
+import { useFormSubmission } from "@/src/features/form-validation/useFormSubmission";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import {
   WEB_CALLOUT_BLOCKED_HEADER_NAMES,
   WEB_CALLOUT_HEADER_NAME_PATTERN,
 } from "@/src/features/web-callouts/headerRules";
-import { api, type RouterOutputs } from "@/src/utils/api";
-import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
+import {
+  api,
+  reportTrpcErrorWithoutToast,
+  type RouterOutputs,
+} from "@/src/utils/api";
 import { ConnectedWebCalloutSettingsTable } from "./WebCalloutSettingsTable/ConnectedWebCalloutSettingsTable";
 
 type WebCalloutEndpoint = RouterOutputs["webCallouts"]["all"][number];
@@ -179,20 +183,8 @@ function WebCalloutEndpointDialog(props: {
           : "Callout endpoint created",
         description: "Web callout configuration was saved.",
       });
-      props.closeDialog();
     },
-    onError: (error) => {
-      showErrorToast(
-        "Failed to save callout endpoint",
-        error.message,
-        classifyTrpcToastError(
-          error,
-          props.endpoint
-            ? "web_callout_endpoint.update"
-            : "web_callout_endpoint.create",
-        ),
-      );
-    },
+    onError: (error) => reportTrpcErrorWithoutToast(error, "web-callouts"),
   });
 
   const form = useForm<WebCalloutFormValues>({
@@ -210,17 +202,25 @@ function WebCalloutEndpointDialog(props: {
     props.endpoint !== null &&
     !areDestinationUrlsEquivalent(currentUrl, props.endpoint.url);
 
-  const onSubmit = (values: WebCalloutFormValues) => {
-    upsertMutation.mutate({
-      projectId: props.projectId,
-      id: values.id,
-      name: values.name,
-      url: values.url,
-      enabled: values.enabled,
-      toastMessage: values.toastMessage,
-      requestHeaders: formValuesToRequestHeaders(values),
-    });
-  };
+  const submission = useFormSubmission(form, {
+    area: "web-callouts",
+    fallbackError: "Couldn't save the callout. Check the URL and try again.",
+    fieldPaths: { requestHeaders: null },
+    onSubmit: async (values) => {
+      await upsertMutation.mutateAsync({
+        projectId: props.projectId,
+        id: values.id,
+        name: values.name,
+        url: values.url,
+        enabled: values.enabled,
+        toastMessage: values.toastMessage,
+        requestHeaders: formValuesToRequestHeaders(values),
+      });
+    },
+    onAfterSubmitSuccess: () => {
+      props.closeDialog();
+    },
+  });
 
   return (
     <DialogContent size="lg">
@@ -245,7 +245,7 @@ function WebCalloutEndpointDialog(props: {
 
       <Form {...form}>
         <form
-          onSubmit={form.handleSubmit(onSubmit)}
+          onSubmit={submission.handleSubmit}
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
           <DialogBody className="min-h-0">
@@ -409,13 +409,14 @@ function WebCalloutEndpointDialog(props: {
                 Add header
               </Button>
             </div>
+            <FormError announce message={submission.formError} />
           </DialogBody>
 
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={props.closeDialog}>
               Cancel
             </Button>
-            <Button type="submit" loading={upsertMutation.isPending}>
+            <Button type="submit" loading={submission.isSubmitting}>
               Save endpoint
             </Button>
           </DialogFooter>

@@ -48,6 +48,7 @@ import {
   missingProjectError,
   enforceAuth,
 } from "@/src/features/public-api/server/enforceAuth";
+import { recordDroppedPublicFlags } from "@/src/features/traces/server/fns/recordDroppedPublicFlags";
 import { hasAccess } from "@/src/features/rbac/utils/checkAccess";
 import { type ProjectAction } from "@langfuse/shared/rbac";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
@@ -256,12 +257,22 @@ export default async function handler(
           authCtx,
           projectId,
         );
-
-        const result = await processEventBatch(
+        const publishable = dropUnauthorizedPublicFlags(
           authorized.batchForProcessing,
-          authCheck,
-          { attribution, maxInputBytes: config.api.bodyParser.sizeLimit },
+          authCtx,
+          projectId,
         );
+        recordDroppedPublicFlags({
+          route: INGESTION_ROUTE,
+          count: publishable.droppedCount,
+          projectId,
+          orgId: scope.orgId,
+        });
+
+        const result = await processEventBatch(publishable.batch, authCheck, {
+          attribution,
+          maxInputBytes: config.api.bodyParser.sizeLimit,
+        });
         result.errors = [
           ...result.errors,
           ...rejectedErrors,
@@ -436,6 +447,34 @@ function authorizeIngestionBatch(
     batchForProcessing.push(event);
   }
   return { batchForProcessing, rejectedErrors };
+}
+
+/** dropUnauthorizedPublicFlags removes the public flag from trace events when the context may not publish. */
+function dropUnauthorizedPublicFlags(
+  batch: unknown[],
+  ctx: AuthorizationContext,
+  projectId: string,
+): { batch: unknown[]; droppedCount: number } {
+  if (hasAccess({ ctx, projectId, action: "objects:publish" }))
+    return { batch, droppedCount: 0 };
+
+  let droppedCount = 0;
+  const withoutFlags = batch.map((event) => {
+    if (!isPublicTraceEvent(event)) return event;
+    droppedCount += 1;
+    return { ...event, body: { ...event.body, public: undefined } };
+  });
+  return { batch: withoutFlags, droppedCount };
+}
+
+/** isPublicTraceEvent reports whether an event asks to make its trace public. */
+function isPublicTraceEvent(
+  event: unknown,
+): event is { body: { public: true } } {
+  return (
+    eventTypeOf(event) === eventTypes.TRACE_CREATE &&
+    (event as { body?: { public?: unknown } | null }).body?.public === true
+  );
 }
 
 /** shouldSkipAuthz reports whether an event type writes nothing that needs authorizing. */
