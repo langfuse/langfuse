@@ -34,7 +34,14 @@ const ERROR_MESSAGES: Record<InteractionErrorCode, string> = {
 };
 
 /** whyBlocked says what the user still has to do before authorizing, or null. */
-function whyBlocked(organizationId: string, scopes: string[]): string | null {
+function whyBlocked(
+  organizationCount: number,
+  organizationId: string,
+  scopes: string[],
+): string | null {
+  if (organizationCount === 0) {
+    return "Create or join an organization to continue";
+  }
   if (organizationId === "") return "Select an organization to continue";
   if (scopes.length === 0) return "Grant at least one permission";
   return null;
@@ -125,7 +132,11 @@ function ConsentForm({
   const organizationId =
     pickedOrganizationId ||
     (organizations.length === 1 ? organizations[0]!.value : "");
-  const blockedReason = whyBlocked(organizationId, scopes);
+  const blockedReason = whyBlocked(
+    organizations.length,
+    organizationId,
+    scopes,
+  );
 
   const answer = async (decision: ConsentDecision) => {
     setPending(decision.approve ? "approve" : "deny");
@@ -169,6 +180,9 @@ function ConsentForm({
             organizations={organizations}
             value={organizationId}
             onValueChange={setOrganizationId}
+            canCreateOrganizations={
+              session.data?.user?.canCreateOrganizations ?? false
+            }
             description={
               request.scopes.includes(GATEWAY_SCOPE)
                 ? "Gateway requests use this organization's models and count towards your budget there."

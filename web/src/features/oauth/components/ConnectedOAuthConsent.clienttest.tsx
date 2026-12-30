@@ -13,6 +13,7 @@ import { type ConsentRequest } from "@/src/features/oauth/server/consent";
 const { session, push } = vi.hoisted(() => ({
   session: {
     organizations: [] as { id: string; name: string }[],
+    canCreateOrganizations: true,
   },
   push: vi.fn(),
 }));
@@ -24,6 +25,7 @@ vi.mock("next-auth/react", () => ({
       user: {
         email: "ada@example.com",
         organizations: session.organizations,
+        canCreateOrganizations: session.canCreateOrganizations,
       },
     },
   }),
@@ -196,6 +198,25 @@ describe("OAuth consent page", () => {
     expect(
       screen.getByText("Select an organization to continue"),
     ).toBeInTheDocument();
+  });
+
+  it("names a user's only organization instead of offering a picker", async () => {
+    answer();
+    renderConsent();
+    await authorizeButton();
+
+    expect(screen.getByText("Acme").closest("button")).toBeNull();
+  });
+
+  it("points a user without an organization to creating one", async () => {
+    session.organizations = [];
+    answer();
+    renderConsent();
+
+    expect(await authorizeButton()).toBeDisabled();
+    expect(
+      screen.getByRole("link", { name: "Create an organization" }),
+    ).toHaveAttribute("href", "/setup");
   });
 
   it("blocks authorizing when the user grants nothing", async () => {
