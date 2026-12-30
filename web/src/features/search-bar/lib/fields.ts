@@ -22,7 +22,7 @@ import {
   eventsTableCols,
   ObservationLevel,
   ObservationType,
-  type ColumnDefinition,
+  type UiColumnDefinition,
   type FilterState,
   type PredicateSource,
   type SingleValueOption,
@@ -138,7 +138,7 @@ export type FieldRegistry = {
   defaultSearchType: readonly TracingSearchType[];
   searchScopes: Readonly<Record<string, SearchScope>>;
   fields: readonly FieldDef[];
-  columns: readonly ColumnDefinition[];
+  columns: readonly UiColumnDefinition[];
   /** The shared predicate source the lowered filters are read against; null
    *  on views without one, whose lowerings carry no predicate. */
   predicateSource: PredicateSource | null;
@@ -247,7 +247,7 @@ const MAX_KNOWN_VALUES = 24;
  * as-is.
  */
 function knownValuesFromColumn(
-  column: ColumnDefinition,
+  column: UiColumnDefinition,
 ): readonly string[] | undefined {
   if (column.type !== "stringOptions" && column.type !== "arrayOptions") {
     return undefined;
@@ -270,14 +270,14 @@ function knownValuesFromColumn(
 }
 
 /** `number`, `datetime` and `boolean` columns keep their type as kind; every other column is `text`. */
-function fieldKindOf(type: ColumnDefinition["type"]): FieldKind {
+function fieldKindOf(type: UiColumnDefinition["type"]): FieldKind {
   return type === "number" || type === "datetime" || type === "boolean"
     ? type
     : "text";
 }
 
 export function fieldRegistryFromColumns(
-  columns: readonly ColumnDefinition[],
+  columns: readonly UiColumnDefinition[],
   overlay: {
     id: FieldRegistry["id"];
     fields?: Readonly<Record<string, FieldOverlay>>;
@@ -377,7 +377,7 @@ export function fieldRegistryFromColumns(
  */
 export function extendFieldRegistryWithColumns(
   registry: FieldRegistry,
-  columns: readonly ColumnDefinition[],
+  columns: readonly UiColumnDefinition[],
   fieldOverlays?: Readonly<Record<string, FieldOverlay>>,
 ): FieldRegistry {
   const addedFields = fieldRegistryFromColumns(columns, {
@@ -644,7 +644,7 @@ export type FieldRef =
 
 /**
  * Assembles a registry from field defs that already exist. `fieldRegistryFromColumns`
- * derives its defs from `ColumnDefinition.type`, which is right for a view with no
+ * derives its defs from `UiColumnDefinition.type`, which is right for a view with no
  * grammar of its own — but a view that narrows ANOTHER view's grammar must reuse that
  * view's defs verbatim. Deriving them again would silently re-decide `syncMode` from
  * the column type and give the same field a different meaning on the two bars
@@ -680,7 +680,7 @@ export function createFieldRegistry({
 }: {
   id: FieldRegistry["id"];
   fields: readonly FieldDef[];
-  columns: readonly ColumnDefinition[];
+  columns: readonly UiColumnDefinition[];
   predicateSource?: PredicateSource | null;
   metadata: boolean;
   numericMetadata?: boolean;

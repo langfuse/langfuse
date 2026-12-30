@@ -6,7 +6,7 @@ import {
   getFilterDefinitionForTarget,
   isTranscriptTargetObject,
   observationEvalFilterColsWithOptions,
-  type ColumnDefinition,
+  type UiColumnDefinition,
   type FilterState,
   type TimeFilter,
 } from "@langfuse/shared";
@@ -148,7 +148,7 @@ export function useSampleObservationFilterOptions({
     mapObservedOptions,
   ]);
 
-  const builderColumns = useMemo<ColumnDefinition[]>(() => {
+  const builderColumns = useMemo<UiColumnDefinition[]>(() => {
     const supportsDatasetName = searchRegistry.fields.some(
       (field) => field.id === DATASET_NAME_COLUMN,
     );
@@ -163,7 +163,7 @@ export function useSampleObservationFilterOptions({
     ).filter(
       (column) => !supportsDatasetName || column.id !== "experimentDatasetId",
     );
-    const datasetColumn: ColumnDefinition = {
+    const datasetColumn: UiColumnDefinition = {
       name: DATASET_NAME_FILTER_COLUMN.name,
       id: "experimentDatasetId",
       aliases: DATASET_NAME_FILTER_COLUMN.aliases,

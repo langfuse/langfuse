@@ -8,7 +8,7 @@ import {
   filterOperators,
   normalizeLegacySessionPositionInTraceKey,
   singleFilter,
-  type ColumnDefinition,
+  type UiColumnDefinition,
   type FilterState,
   type SingleValueOption,
 } from "@langfuse/shared";
@@ -83,7 +83,7 @@ export type FilterPickerState =
   | (OpenPicker & { field: "column" | "key" | "position" | "operator" })
   | (OpenPicker & { field: "value"; columnId: string });
 
-export type FilterBuilderColumn = ColumnDefinition & {
+export type FilterBuilderColumn = UiColumnDefinition & {
   /** Enables key and value suggestions for stringObject columns. */
   valueSuggestionsByKey?: Readonly<
     Record<string, readonly SingleValueOption[]>
@@ -93,6 +93,8 @@ export type FilterBuilderColumn = ColumnDefinition & {
   notice?: { severity: "info" | "warning" | "error"; message: string };
   /** Offer suggestions and allow values outside the supplied options. */
   allowCustomValues?: boolean;
+  /** A string column whose rows also offer `any of` / `none of` (`stringOptions`) with typed values. */
+  multipleValues?: boolean;
 };
 
 type FilterBuilderAnalyticsEvent =
@@ -301,12 +303,14 @@ function operatorNeedsNoValue(operator: string | undefined) {
 }
 
 function operatorsForColumn(
-  columnType: keyof typeof filterOperators,
-  nullable: boolean | undefined,
+  { type, nullable, multipleValues }: FilterBuilderColumn,
   operatorsFor: (type: keyof typeof filterOperators) => readonly string[],
 ) {
-  const base = [...operatorsFor(columnType)];
-  if (nullable !== true || columnType === "null") return base;
+  const base = [...operatorsFor(type)];
+  if (type === "string" && multipleValues) {
+    base.push(...operatorsFor("stringOptions"));
+  }
+  if (nullable !== true || type === "null") return base;
   for (const operator of operatorsFor("null")) {
     if (!base.includes(operator)) base.push(operator);
   }
@@ -369,12 +373,10 @@ function FilterRow({
   const numericObjectValues =
     column?.type === "stringObject" && column.numericValues;
   const operators = column
-    ? operatorsForColumn(column.type, column.nullable, getOperators).map(
-        (operator) => ({
-          value: operator,
-          label: operator,
-        }),
-      )
+    ? operatorsForColumn(column, getOperators).map((operator) => ({
+        value: operator,
+        label: operator,
+      }))
     : [];
   const operatorOptions = numericObjectValues
     ? textAndNumericOperatorOptions(
@@ -440,6 +442,7 @@ function FilterRow({
       selectedOperator,
       numeric,
       numericObjectValues: numericObjectValues === true,
+      multipleValues: column?.type === "string" && column.multipleValues,
       operatorsFor: getOperators,
     });
     if (!next) return;
@@ -682,7 +685,12 @@ function FilterValueFields({
   const valueSuggestions = stringSuggestions ?? metadataSuggestions ?? [];
   const suggestStringValue =
     suggestedValues !== undefined || !!stringSuggestions;
+  const typedValues =
+    column?.type === "string" &&
+    column.multipleValues === true &&
+    filter.type === "stringOptions";
   const valueOptions = (() => {
+    if (typedValues) return [];
     if (column?.type === "categoryOptions") {
       return (
         column.options.find(({ label }) => label === filter.key)?.values ?? []
@@ -699,8 +707,9 @@ function FilterValueFields({
   })();
   const selectedValues = Array.isArray(filter.value) ? filter.value : [];
   const allowsCustomValues =
-    (column?.type === "stringOptions" || column?.type === "arrayOptions") &&
-    column.allowCustomValues;
+    typedValues ||
+    ((column?.type === "stringOptions" || column?.type === "arrayOptions") &&
+      column.allowCustomValues);
   const multiOptions = valueOptions ?? [];
   const availableOptions = allowsCustomValues
     ? [
@@ -719,12 +728,19 @@ function FilterValueFields({
     query &&
     !availableOptions.some(({ value }) => value === query)
   ) {
-    matchingValues.push({
+    const addOption = {
       value: query,
       label: query,
       secondaryLabel: "Add value",
-    });
+    };
+    // Typed values only match ones already selected, and Enter picks the first
+    // option: listed after "id-10", adding "id-1" would remove "id-10".
+    if (typedValues) matchingValues.unshift(addOption);
+    else matchingValues.push(addOption);
   }
+  const emptyMessage = column?.optionsLoading
+    ? "Loading values…"
+    : "No values found.";
   const selectedOptions = selectedValues.map(
     (value) =>
       availableOptions.find((option) => option.value === value) ?? {
@@ -850,17 +866,20 @@ function FilterValueFields({
             openState={picker.openState}
             aria-label="Values"
             placeholder="Value"
-            search={{ placeholder: "Search values", ...picker.searchState }}
-            selectAllLabel={query ? undefined : "Select all"}
-            emptyMessage={
-              column?.optionsLoading ? "Loading values…" : "No values found."
-            }
+            search={{
+              placeholder: typedValues ? "Add value" : "Search values",
+              enterRequiresText: typedValues,
+              ...picker.searchState,
+            }}
+            selectAllLabel={query || typedValues ? undefined : "Select all"}
+            emptyMessage={typedValues ? undefined : emptyMessage}
             options={matchingValues}
             value={selectedOptions}
             noCapture
-            onValueChange={(options) =>
-              onValueChange(options.map(({ value }) => value))
-            }
+            onValueChange={(options) => {
+              onValueChange(options.map(({ value }) => value));
+              if (typedValues) picker.searchState.onValueChange("");
+            }}
           />
         </FilterRowField>
       )}

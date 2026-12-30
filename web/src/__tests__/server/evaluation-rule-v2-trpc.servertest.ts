@@ -859,7 +859,7 @@ describe("evaluation rule v2 tRPC", () => {
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
-  it("saves the session idle time inside its bounds and keeps it when the trace idle time is saved", async () => {
+  it("saves the session idle time inside its bounds and clears it without touching the trace idle time", async () => {
     const sessionEvalsCaller = callerFor(
       sessionWithProjectRole("ADMIN", {}, { sessionEvals: true }),
     );
@@ -910,6 +910,23 @@ describe("evaluation rule v2 tRPC", () => {
       await expect(
         caller.evalsV2.rules.tracingReadinessSettings({ projectId }),
       ).resolves.toEqual({ traceIdleMs: 300_000, sessionIdleMs: 7_140_000 });
+
+      await expect(
+        sessionEvalsCaller.evalsV2.rules.saveSessionIdleTime({
+          projectId,
+          sessionIdleMs: null,
+        }),
+      ).resolves.toEqual({ traceIdleMs: 300_000, sessionIdleMs: null });
+      await expect(
+        sessionEvalsCaller.evalsV2.rules.saveTracingReadinessSettings({
+          projectId,
+          traceIdleMs: null,
+        }),
+      ).resolves.toEqual({ traceIdleMs: null, sessionIdleMs: null });
+      expect(await cachedSettings()).toEqual({
+        traceIdleMs: null,
+        sessionIdleMs: null,
+      });
     } finally {
       await redis?.del(cacheKey);
       await prisma.tracingReadinessSettings.deleteMany({

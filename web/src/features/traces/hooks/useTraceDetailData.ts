@@ -4,6 +4,7 @@ import { keepPreviousData } from "@tanstack/react-query";
 import { useEventsTraceData } from "@/src/features/events/hooks/useEventsTraceData";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { useLatched } from "@/src/hooks/useLatched";
+import { isTooLargeQueryError } from "@/src/features/traces/fns/isTooLargeQueryError";
 import { useSession } from "next-auth/react";
 
 /**
@@ -19,6 +20,7 @@ export function useTraceDetailData({
   timestamp,
   enabled = true,
   silenceNotFound = false,
+  silenceAllErrors = false,
 }: {
   projectId: string;
   traceId?: string;
@@ -26,6 +28,8 @@ export function useTraceDetailData({
   enabled?: boolean;
   /** Silence global 401 and 404 toasts when the caller renders them inline. */
   silenceNotFound?: boolean;
+  /** Silence all global error toasts on the primary trace query when rendered inline. */
+  silenceAllErrors?: boolean;
 }) {
   const { isV4 } = useReadPath();
   const { status: sessionStatus } = useSession();
@@ -42,6 +46,16 @@ export function useTraceDetailData({
     traceReadConfig.data?.v4WriteMode === "events_only";
   const useEventsTraceSource =
     isV4 || (isUnauthenticated && unauthenticatedEventsReadEnabled);
+
+  let legacyQueryMeta:
+    | { silentAllErrors: true }
+    | { silentHttpCodes: number[] }
+    | undefined;
+  if (silenceAllErrors) {
+    legacyQueryMeta = { silentAllErrors: true };
+  } else if (silenceNotFound) {
+    legacyQueryMeta = { silentHttpCodes: [401, 404] };
+  }
 
   // Old path: traces table (beta OFF).
   const tracesQuery = api.traces.byIdWithObservationsAndScores.useQuery(
@@ -60,7 +74,7 @@ export function useTraceDetailData({
       retry: shouldRetryResourceQuery,
       staleTime: 60 * 1000,
       placeholderData: keepPreviousData,
-      meta: silenceNotFound ? { silentHttpCodes: [401, 404] } : undefined,
+      meta: legacyQueryMeta,
     },
   );
 
@@ -76,6 +90,7 @@ export function useTraceDetailData({
       !isTraceSourceLoading &&
       useEventsTraceSource,
     silenceNotFound,
+    silenceAllErrors,
   });
 
   const { refetch: refetchTraces } = tracesQuery;
@@ -88,27 +103,63 @@ export function useTraceDetailData({
   )?.data?.code;
   const eventsIsNotFound =
     !eventsData.isLoading &&
+    !eventsData.isPlaceholderData &&
     !eventsData.data &&
     (eventsErrorCode === "NOT_FOUND" || !eventsData.error);
   let rawIsNotFound = false;
+  let rawIsUnauthorized = false;
+  let rawIsError = false;
+  let rawIsTooLarge = false;
   let isFetching = false;
   if (!isTraceSourceLoading && enabled && !!traceId && !!projectId) {
     rawIsNotFound = useEventsTraceSource
       ? eventsIsNotFound
-      : tracesQuery.error?.data?.code === "NOT_FOUND";
+      : !tracesQuery.isPlaceholderData &&
+        tracesQuery.error?.data?.code === "NOT_FOUND";
+    rawIsUnauthorized = useEventsTraceSource
+      ? !eventsData.isPlaceholderData && eventsErrorCode === "UNAUTHORIZED"
+      : !tracesQuery.isPlaceholderData &&
+        tracesQuery.error?.data?.code === "UNAUTHORIZED";
+    rawIsError = useEventsTraceSource
+      ? !eventsData.isPlaceholderData && !!eventsData.error
+      : !tracesQuery.isPlaceholderData && tracesQuery.isError;
+    rawIsTooLarge = useEventsTraceSource
+      ? !eventsData.isPlaceholderData &&
+        !!eventsData.error &&
+        isTooLargeQueryError(eventsData.error, { requireSizeMessage: true })
+      : !tracesQuery.isPlaceholderData &&
+        tracesQuery.isError &&
+        isTooLargeQueryError(tracesQuery.error, { requireSizeMessage: true });
     isFetching = useEventsTraceSource
       ? Boolean(eventsData.isFetching)
       : Boolean(tracesQuery.isFetching);
   }
-  // Hold the not-found state across an in-place retry of the same trace id:
-  // refetching an errored query with no data resets TanStack Query v5 back to
-  // `pending` with `error: null` until the retry settles.
+  // Hold error, too-large, and unavailable states across an in-place retry or
+  // background refetch of the same trace id: refetching an errored query with
+  // no data resets TanStack Query v5 back to `pending` with `error: null`.
   const notFoundTraceId = useLatched(
     rawIsNotFound ? (traceId ?? null) : null,
     isFetching,
   );
   const isNotFound =
     rawIsNotFound || (isFetching && notFoundTraceId === traceId);
+  const unauthorizedTraceId = useLatched(
+    rawIsUnauthorized ? (traceId ?? null) : null,
+    isFetching,
+  );
+  const isUnauthorized =
+    rawIsUnauthorized || (isFetching && unauthorizedTraceId === traceId);
+  const errorTraceId = useLatched(
+    rawIsError ? (traceId ?? null) : null,
+    isFetching,
+  );
+  const isError = rawIsError || (isFetching && errorTraceId === traceId);
+  const tooLargeTraceId = useLatched(
+    rawIsTooLarge ? (traceId ?? null) : null,
+    isFetching,
+  );
+  const isTooLarge =
+    rawIsTooLarge || (isFetching && tooLargeTraceId === traceId);
 
   if (isTraceSourceLoading) {
     return {
@@ -117,6 +168,7 @@ export function useTraceDetailData({
       isFetching: false,
       error: null,
       isError: false,
+      isTooLarge: false,
       isNotFound: false,
       isUnauthorized: false,
       truncatedAtObservations: undefined,
@@ -126,34 +178,45 @@ export function useTraceDetailData({
     };
   }
 
+  const hasTerminalError = isNotFound || isUnauthorized || isError;
+
   if (useEventsTraceSource) {
-    const isUnauthorized = eventsErrorCode === "UNAUTHORIZED";
+    const dropStalePlaceholder =
+      hasTerminalError && eventsData.isPlaceholderData;
     return {
-      data: eventsData.data,
+      data: dropStalePlaceholder ? undefined : eventsData.data,
       isLoading: eventsData.isLoading,
       isFetching,
       error: eventsData.error,
-      isError: !!eventsData.error,
+      isError,
+      isTooLarge,
       isNotFound,
       isUnauthorized,
       truncatedAtObservations: eventsData.truncatedAtObservations,
-      isPlaceholderData: eventsData.isPlaceholderData,
+      isPlaceholderData: dropStalePlaceholder
+        ? false
+        : eventsData.isPlaceholderData,
       rootIOStatus: eventsData.rootIOStatus,
       refetch: eventsData.refetch,
     };
   }
 
+  const dropStalePlaceholder =
+    hasTerminalError && tracesQuery.isPlaceholderData;
   return {
-    data: tracesQuery.data,
+    data: dropStalePlaceholder ? undefined : tracesQuery.data,
     isLoading: tracesQuery.isLoading,
     isFetching,
     error: tracesQuery.error,
-    isError: tracesQuery.isError,
+    isError,
+    isTooLarge,
     isNotFound,
-    isUnauthorized: tracesQuery.error?.data?.code === "UNAUTHORIZED",
+    isUnauthorized,
     // The traces-table read path has no row cap.
     truncatedAtObservations: undefined,
-    isPlaceholderData: tracesQuery.isPlaceholderData,
+    isPlaceholderData: dropStalePlaceholder
+      ? false
+      : tracesQuery.isPlaceholderData,
     rootIOStatus: undefined,
     refetch: refetchLegacyTrace,
   };

@@ -28,6 +28,7 @@ export const EXPECTED_TRPC_BAD_REQUEST_PATHS = [
   "aiGateway.createConnection",
   "aiGateway.updateConnection",
   "prompts.exportAll",
+  "webCallouts.upsert",
 ] as const;
 
 const FAILED_FETCH_MESSAGE = /^failed to fetch(?: \([^)]+\))?$/i;

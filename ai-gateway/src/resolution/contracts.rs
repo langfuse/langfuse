@@ -705,6 +705,13 @@ impl RoutingPlan {
         &self.first_step.first_target
     }
 
+    /// Every target the request could be sent to, in step order.
+    pub(crate) fn targets(&self) -> impl Iterator<Item = &RoutingTarget> {
+        std::iter::once(&self.first_step.first_target)
+            .chain(&self.first_step.other_targets)
+            .chain(self.fallback_steps.iter().flat_map(|step| &step.targets))
+    }
+
     pub(crate) fn step_count(&self) -> usize {
         1 + self.fallback_steps.len()
     }

@@ -38,6 +38,7 @@ import {
   type FilterState,
   LANGFUSE_HOME_DASHBOARD_ID,
   type HomeDashboardPresetId,
+  singleFilterList,
 } from "@langfuse/shared";
 import { Button } from "@/src/components/ui/button";
 import {
@@ -81,6 +82,9 @@ import { ControlledDropdownMenu } from "@/src/components/design-system/Controlle
 import { EditDialogDashboardContent } from "@/src/features/dashboard/components/EditDialogDashboardContent";
 import { DialogController } from "@/src/components/ui/dialog";
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
+import { useDashboardUrlFilters } from "@/src/features/dashboard/hooks/useDashboardUrlFilters";
+import { useWidgetFilters } from "@/src/features/dashboard/hooks/useWidgetFilters";
+import { withoutQueryParam } from "@/src/features/dashboard/lib/dashboardUrlFilters";
 import {
   DASHBOARD_AGGREGATION_OPTIONS,
   toAbsoluteTimeRange,
@@ -284,9 +288,21 @@ function DashboardDetailView({
   // user cancels the clone-first flow.
   const [gridResetKey, setGridResetKey] = useState(0);
 
-  // Filter state - use persistent filters from dashboard
-  const [savedFilters, setSavedFilters] = useState<FilterState>([]);
-  const [currentFilters, setCurrentFilters] = useState<FilterState>([]);
+  // The `filter` query param is the shared view. Saved filters apply only when
+  // that param is absent, and they change in the database only on Save.
+  const savedFilters = dashboard.data?.filters;
+  const { currentFilters, setCurrentFilters, clearUrlOverride } =
+    useDashboardUrlFilters(savedFilters, { projectId, dashboardId });
+  // Save's success handler can run after a later edit. Compare against the
+  // filters captured at click time, not the normalized payload, so an edit
+  // made while the request is in flight stays on screen.
+  const filtersAtSaveRef = useRef<FilterState | null>(null);
+  const currentFiltersRef = useRef(currentFilters);
+  currentFiltersRef.current = currentFilters;
+  const { widgetFilters, onFiltersEdit } = useWidgetFilters(
+    currentFilters,
+    setCurrentFilters,
+  );
 
   // Date range state - use the hook for all date range logic
   const { timeRange, setTimeRange } = useDashboardDateRange({
@@ -326,12 +342,13 @@ function DashboardDetailView({
     [selectedEnvironments],
   );
   const gridFilterState: FilterState = useMemo(
-    () => [...currentFilters, ...environmentFilter],
-    [currentFilters, environmentFilter],
+    () => [...widgetFilters, ...environmentFilter],
+    [widgetFilters, environmentFilter],
   );
 
   // Check if current filters differ from saved filters
   const hasUnsavedFilterChanges = useMemo(() => {
+    if (!savedFilters) return false;
     return JSON.stringify(currentFilters) !== JSON.stringify(savedFilters);
   }, [currentFilters, savedFilters]);
 
@@ -441,9 +458,22 @@ function DashboardDetailView({
   // Mutation for updating dashboard filters
   const updateDashboardFilters =
     api.dashboard.updateDashboardFilters.useMutation({
-      onSuccess: () => {
-        // Update saved state to match current state
-        setSavedFilters(currentFilters);
+      onSuccess: (_updated, variables) => {
+        const filters = singleFilterList.parse(variables.filters);
+        utils.dashboard.getDashboard.setData(
+          {
+            projectId: variables.projectId,
+            dashboardId: variables.dashboardId,
+          },
+          (current) => (current ? { ...current, filters } : current),
+        );
+        // Drop the URL override only when the view is still the one that was
+        // saved. A newer edit keeps its param and stays unsaved.
+        const unchangedSinceSave =
+          filtersAtSaveRef.current !== null &&
+          JSON.stringify(currentFiltersRef.current) ===
+            JSON.stringify(filtersAtSaveRef.current);
+        if (unchangedSinceSave) clearUrlOverride();
       },
       onError: (error) => {
         showErrorToast(
@@ -1352,6 +1382,7 @@ function DashboardDetailView({
       type: "string",
       internal: "internalValue",
       nullable: true,
+      multipleValues: true,
       aliases: ["Session"],
     },
     {
@@ -1380,6 +1411,7 @@ function DashboardDetailView({
   const handleSaveFilters = () => {
     if (!hasCUDAccess) return;
 
+    filtersAtSaveRef.current = currentFilters;
     updateDashboardFilters.mutate({
       projectId,
       dashboardId,
@@ -1401,14 +1433,6 @@ function DashboardDetailView({
     },
   );
 
-  // Initialize filters from dashboard data
-  useEffect(() => {
-    if (dashboard.data?.filters) {
-      setSavedFilters(dashboard.data.filters);
-      setCurrentFilters(dashboard.data.filters);
-    }
-  }, [dashboard.data?.filters]);
-
   useEffect(() => {
     if (dashboardDefinition && widgetToAdd.data && addWidgetId) {
       if (widgetToAdd.data.invalid) {
@@ -1428,11 +1452,13 @@ function DashboardDetailView({
       ) {
         addWidgetToDashboard(widgetToAdd.data);
       }
-      // Remove the addWidgetId query parameter
-      router.replace({
-        pathname: router.pathname,
-        query: { projectId, dashboardId },
-      });
+      // Drop only addWidgetId. Replacing the whole query would also drop the
+      // shared filter and date range.
+      router.replace(
+        withoutQueryParam(router.asPath, "addWidgetId"),
+        undefined,
+        { shallow: true, scroll: false },
+      );
     }
   }, [
     widgetToAdd.data,
@@ -1499,16 +1525,16 @@ function DashboardDetailView({
         dashboardId,
         fromIso: absoluteTimeRange?.from?.toISOString() ?? "",
         toIso: absoluteTimeRange?.to?.toISOString() ?? "",
-        filters: currentFilters,
+        filters: widgetFilters,
         environments: selectedEnvironments,
       }),
     [
       absoluteTimeRange?.from,
       absoluteTimeRange?.to,
-      currentFilters,
       dashboardId,
       projectId,
       selectedEnvironments,
+      widgetFilters,
     ],
   );
 
@@ -1688,7 +1714,7 @@ function DashboardDetailView({
                           <FilterInput
                             columns={filterColumns}
                             value={currentFilters}
-                            onChange={setCurrentFilters}
+                            onChange={onFiltersEdit}
                             onAnalyticsEvent={onFilterAnalyticsEvent}
                           />
                         </>
@@ -1914,10 +1940,11 @@ function DashboardDetailView({
                                 ]
                           }
                           onDismiss={() => {
-                            router.replace({
-                              pathname: router.pathname,
-                              query: { projectId, dashboardId },
-                            });
+                            router.replace(
+                              withoutQueryParam(router.asPath, "addWidgetId"),
+                              undefined,
+                              { shallow: true, scroll: false },
+                            );
                           }}
                         >
                           {isTrpcNotFoundError(widgetToAdd.error)
