@@ -63,6 +63,9 @@ export function NewDatasetItemFromExistingObjectDialogController(props: {
             input={normalizePrefillValue(state.input)}
             output={normalizePrefillValue(state.output)}
             metadata={state.metadata}
+            fromTraceContext={
+              state.traceId !== undefined && state.fromDatasetId === undefined
+            }
             onPendingChange={(pending) => {
               if (currentInstance.current === state.instance)
                 submissionPending.current = pending;
