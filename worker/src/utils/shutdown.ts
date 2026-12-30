@@ -20,6 +20,7 @@ import {
   batchDataRetentionCleaners,
   mediaRetentionCleaner,
   inAppAgentRetentionCleaner,
+  oauthCleaner,
   batchProjectMediaCleaner,
   batchProjectBlobCleaner,
   eventsDispatchTranscriptCleaner,
@@ -90,6 +91,7 @@ const runDrainAndClose = async () => {
   // Stop media retention cleaner
   mediaRetentionCleaner?.stop();
   inAppAgentRetentionCleaner?.stop();
+  oauthCleaner?.stop();
 
   // Stop batch project media cleaner
   batchProjectMediaCleaner?.stop();
@@ -150,6 +152,7 @@ const runDrainAndClose = async () => {
 
   await Promise.all([
     inAppAgentRetentionCleaner?.drain(5_000),
+    oauthCleaner?.drain(5_000),
     inAppAgentIntegrityRunner?.drain(5_000),
     haloAutomationScheduler?.drain(5_000),
   ]);

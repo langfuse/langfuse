@@ -357,6 +357,7 @@ const EnvSchema = z.object({
   LANGFUSE_IN_APP_AGENT_RETENTION_CLEANER_ENABLED: z
     .enum(["true", "false"])
     .default("true"),
+  LANGFUSE_OAUTH_CLEANER_ENABLED: z.enum(["true", "false"]).default("true"),
   // Opt in to the AI-features project's production skills with this tag.
   LANGFUSE_IN_APP_AGENT_SKILLS_TAG: z.string().trim().min(1).optional(),
   // Docs MCP server for the in-app agent.
@@ -457,9 +458,6 @@ const EnvSchema = z.object({
     .enum(["true", "false"])
     .default("true"),
   QUEUE_CONSUMER_DATA_RETENTION_QUEUE_IS_ENABLED: z
-    .enum(["true", "false"])
-    .default("true"),
-  QUEUE_CONSUMER_OAUTH_CLEANUP_QUEUE_IS_ENABLED: z
     .enum(["true", "false"])
     .default("true"),
   QUEUE_CONSUMER_DEAD_LETTER_RETRY_QUEUE_IS_ENABLED: z
