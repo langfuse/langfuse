@@ -589,7 +589,13 @@ impl InferenceService {
             if route.captures_generation() {
                 self.rate_limits.check(context).await?;
                 self.spend_limits
-                    .check(context, gateway_key, correlation.id(), request.background)
+                    .check(
+                        context,
+                        gateway_key,
+                        correlation.id(),
+                        route,
+                        request.background,
+                    )
                     .await
             } else {
                 Ok(None)

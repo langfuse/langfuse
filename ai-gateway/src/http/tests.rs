@@ -1784,7 +1784,7 @@ async fn keys_with_spend_limits_reject_background_responses() {
         with_fallback_config(body, &drops);
         body["steps"][0]["targets"][0]["request_config"] = drops;
     };
-    let cases: [(Edit, &str, (StatusCode, &str)); 10] = [
+    let cases: [(Edit, &str, (StatusCode, &str)); 11] = [
         (direct, r#"{"model":"m","background":true}"#, REJECTED),
         (
             direct,
@@ -1810,6 +1810,11 @@ async fn keys_with_spend_limits_reject_background_responses() {
             r#"{"model":"route:coding","background":true}"#,
             PASSED,
         ),
+        (
+            every_target_drops,
+            r#"{"model":"route:coding","Background":true}"#,
+            REJECTED,
+        ),
         (fallback_drops, r#"{"model":"route:coding"}"#, PASSED),
     ];
     for (edit, request, expected) in cases {
@@ -1817,6 +1822,30 @@ async fn keys_with_spend_limits_reject_background_responses() {
         assert_eq!((status, code.as_str()), expected, "{request}");
         assert_eq!(provider_calls, 0, "{request}");
     }
+}
+
+#[tokio::test]
+async fn keys_with_spend_limits_compact_through_targets_that_enable_background() {
+    let web = FakeServer::start(|_| {
+        spend_limited_resolution(|body| {
+            with_fallback_config(
+                body,
+                &serde_json::json!({ "override_params": { "background": true } }),
+            );
+        })
+    })
+    .await;
+    let provider = FakeServer::start(|_| async { Response::new(Body::empty()) }).await;
+    let gateway = Gateway::start(Some(inference(&web, &provider))).await;
+    let response = gateway
+        .compact()
+        .bearer_auth("gateway-key")
+        .body(r#"{"model":"route:coding"}"#)
+        .send()
+        .await
+        .unwrap();
+    // Past the background check, the key fails closed on the missing spend counters.
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
 }
 
 #[tokio::test]

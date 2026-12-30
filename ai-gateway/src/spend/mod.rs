@@ -27,7 +27,11 @@ use window::Window;
 
 use crate::{
     capture::{InferenceFacts, RelayOutcome},
-    providers::usage::{UsageDetails, provider_usage, reports_billed_cost},
+    http::BackgroundRequest,
+    providers::{
+        Route,
+        usage::{UsageDetails, provider_usage, reports_billed_cost},
+    },
     redis_store::{GatewayRedis, Unavailable},
     resolution::{
         ApiFormat, ControlPlaneClient, ModelPricing, Provider, ResolutionError,
@@ -121,13 +125,14 @@ impl SpendLimits {
         context: &ResolvedRequestContext,
         gateway_key: &str,
         request_id: &str,
-        background: bool,
+        route: Route,
+        background: BackgroundRequest,
     ) -> Result<Option<SpendRecording>, ResolutionError> {
         let limits = context.spend_limits();
         if limits.is_empty() {
             return Ok(None);
         }
-        if may_run_in_background(context, background) {
+        if may_run_in_background(context, route, background) {
             return Err(ResolutionError::SpendLimitBackgroundRequest);
         }
         let model = model_with_prices(context.connection().provider(), context.pricing())
@@ -191,16 +196,26 @@ impl SpendLimits {
 
 /// Whether any target could receive a background request, given whether the
 /// caller asked for one and what each target overrides or drops.
-fn may_run_in_background(context: &ResolvedRequestContext, requested: bool) -> bool {
-    if context.connection().api_format() != ApiFormat::OpenAiResponses {
+fn may_run_in_background(
+    context: &ResolvedRequestContext,
+    route: Route,
+    requested: BackgroundRequest,
+) -> bool {
+    if route.api_format() != ApiFormat::OpenAiResponses {
         return false;
     }
-    let Some(plan) = context.routing_plan() else {
-        return requested;
+    if requested.case_variant {
+        return true;
+    }
+    let Some(plan) = context
+        .routing_plan()
+        .filter(|_| route.supports_param_edits())
+    else {
+        return requested.exact;
     };
     plan.targets().any(|target| {
         let Some(config) = &target.request_config else {
-            return requested;
+            return requested.exact;
         };
         if config.drop_params.iter().any(|key| key == "background") {
             return false;
@@ -209,7 +224,7 @@ fn may_run_in_background(context: &ResolvedRequestContext, requested: bool) -> b
             .override_params
             .as_ref()
             .and_then(|overrides| overrides.get("background"))
-            .map_or(requested, |value| {
+            .map_or(requested.exact, |value| {
                 !matches!(value, Value::Null | Value::Bool(false))
             })
     })
