@@ -4,6 +4,7 @@ import {
   ForbiddenError,
   hasEntitlementBasedOnPlan,
   InvalidRequestError,
+  LangfuseNotFoundError,
   StringNoHTML,
 } from "@langfuse/shared";
 import { type ApiKeyScope, type SystemRole } from "@langfuse/shared/src/db";
@@ -121,11 +122,11 @@ function assertRoleOfferedForScope(input: CreateApiKeyInput) {
 function assertCreateAccess(ctx: ServerContext, input: CreateApiKeyInput) {
   switch (input.scope) {
     case "PROJECT":
+      assertProjectInOrg(ctx.principal, input);
       return assertAccess({
         ctx,
         action: "apiKeys:CUD",
         projectId: input.projectId,
-        orgId: input.orgId,
       });
     case "ORGANIZATION":
       assertAccess({
@@ -147,6 +148,17 @@ function hasManageOwner(role: SystemRole): boolean {
       policy.effect === "ALLOW" &&
       (policy.actions as readonly string[]).includes(orgOwnershipAction),
   );
+}
+
+/** assertProjectInOrg throws a 404 unless the project belongs to the claimed organization; admins reach every project */
+function assertProjectInOrg(
+  principal: Principal,
+  { orgId, projectId }: Extract<CreateApiKeyInput, { scope: "PROJECT" }>,
+) {
+  if (principal.kind === "admin") return;
+  const org = principal.organizations.find((org) => org.orgId === orgId);
+  if (org?.projectIds.includes(projectId)) return;
+  throw new LangfuseNotFoundError("Project not found");
 }
 
 /** assertAdminApiEntitlement throws a 403 unless the organization's plan includes organization-scoped keys */

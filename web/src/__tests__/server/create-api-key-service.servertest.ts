@@ -4,6 +4,7 @@ import { prisma } from "@langfuse/shared/src/db";
 import {
   ForbiddenError,
   InvalidRequestError,
+  LangfuseNotFoundError,
   type Role,
 } from "@langfuse/shared";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
@@ -73,7 +74,7 @@ describe("createApiKey", () => {
           role: "VIEWER",
         },
       }),
-    ).rejects.toBeInstanceOf(ForbiddenError);
+    ).rejects.toBeInstanceOf(LangfuseNotFoundError);
   });
 
   it("requires organization:CRUD_apiKeys for an organization key", async () => {
