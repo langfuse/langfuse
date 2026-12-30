@@ -1,12 +1,12 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 import { secretKeyPrefix, type FilterState } from "@langfuse/shared";
 
-import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { type PastedText } from "@/src/components/design-system/fields/QueryInput/QueryInput";
 import Header from "@/src/components/layouts/header";
 import { apiKeySearchObserved } from "@/src/features/apiKeys/fns/apiKeySearchObserved";
 import { apiKeySearchRegistry } from "@/src/features/apiKeys/fns/apiKeySearchRegistry";
+import { CreateApiKeyButton } from "@/src/features/apiKeys/components/CreateApiKeyButton";
 import { containsSecretKey } from "@/src/features/apiKeys/fns/containsSecretKey";
 import { maskSecretKey } from "@/src/features/apiKeys/fns/maskSecretKey";
 import { replacePastedSecretKeys } from "@/src/features/apiKeys/fns/replacePastedSecretKeys";
@@ -14,9 +14,8 @@ import { toServerFilters } from "@/src/features/apiKeys/fns/toServerFilters";
 import { resolveKeyFilters } from "@/src/features/apiKeys/fns/resolveKeyFilters";
 import { toServerSearchQuery } from "@/src/features/apiKeys/fns/toServerSearchQuery";
 import { ConnectedServiceAccountApiKeyTable } from "@/src/features/apiKeys/components/ServiceAccountApiKeyTable/ConnectedServiceAccountApiKeyTable";
-import { CreateApiKeyButton } from "@/src/features/public-api/components/CreateApiKeyButton";
-import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { TableSearchBar } from "@/src/features/search-bar/components/TableSearchBar";
+import { withFieldOptions } from "@/src/features/search-bar/lib/fields";
 import { api } from "@/src/utils/api";
 
 const searchRegistry = apiKeySearchRegistry();
@@ -26,45 +25,16 @@ const filterLookupNotice = "Looking up the API key for that key filter…";
 const fieldSecretNotice =
   "Secret keys can only be searched on their own or with key:.";
 
-/** ApiKeysSettings is the organization settings page for API keys */
+/** ApiKeysSettings is the organization settings page for every API key the member may see */
 export function ApiKeysSettings({
   organization,
 }: {
-  organization: { id: string; name: string };
+  organization: {
+    id: string;
+    name: string;
+    projects: { id: string; name: string; deletedAt?: Date | string | null }[];
+  };
 }) {
-  const hasAccess = useHasOrganizationAccess({
-    organizationId: organization.id,
-    scope: "organization:CRUD_apiKeys",
-  });
-
-  if (!hasAccess) return <AccessDenied />;
-
-  // Remount per organization so search, filters, sort and pages never carry over.
-  return (
-    <OrganizationApiKeys
-      key={organization.id}
-      organization={organization}
-      hasWriteAccess={hasAccess}
-    />
-  );
-}
-
-/** OrganizationApiKeys holds one organization's search and lists its API keys */
-function OrganizationApiKeys({
-  organization,
-  hasWriteAccess,
-}: {
-  organization: { id: string; name: string };
-  hasWriteAccess: boolean;
-}) {
-  const [filter, setFilter] = useState<FilterState>([]);
-  const [searchQuery, setSearchQuery] = useState<string | null>(null);
-  const secretKeyPaste = useSecretKeyPaste(
-    organization.id,
-    setSearchQuery,
-    setFilter,
-  );
-
   return (
     <div className="flex flex-col gap-6">
       <Header
@@ -74,12 +44,42 @@ function OrganizationApiKeys({
           href: "https://langfuse.com/docs/api#authentication",
         }}
       />
+      {/* Remount per organization so search, filters, sort and pages never carry over. */}
+      <ApiKeysSettingsContent
+        key={organization.id}
+        organization={organization}
+      />
+    </div>
+  );
+}
+
+/** ApiKeysSettingsContent holds the page's search and filter */
+function ApiKeysSettingsContent({
+  organization,
+}: {
+  organization: {
+    id: string;
+    name: string;
+    projects: { id: string; name: string; deletedAt?: Date | string | null }[];
+  };
+}) {
+  const [filter, setFilter] = useState<FilterState>([]);
+  const [searchQuery, setSearchQuery] = useState<string | null>(null);
+  const registry = useProjectSearch(organization.projects);
+  const secretKeyPaste = useSecretKeyPaste(
+    organization.id,
+    setSearchQuery,
+    setFilter,
+  );
+
+  return (
+    <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0 flex-1">
           <TableSearchBar
             key={secretKeyPaste.barKey}
             tableName="api-keys"
-            registry={searchRegistry}
+            registry={registry}
             filterState={filter}
             setFilterState={secretKeyPaste.setFilter}
             observed={searchObserved}
@@ -89,7 +89,10 @@ function OrganizationApiKeys({
           />
           <SecretKeyPasteNotice notice={secretKeyPaste.notice} />
         </div>
-        <CreateApiKeyButton entityId={organization.id} scope="organization" />
+        <CreateApiKeyButton
+          orgId={organization.id}
+          defaultResource={{ orgId: organization.id }}
+        />
       </div>
       <section className="flex flex-col gap-2">
         <div className="flex flex-col gap-0.5">
@@ -109,10 +112,9 @@ function OrganizationApiKeys({
             searchQuery,
             secretKeyPaste.publicKeys,
           )}
-          hasWriteAccess={hasWriteAccess}
         />
       </section>
-    </div>
+    </>
   );
 }
 
@@ -130,15 +132,23 @@ function SecretKeyPasteNotice({ notice }: { notice: string | null }) {
   );
 }
 
-/** AccessDenied tells a viewer without API key access that the page is closed to them */
-function AccessDenied() {
-  return (
-    <div>
-      <Header title="API keys" />
-      <Banner title="Access denied">
-        You do not have permission to view API keys for this organization.
-      </Banner>
-    </div>
+/** useProjectSearch lets the search bar take the organization's live projects by name */
+function useProjectSearch(
+  projects: { id: string; name: string; deletedAt?: Date | string | null }[],
+): typeof searchRegistry {
+  return useMemo(
+    () =>
+      withFieldOptions(
+        searchRegistry,
+        "project",
+        projects
+          .filter((project) => !project.deletedAt)
+          .map((project) => ({
+            value: project.id,
+            displayValue: project.name,
+          })),
+      ),
+    [projects],
   );
 }
 

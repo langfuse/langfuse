@@ -1,4 +1,3 @@
-import { useSession } from "next-auth/react";
 import { useCallback, useMemo, useState } from "react";
 
 import { type FilterState, type OrderByState } from "@langfuse/shared";
@@ -11,11 +10,12 @@ import {
   ApiKeyNameDialogController,
   type ApiKeyTarget,
 } from "@/src/features/apiKeys/components/ApiKeyNameDialogController";
+import { canChangeServiceApiKey } from "@/src/features/apiKeys/fns/canChangeServiceApiKey";
+import { useSessionAuthorizationContext } from "@/src/features/apiKeys/hooks/useSessionAuthorizationContext";
 import { apiKeyPermissionPopupDisplay } from "@/src/features/apiKey/fns/apiKeyPermissionPopupDisplay";
 import { apiKeyResourceKinds } from "@/src/features/apiKey/fns/apiKeyResourceKinds";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { RolePermissionPopup } from "@/src/features/rbac/components/RolePermissionPopup";
-import { hasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import {
   api,
   reportNonTrpcError,
@@ -35,19 +35,17 @@ const serviceAccountScopes: ("ORGANIZATION" | "PROJECT")[] = [
   "PROJECT",
 ];
 
-/** ConnectedServiceAccountApiKeyTable loads, filters, renames and deletes the organization's service account API keys */
+/** ConnectedServiceAccountApiKeyTable loads, filters, renames and deletes the service account API keys the viewer may see */
 export function ConnectedServiceAccountApiKeyTable({
   orgId,
   orgName,
   filter,
   searchQuery,
-  hasWriteAccess,
 }: {
   orgId: string;
   orgName: string;
   filter: FilterState;
   searchQuery: string | null;
-  hasWriteAccess: boolean;
 }) {
   const capture = usePostHogClientCapture();
   const utils = api.useUtils();
@@ -56,7 +54,7 @@ export function ConnectedServiceAccountApiKeyTable({
     orgId,
     JSON.stringify([searchQuery, filter, orderBy]),
   );
-  const canChange = useCanChange(hasWriteAccess);
+  const canChange = useCanChange(orgId);
   const [viewedPermissions, setViewedPermissions] =
     useState<ViewedPermissions | null>(null);
 
@@ -211,18 +209,12 @@ function usePagination(orgId: string, resetKey: string) {
 }
 
 /** useCanChange reports whether the viewer may rename and delete a row's key, by the permission the server checks for its scope */
-function useCanChange(hasWriteAccess: boolean) {
-  const session = useSession();
+function useCanChange(orgId: string) {
+  const ctx = useSessionAuthorizationContext();
   return useCallback(
-    (apiKey: ServiceAccountApiKeyRow) => {
-      if (apiKey.resource.type === "organization") return hasWriteAccess;
-      return hasProjectAccess({
-        session: session.data,
-        projectId: apiKey.resource.id,
-        scope: "apiKeys:CUD",
-      });
-    },
-    [hasWriteAccess, session.data],
+    (apiKey: ServiceAccountApiKeyRow) =>
+      canChangeServiceApiKey({ ctx, orgId, projectId: projectIdOf(apiKey) }),
+    [ctx, orgId],
   );
 }
 
@@ -263,6 +255,12 @@ function toRow(apiKey: ListedApiKey, orgName: string): ServiceAccountApiKeyRow {
     createdAt: apiKey.createdAt,
     createdBy: toCreator(apiKey),
   };
+}
+
+/** projectIdOf is the project a row's key acts on, or null for an organization key */
+function projectIdOf(apiKey: ServiceAccountApiKeyRow): string | null {
+  if (apiKey.resource.type === "project") return apiKey.resource.id;
+  return null;
 }
 
 /** toResource names the organization or project a listed key acts on */
