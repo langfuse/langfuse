@@ -1,7 +1,7 @@
 import { v4 } from "uuid";
 import type { z } from "zod";
 
-import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { auditLog, type AuditScope } from "@/src/features/audit-logs/auditLog";
 import { validateCommentReferenceObject } from "@/src/features/comments/validateCommentReferenceObject";
 import type {
   GetCommentV1Query,
@@ -11,11 +11,7 @@ import type {
 import { InvalidRequestError, LangfuseNotFoundError } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 
-type CommentAuditScope = {
-  projectId: string;
-  orgId: string;
-  apiKeyId: string;
-};
+type CommentAuditScope = { projectId: string } & AuditScope;
 
 type CreateCommentInput = {
   input: z.infer<typeof PostCommentsV1Body>;
@@ -131,13 +127,15 @@ export const createCommentForApi = async ({
   });
 
   await auditLog({
-    action: "create",
-    resourceType: "comment",
-    resourceId: comment.id,
-    projectId: auditScope.projectId,
-    orgId: auditScope.orgId,
-    apiKeyId: auditScope.apiKeyId,
-    after: comment,
+    ctx: auditScope.auth,
+    input: {
+      action: "create",
+      resourceType: "comment",
+      resourceId: comment.id,
+      projectId: auditScope.projectId,
+      orgId: auditScope.orgId,
+      after: comment,
+    },
   });
 
   return { id: comment.id };

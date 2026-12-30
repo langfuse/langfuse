@@ -21,5 +21,17 @@ export function topicsActor({
   if (!ctx || !apiKeyId) throw new ForbiddenError();
   const access = authorizeProject(ctx, "topics:read", projectId);
   if (!access.success) throw access.error;
-  return { projectId, orgId, apiKeyId, plan };
+  return {
+    projectId,
+    orgId,
+    apiKeyId,
+    plan,
+    auth: ctx,
+    userId: actingUserId(ctx),
+  };
+}
+
+/** actingUserId is the user a caller acts for, such as an OAuth token's user; an API key acts for itself. */
+export function actingUserId(ctx: AuthorizationContext): string | undefined {
+  return ctx.principal.kind === "ephemeral" ? ctx.principal.userId : undefined;
 }

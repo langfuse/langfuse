@@ -19,8 +19,8 @@ function receiptKey(
   action: ReceiptAction,
   requestId: string,
 ) {
-  // Halo issues a new key per run. Keep its user namespace distinct from ordinary keys.
-  const owner = actor.haloUserId ? ["halo", actor.haloUserId] : actor.apiKeyId;
+  // Halo issues a new key per run, and an OAuth connection acts for its user. Keep the user namespace distinct from ordinary keys.
+  const owner = actor.userId ? ["user", actor.userId] : actor.apiKeyId;
   return `topics:request:${digest([actor.projectId, owner, action, requestId])}`;
 }
 

@@ -33,12 +33,12 @@ export default withUnstablePublicApiMiddlewares({
     querySchema: DashboardIdQuery,
     bodySchema: PatchUnstableDashboardBody,
     responseSchema: PatchUnstableDashboardResponse,
-    fn: ({ query, body, auth }) =>
+    fn: ({ query, body, auth, ctx }) =>
       updatePublicDashboard({
         projectId: auth.scope.projectId,
         dashboardId: query.dashboardId,
         input: body,
-        auditScope: auth.scope,
+        auditScope: { ...auth.scope, auth: ctx },
       }),
   }),
   DELETE: createUnstablePublicApiRoute({
@@ -46,11 +46,11 @@ export default withUnstablePublicApiMiddlewares({
     action: "dashboards:CUD",
     querySchema: DashboardIdQuery,
     responseSchema: DeleteUnstableDashboardResponse,
-    fn: async ({ query, auth }) => {
+    fn: async ({ query, auth, ctx }) => {
       await deletePublicDashboard({
         projectId: auth.scope.projectId,
         dashboardId: query.dashboardId,
-        auditScope: auth.scope,
+        auditScope: { ...auth.scope, auth: ctx },
       });
       return { message: "Dashboard successfully deleted" as const };
     },

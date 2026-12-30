@@ -1,3 +1,4 @@
+import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import { randomUUID } from "crypto";
 
 import {
@@ -6,7 +7,7 @@ import {
   convertScoreToPublicApi,
   type ScoreQueryType,
 } from "@/src/features/public-api/server/scores";
-import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { auditLog, type AuditScope } from "@/src/features/audit-logs/auditLog";
 import {
   InternalServerError,
   LISTABLE_SCORE_TYPES,
@@ -252,7 +253,7 @@ export class ScoresApiService {
   }: {
     body: z.infer<typeof PostScoreBodyV1>;
     auth: AuthHeaderValidVerificationResultIngestion;
-    auditScope?: { projectId: string; orgId: string; apiKeyId: string };
+    auditScope?: { projectId: string } & AuditScope;
     scoreId?: string;
     attribution: IngestionAttribution;
     maxInputBytes?: number;
@@ -281,16 +282,18 @@ export class ScoresApiService {
       result.successes.length === 1
     ) {
       await auditLog({
-        action: existingScore ? "update" : "create",
-        resourceType: "score",
-        resourceId: scoreId,
-        projectId: auditScope.projectId,
-        orgId: auditScope.orgId,
-        apiKeyId: auditScope.apiKeyId,
-        before: existingScore
-          ? convertScoreToPublicApi(existingScore)
-          : undefined,
-        after: { ...body, id: scoreId },
+        ctx: auditScope.auth,
+        input: {
+          action: existingScore ? "update" : "create",
+          resourceType: "score",
+          resourceId: scoreId,
+          projectId: auditScope.projectId,
+          orgId: auditScope.orgId,
+          before: existingScore
+            ? convertScoreToPublicApi(existingScore)
+            : undefined,
+          after: { ...body, id: scoreId },
+        },
       });
     }
 
@@ -320,12 +323,12 @@ export class ScoresApiService {
   async deleteScore({
     projectId,
     orgId,
-    apiKeyId,
+    auth,
     scoreId,
   }: {
     projectId: string;
     orgId: string;
-    apiKeyId: string;
+    auth: AuthorizationContext;
     scoreId: string;
   }) {
     const scoreDeleteQueue = ScoreDeleteQueue.getInstance();
@@ -334,12 +337,14 @@ export class ScoresApiService {
     }
 
     await auditLog({
-      action: "delete",
-      resourceType: "score",
-      resourceId: scoreId,
-      projectId,
-      orgId,
-      apiKeyId,
+      ctx: auth,
+      input: {
+        action: "delete",
+        resourceType: "score",
+        resourceId: scoreId,
+        projectId,
+        orgId,
+      },
     });
 
     await scoreDeleteQueue.add(QueueJobs.ScoreDelete, {

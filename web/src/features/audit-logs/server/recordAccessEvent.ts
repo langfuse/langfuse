@@ -204,11 +204,19 @@ export async function recordInternalApiAccess(
  * function to collect its refs only for orgs that record access events.
  */
 export async function recordPublicApiAccess(
-  { scope, req }: { scope: ApiAccessScope; req: NextApiRequest },
+  {
+    scope,
+    req,
+    auth,
+  }: {
+    scope: ApiAccessScope;
+    req: NextApiRequest;
+    auth?: AuthorizationContext;
+  },
   read: AccessRead | (() => AccessRead),
 ): Promise<void> {
   await recordApiKeyAccess(
-    { ...scope, projectId: scope.projectId ?? undefined },
+    { ...scope, projectId: scope.projectId ?? undefined, auth },
     "public-api",
     () => getAuditRequestContext(req.headers, req.socket.remoteAddress),
     read,

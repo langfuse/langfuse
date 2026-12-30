@@ -14,13 +14,13 @@ export const evaluatorVersionsApiHandler = withStablePublicApiMiddlewares({
     action: "evaluator:read",
     querySchema: ListEvaluatorVersionsQuery,
     responseSchema: ListEvaluatorVersionsResponse,
-    fn: ({ query, auth }) =>
+    fn: ({ query, auth, ctx }) =>
       listEvaluatorVersionsForPublicApi({
         projectId: auth.scope.projectId,
         evaluatorId: query.evaluatorId,
         limit: query.limit,
         cursor: query.cursor,
-        auditScope: auth.scope,
+        auditScope: { ...auth.scope, auth: ctx },
       }),
   }),
 });

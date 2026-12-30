@@ -170,14 +170,16 @@ export async function saveMcpWidget(
     userId,
   );
   await auditLog({
-    action: input.widgetId ? "update" : "create",
-    resourceType: "dashboardWidget",
-    resourceId: result.widget.id,
-    projectId: context.projectId,
-    orgId: context.orgId,
-    apiKeyId: context.apiKeyId,
-    before,
-    after: result.widget,
+    ctx: context.auth,
+    input: {
+      action: input.widgetId ? "update" : "create",
+      resourceType: "dashboardWidget",
+      resourceId: result.widget.id,
+      projectId: context.projectId,
+      orgId: context.orgId,
+      before,
+      after: result.widget,
+    },
   });
   return {
     ...result,

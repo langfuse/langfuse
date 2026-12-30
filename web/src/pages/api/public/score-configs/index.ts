@@ -17,9 +17,9 @@ export default withMiddlewares({
     action: "scoreConfigs:CUD",
     bodySchema: PostScoreConfigBody,
     responseSchema: PostScoreConfigResponse,
-    fn: async ({ body, auth }) => {
+    fn: async ({ body, auth, ctx }) => {
       return await createScoreConfig({
-        context: auth.scope,
+        context: { ...auth.scope, auth: ctx },
         body,
       });
     },

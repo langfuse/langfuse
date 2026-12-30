@@ -16,12 +16,12 @@ export default withUnstablePublicApiMiddlewares({
     querySchema: DashboardIdQuery,
     bodySchema: PostDashboardPlacementBody,
     responseSchema: PostDashboardPlacementResponse,
-    fn: ({ query, body, auth }) =>
+    fn: ({ query, body, auth, ctx }) =>
       addPublicDashboardPlacement({
         projectId: auth.scope.projectId,
         dashboardId: query.dashboardId,
         placement: body,
-        auditScope: auth.scope,
+        auditScope: { ...auth.scope, auth: ctx },
       }),
   }),
 });

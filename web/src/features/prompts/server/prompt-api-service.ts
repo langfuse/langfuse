@@ -55,7 +55,7 @@ export const createPromptForApi = async ({
 }: {
   context: ApiKeyProjectContext;
   input: z.infer<typeof CreatePromptSchema>;
-  ctx?: AuthorizationContext;
+  ctx: AuthorizationContext;
 }) => {
   await authorizeProtectedLabelMutation({
     prisma,
@@ -93,13 +93,15 @@ export const createPromptForApi = async ({
   });
 
   await auditLog({
-    action: "create",
-    resourceType: "prompt",
-    resourceId: createdPrompt.id,
-    projectId: context.projectId,
-    orgId: context.orgId,
-    apiKeyId: context.apiKeyId,
-    after: createdPrompt,
+    ctx,
+    input: {
+      action: "create",
+      resourceType: "prompt",
+      resourceId: createdPrompt.id,
+      projectId: context.projectId,
+      orgId: context.orgId,
+      after: createdPrompt,
+    },
   });
 
   return createdPrompt;
@@ -118,7 +120,7 @@ export const updatePromptLabelsForApi = async ({
   promptVersion: number;
   newLabels: string[];
   removeLabels?: string[];
-  ctx?: AuthorizationContext;
+  ctx: AuthorizationContext;
 }) => {
   const existingPrompt = await prisma.prompt.findUnique({
     where: {
@@ -162,14 +164,16 @@ export const updatePromptLabelsForApi = async ({
   });
 
   await auditLog({
-    action: "update",
-    resourceType: "prompt",
-    resourceId: updatedPrompt.id,
-    projectId: context.projectId,
-    orgId: context.orgId,
-    apiKeyId: context.apiKeyId,
-    before: existingPrompt ?? undefined,
-    after: updatedPrompt,
+    ctx,
+    input: {
+      action: "update",
+      resourceType: "prompt",
+      resourceId: updatedPrompt.id,
+      projectId: context.projectId,
+      orgId: context.orgId,
+      before: existingPrompt ?? undefined,
+      after: updatedPrompt,
+    },
   });
 
   return { existingPrompt, updatedPrompt } satisfies {
@@ -189,7 +193,7 @@ export const deletePromptForApi = async ({
   promptName: string;
   version?: number | null;
   label?: string;
-  ctx?: AuthorizationContext;
+  ctx: AuthorizationContext;
 }) => {
   const where = {
     projectId: context.projectId,
@@ -211,13 +215,15 @@ export const deletePromptForApi = async ({
 
   for (const prompt of prompts) {
     await auditLog({
-      action: "delete",
-      resourceType: "prompt",
-      resourceId: prompt.id,
-      projectId: context.projectId,
-      orgId: context.orgId,
-      apiKeyId: context.apiKeyId,
-      before: prompt,
+      ctx,
+      input: {
+        action: "delete",
+        resourceType: "prompt",
+        resourceId: prompt.id,
+        projectId: context.projectId,
+        orgId: context.orgId,
+        before: prompt,
+      },
     });
   }
 

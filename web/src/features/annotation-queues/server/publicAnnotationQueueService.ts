@@ -1,4 +1,4 @@
-import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { auditLog, type AuditScope } from "@/src/features/audit-logs/auditLog";
 import type {
   AnnotationQueue,
   AnnotationQueueItem,
@@ -52,10 +52,8 @@ type DeleteAnnotationQueueAssignmentInput = z.infer<
 
 type AnnotationQueueScope = {
   projectId: string;
-  orgId: string;
-  apiKeyId: string;
   plan?: string;
-};
+} & AuditScope;
 
 type OptionalAuditScope = {
   auditScope?: AnnotationQueueScope;
@@ -289,13 +287,15 @@ export const createAnnotationQueueForApi = async ({
 
   if (auditScope) {
     await auditLog({
-      action: "create",
-      resourceType: "annotationQueue",
-      resourceId: queue.id,
-      projectId: auditScope.projectId,
-      orgId: auditScope.orgId,
-      apiKeyId: auditScope.apiKeyId,
-      after: queue,
+      ctx: auditScope.auth,
+      input: {
+        action: "create",
+        resourceType: "annotationQueue",
+        resourceId: queue.id,
+        projectId: auditScope.projectId,
+        orgId: auditScope.orgId,
+        after: queue,
+      },
     });
   }
 
@@ -463,13 +463,15 @@ export const createAnnotationQueueItemForApi = async ({
 
   if (auditScope) {
     await auditLog({
-      action: "create",
-      resourceType: "annotationQueueItem",
-      resourceId: item.id,
-      projectId: auditScope.projectId,
-      orgId: auditScope.orgId,
-      apiKeyId: auditScope.apiKeyId,
-      after: item,
+      ctx: auditScope.auth,
+      input: {
+        action: "create",
+        resourceType: "annotationQueueItem",
+        resourceId: item.id,
+        projectId: auditScope.projectId,
+        orgId: auditScope.orgId,
+        after: item,
+      },
     });
   }
 
@@ -512,13 +514,15 @@ export const createAnnotationQueueItemsForApi = async ({
       for (const item of createdItems) {
         await auditLog(
           {
-            action: "create",
-            resourceType: "annotationQueueItem",
-            resourceId: item.id,
-            projectId: auditScope.projectId,
-            orgId: auditScope.orgId,
-            apiKeyId: auditScope.apiKeyId,
-            after: item,
+            ctx: auditScope.auth,
+            input: {
+              action: "create",
+              resourceType: "annotationQueueItem",
+              resourceId: item.id,
+              projectId: auditScope.projectId,
+              orgId: auditScope.orgId,
+              after: item,
+            },
           },
           tx,
         );
@@ -567,14 +571,16 @@ export const updateAnnotationQueueItemForApi = async ({
 
   if (auditScope) {
     await auditLog({
-      action: "update",
-      resourceType: "annotationQueueItem",
-      resourceId: item.id,
-      projectId: auditScope.projectId,
-      orgId: auditScope.orgId,
-      apiKeyId: auditScope.apiKeyId,
-      before: existingItem,
-      after: item,
+      ctx: auditScope.auth,
+      input: {
+        action: "update",
+        resourceType: "annotationQueueItem",
+        resourceId: item.id,
+        projectId: auditScope.projectId,
+        orgId: auditScope.orgId,
+        before: existingItem,
+        after: item,
+      },
     });
   }
 
@@ -607,13 +613,15 @@ export const deleteAnnotationQueueItemForApi = async ({
 
   if (auditScope) {
     await auditLog({
-      action: "delete",
-      resourceType: "annotationQueueItem",
-      resourceId: existingItem.id,
-      projectId: auditScope.projectId,
-      orgId: auditScope.orgId,
-      apiKeyId: auditScope.apiKeyId,
-      before: existingItem,
+      ctx: auditScope.auth,
+      input: {
+        action: "delete",
+        resourceType: "annotationQueueItem",
+        resourceId: existingItem.id,
+        projectId: auditScope.projectId,
+        orgId: auditScope.orgId,
+        before: existingItem,
+      },
     });
   }
 
@@ -692,13 +700,15 @@ export const createAnnotationQueueAssignmentForApi = async ({
   // TODO: only create audit log if upsert actually creates a new record
   if (auditScope) {
     await auditLog({
-      action: "create",
-      resourceType: "annotationQueueAssignment",
-      resourceId: assignment.id,
-      projectId: auditScope.projectId,
-      orgId: auditScope.orgId,
-      apiKeyId: auditScope.apiKeyId,
-      after: assignment,
+      ctx: auditScope.auth,
+      input: {
+        action: "create",
+        resourceType: "annotationQueueAssignment",
+        resourceId: assignment.id,
+        projectId: auditScope.projectId,
+        orgId: auditScope.orgId,
+        after: assignment,
+      },
     });
   }
 
@@ -738,13 +748,15 @@ export const deleteAnnotationQueueAssignment = async ({
 
   if (auditScope) {
     await auditLog({
-      action: "delete",
-      resourceType: "annotationQueueAssignment",
-      resourceId: assignment.id,
-      projectId: auditScope.projectId,
-      orgId: auditScope.orgId,
-      apiKeyId: auditScope.apiKeyId,
-      before: assignment,
+      ctx: auditScope.auth,
+      input: {
+        action: "delete",
+        resourceType: "annotationQueueAssignment",
+        resourceId: assignment.id,
+        projectId: auditScope.projectId,
+        orgId: auditScope.orgId,
+        before: assignment,
+      },
     });
   }
 

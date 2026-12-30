@@ -1,3 +1,4 @@
+import { toAuditLogActor } from "@/src/features/audit-logs/auditLog";
 import { z } from "zod";
 import type {
   InputRequiredResult,
@@ -109,11 +110,10 @@ const GetDefaultEvaluationModelInput = z.object({});
 const DeleteDefaultEvaluationModelInput = z.object({});
 
 function toAuditActor(context: AuthorizedServerContext) {
-  return {
-    projectId: context.projectId,
+  return toAuditLogActor(context.auth, {
     orgId: context.orgId,
-    apiKeyId: context.apiKeyId,
-  };
+    projectId: context.projectId,
+  });
 }
 
 export const [getDefaultEvaluationModelTool, handleGetDefaultEvaluationModel] =

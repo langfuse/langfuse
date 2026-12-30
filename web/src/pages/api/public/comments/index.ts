@@ -17,8 +17,11 @@ export default withMiddlewares({
     action: "comments:CUD",
     bodySchema: PostCommentsV1Body,
     responseSchema: PostCommentsV1Response,
-    fn: async ({ body, auth }) =>
-      await createCommentForApi({ input: body, auditScope: auth.scope }),
+    fn: async ({ body, auth, ctx }) =>
+      await createCommentForApi({
+        input: body,
+        auditScope: { ...auth.scope, auth: ctx },
+      }),
   }),
   GET: createAuthedProjectAPIRoute({
     name: "Get Comments",

@@ -19,13 +19,13 @@ export default withMiddlewares({
     querySchema: AnnotationQueueAssignmentQuery,
     responseSchema: CreateAnnotationQueueAssignmentResponse,
     rateLimitResource: "annotation-queues",
-    fn: async ({ query, body, auth }) => {
+    fn: async ({ query, body, auth, ctx }) => {
       const { assignment } = await createAnnotationQueueAssignmentForApi({
         projectId: auth.scope.projectId,
         orgId: auth.scope.orgId,
         queueId: query.queueId,
         input: body,
-        auditScope: auth.scope,
+        auditScope: { ...auth.scope, auth: ctx },
       });
 
       return assignment;
@@ -39,12 +39,12 @@ export default withMiddlewares({
     bodySchema: DeleteAnnotationQueueAssignmentBody,
     responseSchema: DeleteAnnotationQueueAssignmentResponse,
     rateLimitResource: "annotation-queues",
-    fn: async ({ query, body, auth }) => {
+    fn: async ({ query, body, auth, ctx }) => {
       const result = await deleteAnnotationQueueAssignmentForApi({
         projectId: auth.scope.projectId,
         queueId: query.queueId,
         input: body,
-        auditScope: auth.scope,
+        auditScope: { ...auth.scope, auth: ctx },
       });
 
       return result.response;
