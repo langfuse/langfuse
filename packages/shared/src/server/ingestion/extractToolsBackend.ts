@@ -255,7 +255,6 @@ function addToolArgumentFromContentPart(
   }
 }
 
-
 function addToolArgumentsFromOtelParts(
   args: ClickhouseToolArgument[],
   parts: unknown,
