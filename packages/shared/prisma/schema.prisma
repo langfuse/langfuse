@@ -324,8 +324,8 @@ enum OAuthTokenType {
   REFRESH
 }
 
-// An access or refresh token of a grant. Only a salted hash of the token is
-// stored, the one API keys use, so the AI gateway looks tokens up like keys.
+// An access or refresh token of a grant. Only a SHA-256 hash of the token is
+// stored.
 model OAuthToken {
   id         String         @id
   type       OAuthTokenType
