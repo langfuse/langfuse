@@ -167,7 +167,9 @@ export function formatSelectionLabel(
 ): string {
   const from = new Date(Math.min(startMs, endMs));
   const to = new Date(Math.max(startMs, endMs));
+  const year = new Intl.DateTimeFormat("en-US", { year: "numeric", timeZone });
   const date = new Intl.DateTimeFormat("en-US", {
+    year: year.format(from) === year.format(to) ? undefined : "numeric",
     month: "short",
     day: "numeric",
     timeZone,
