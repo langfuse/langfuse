@@ -103,8 +103,8 @@ async function sendDecision(uid: string, decision: ConsentDecision) {
   return redirectTo;
 }
 
-function answerOf(decision: ConsentDecision | undefined) {
-  if (decision === undefined) return null;
+function answerOf(decision: ConsentDecision | null) {
+  if (decision === null) return null;
   return decision.approve ? "approve" : "deny";
 }
 
@@ -160,10 +160,17 @@ function ConsentForm({
   const router = useRouter();
   const [pickedOrganizationId, setOrganizationId] = useState("");
   const [levels, setLevels] = useState<Levels>({});
+  // Set in the click handler, so a double click finds the buttons disabled.
+  const [answer, setAnswer] = useState<ConsentDecision | null>(null);
   const decide = useMutation({
     mutationFn: (decision: ConsentDecision) => sendDecision(uid, decision),
     onSuccess: (redirectTo) => router.push(redirectTo),
+    onError: () => setAnswer(null),
   });
+  const send = (decision: ConsentDecision) => {
+    setAnswer(decision);
+    decide.mutate(decision);
+  };
 
   const sections = groupSections(request.scopes);
   const scopes = sections.flatMap((section) =>
@@ -177,7 +184,7 @@ function ConsentForm({
     pickedOrganizationId ||
     (organizations.length === 1 ? organizations[0].value : "");
   // The answer stays pending while the browser follows the redirect.
-  const pending = answerOf(decide.isError ? undefined : decide.variables);
+  const pending = answerOf(answer);
 
   return (
     <OAuthConsentCard>
@@ -235,10 +242,8 @@ function ConsentForm({
               organizationId,
               scopes,
             )}
-            onAuthorize={() =>
-              decide.mutate({ approve: true, organizationId, scopes })
-            }
-            onCancel={() => decide.mutate({ approve: false })}
+            onAuthorize={() => send({ approve: true, organizationId, scopes })}
+            onCancel={() => send({ approve: false })}
           />
         </OAuthConsentCard.Footer>
       </OAuthConsentCard.Panel>
