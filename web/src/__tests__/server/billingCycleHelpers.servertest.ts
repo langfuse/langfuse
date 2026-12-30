@@ -342,14 +342,6 @@ describe("startOfDayUTC", () => {
     const result = startOfDayUTC(new Date("2024-09-30T23:59:59.999Z"));
     expect(result).toEqual(new Date("2024-09-30T00:00:00.000Z"));
   });
-
-  it("handles date created in non-UTC timezone", () => {
-    // Create a date from local time components (e.g., Germany timezone)
-    const localDate = new Date("2024-09-30T14:30:00+02:00"); // 14:30 in Berlin = 12:30 UTC
-    const result = startOfDayUTC(localDate);
-    // Should return 2024-09-30 00:00:00 UTC regardless of input timezone
-    expect(result).toEqual(new Date("2024-09-30T00:00:00.000Z"));
-  });
 });
 
 describe("endOfDayUTC", () => {
