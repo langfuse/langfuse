@@ -11,6 +11,7 @@ vi.mock("../repositories/clickhouse", () => ({
   OBSERVATIONS_TO_TRACE_INTERVAL: "INTERVAL 2 DAY",
   SCORE_TO_TRACE_OBSERVATIONS_INTERVAL: "INTERVAL 1 HOUR",
   clickhouseCompliantRandomCharacters: mocks.random,
+  parseClickhouseUTCDateTimeFormat: (ts: string) => new Date(ts),
   queryClickhouse: mocks.query,
   reduceUsageOrCostDetails: (details: Record<string, number>) => details,
 }));
@@ -49,6 +50,76 @@ describe("session trace filtering", () => {
     expect(params[projectParam]).toBe("project");
     expect(query).toMatch(/order by (?:t\.)?timestamp asc/i);
     expect(query).not.toContain("t.id IN (");
+  });
+
+  it("maps aggregated per-turn cost and usage details to numbers", async () => {
+    mocks.query.mockResolvedValueOnce([
+      {
+        id: "trace-1",
+        name: "Turn 1",
+        timestamp: "2026-12-28T12:00:00.000Z",
+        environment: "default",
+        user_id: null,
+        observation_count: "3",
+        latency_milliseconds: "1250",
+        total_cost: "0.280000000000",
+        usage_details: {
+          input: "2400",
+          input_cache_creation: "58600",
+          output: "1850",
+          total: "62850",
+        },
+        cost_details: {
+          input: "0.007200000000",
+          input_cache_creation: "0.245000000000",
+          output: "0.027800000000",
+          total: "0.280000000000",
+        },
+      },
+      {
+        id: "trace-2",
+        name: "Turn 2",
+        timestamp: "2026-12-28T12:01:00.000Z",
+        environment: "default",
+        user_id: null,
+        observation_count: "1",
+        latency_milliseconds: null,
+        total_cost: null,
+        usage_details: null,
+        cost_details: null,
+      },
+    ]);
+
+    const traces = await getSessionTracesFromEvents({
+      projectId: "project",
+      sessionId: "session",
+      filter: [],
+    });
+
+    expect(traces).toEqual([
+      expect.objectContaining({
+        id: "trace-1",
+        totalCost: 0.28,
+        usageDetails: {
+          input: 2400,
+          input_cache_creation: 58600,
+          output: 1850,
+          total: 62850,
+        },
+        costDetails: {
+          input: 0.0072,
+          input_cache_creation: 0.245,
+          output: 0.0278,
+          total: 0.28,
+        },
+      }),
+      expect.objectContaining({
+        id: "trace-2",
+        totalCost: 0,
+        usageDetails: {},
+        costDetails: {},
+      }),
+    ]);
   });
 
   it("filters trace names without restricting individual transcript observations", async () => {
