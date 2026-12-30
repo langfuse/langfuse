@@ -8,6 +8,7 @@ import {
   startTransition,
 } from "react";
 import { useTheme } from "next-themes";
+import { commitsImeComposition } from "@/src/utils/commitsImeComposition.pure";
 import {
   EAGER_JSON_VIRTUALIZE_NODE_THRESHOLD,
   countJsonRows,
@@ -176,6 +177,7 @@ function JsonBetaSearchControls({
           value={searchQuery}
           onValueChange={handleQueryChange}
           onKeyDown={(e) => {
+            if (commitsImeComposition(e.nativeEvent)) return;
             if (e.key === "Enter") {
               e.preventDefault();
               if (e.shiftKey) {
