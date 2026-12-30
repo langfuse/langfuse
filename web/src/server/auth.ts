@@ -90,7 +90,6 @@ import {
   sendResetPasswordVerificationRequest,
   instrumentAsync,
   logger,
-  isIngestionLimitsEnabled,
   isLangfuseAITracingConfigured,
   shouldSkipScoresDedup,
   isSessionEvalsProjectEnabled,
@@ -1013,9 +1012,6 @@ export async function getAuthOptions(
                       orgMembership.organization.accessAuditLogEnabled,
                     publicSharingDisabled:
                       orgMembership.organization.publicSharingDisabled,
-                    ingestionLimitsEnabled: isIngestionLimitsEnabled(
-                      orgMembership.organization.id,
-                    ),
                     featureFlags: parseFlagsWithOrganizationDefaults(
                       dbUser.featureFlags,
                       orgMembership.organization.featureFlagOrgDefaults,

@@ -27,7 +27,6 @@ services:
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-0000000000000000000000000000000000000000000000000000000000000000} # CHANGEME: generate via `openssl rand -hex 32`
       TELEMETRY_ENABLED: ${TELEMETRY_ENABLED:-true}
       LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES: ${LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES:-false}
-      LANGFUSE_INGESTION_LIMITS_ORGANIZATION_ID_ALLOWLIST: ${LANGFUSE_INGESTION_LIMITS_ORGANIZATION_ID_ALLOWLIST:-}
       # Lets the worker reach the web service internally for in-app agent MCP
       # calls without redirecting NEXTAUTH_URL, which also builds links for
       # users. Pair it with LANGFUSE_MCP_ALLOWED_HOSTS on langfuse-web.

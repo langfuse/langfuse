@@ -45,7 +45,6 @@ declare module "next-auth" {
             accessAuditLogEnabled?: boolean;
             // Optional so existing session mocks need not set it.
             publicSharingDisabled?: boolean;
-            ingestionLimitsEnabled?: boolean; // LANGFUSE_INGESTION_LIMITS_ORGANIZATION_ID_ALLOWLIST, resolved server-side; absent = off
             featureFlags?: Flags;
             projects: {
               id: PrismaProject["id"];

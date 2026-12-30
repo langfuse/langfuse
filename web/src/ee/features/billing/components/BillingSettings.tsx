@@ -23,6 +23,7 @@ import { useIsCloudBillingAvailable } from "@/src/ee/features/billing/utils/isCl
 import { SpendAlertsSection } from "./SpendAlerts/SpendAlertsSection";
 import { useBillingInformation } from "./useBillingInformation";
 import { useOpenBillingSupport } from "./useOpenBillingSupport";
+import { useIngestionLimitsEnabled } from "@/src/features/ingestion-limits/hooks/useIngestionLimitsEnabled";
 import { api } from "@/src/utils/api";
 import { OrganizationUsageBreakdown } from "@/src/features/organization-usage/components/OrganizationUsageBreakdown";
 import { MAX_EVENTS_FREE_PLAN } from "@/src/ee/features/billing/constants";
@@ -71,10 +72,11 @@ export const BillingSettings = () => {
       },
     },
   );
+  const ingestionLimitsEnabled = useIngestionLimitsEnabled(organization?.id);
   const ingestionLimits = api.ingestionLimits.listByOrg.useQuery(
     { orgId: organization?.id ?? "" },
     {
-      enabled: Boolean(organization?.ingestionLimitsEnabled && hasAccess),
+      enabled: ingestionLimitsEnabled && hasAccess,
       // The limits only annotate the usage card, which works without them.
       meta: { silentAllErrors: true },
     },
