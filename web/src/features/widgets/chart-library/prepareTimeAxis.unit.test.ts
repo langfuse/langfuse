@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   prepareTimeAxis,
   parseChartTimestamp,
@@ -43,6 +44,17 @@ describe("prepareTimeAxis", () => {
     const start = Date.UTC(2026, 5, 28, 0);
     const values = Array.from({ length: 24 }, (_, h) => iso(start + h * HOUR));
     expect(prepareTimeAxis(values, 6).mode).toBe("time");
+  });
+
+  it("distinguishes two consecutive daily buckets on the axis and in the tooltip", () => {
+    const days = ["2026-11-01T00:00:00.000Z", "2026-11-02T00:00:00.000Z"];
+    const axis = prepareTimeAxis(days);
+
+    expect(days.map(axis.formatTick)).toEqual(["Nov 1", "Nov 2"]);
+    expect(days.map(axis.formatTooltip)).toEqual([
+      "Nov 1, 2026",
+      "Nov 2, 2026",
+    ]);
   });
 
   it("date ticks add the year only when the range crosses a year boundary", () => {
