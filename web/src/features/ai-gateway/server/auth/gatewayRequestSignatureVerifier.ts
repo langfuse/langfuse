@@ -17,6 +17,10 @@ import {
 
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
 import { GatewayModelRoutingService } from "@/src/features/ai-gateway/server/routing/gatewayModelRoutingService";
+import {
+  hashOAuthCredential,
+  isOAuthAccessToken,
+} from "@/src/features/oauth/server/utils";
 
 const RESOLVE_METHOD = "POST";
 const MODELS_METHOD = "GET";
@@ -177,7 +181,9 @@ function verifyGatewayRequestSignatureAndHashApiKey(input: {
     );
   }
 
-  return createShaHash(input.virtualSecretKey, env.SALT);
+  return isOAuthAccessToken(input.virtualSecretKey)
+    ? hashOAuthCredential(input.virtualSecretKey)
+    : createShaHash(input.virtualSecretKey, env.SALT);
 }
 
 /**

@@ -120,6 +120,7 @@ import { GatewayModelCatalogService } from "@/src/features/ai-gateway/server/pro
 import { GatewayProviderService } from "@/src/features/ai-gateway/server/provider/connection/gatewayProviderService";
 import { encodeBedrockCredential } from "@/src/features/ai-gateway/server/provider/bedrock";
 import { testGatewayModel } from "@/src/features/ai-gateway/server/provider/connection/testGatewayModel";
+import { hashOAuthCredential } from "@/src/features/oauth/server/utils";
 import { getGatewayFetch } from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
 import { getModelDiscoveryAdapter } from "@/src/features/ai-gateway/server/provider/models/modelDiscoveryRegistry";
 import { createEs256JwtVerifier } from "@/src/server/utils/jwt";
@@ -5457,7 +5458,7 @@ describe("AI gateway control plane", () => {
         expiresAt: new Date(Date.now() + 60 * 60 * 1000),
         tokens: {
           create: {
-            id: createShaHash(accessToken, env.SALT),
+            id: hashOAuthCredential(accessToken),
             type: "ACCESS",
             scopes: ["gateway:invoke"],
             payload: {},
@@ -5468,7 +5469,7 @@ describe("AI gateway control plane", () => {
     });
 
     await new GatewaySpendLimitAlertService(prisma).reportReached({
-      fastHashedSecretKey: createShaHash(accessToken, env.SALT),
+      fastHashedSecretKey: hashOAuthCredential(accessToken),
       limits: [
         {
           limitId: orgLimit.id,
