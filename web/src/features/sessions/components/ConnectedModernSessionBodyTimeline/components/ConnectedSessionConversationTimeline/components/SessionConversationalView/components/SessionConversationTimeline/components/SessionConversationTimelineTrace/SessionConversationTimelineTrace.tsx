@@ -282,7 +282,6 @@ export function SessionConversationTimelineTrace({
                         size="sm"
                         interactive
                         value={formatMetricCost(totalCost)}
-                        title={`exact $${totalCost.toFixed(6)}`}
                       />
                     </BreakdownTooltip>
                   ) : (
