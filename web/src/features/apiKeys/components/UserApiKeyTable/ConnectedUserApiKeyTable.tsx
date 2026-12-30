@@ -157,7 +157,7 @@ function toRow(
     ownerId: apiKey.user?.id,
     isOwn,
     limit: ownerLimit(
-      apiKey.ownerActions,
+      apiKey.effectiveActions,
       isOwn,
       apiKey.user?.name || apiKey.user?.email,
     ),
@@ -178,12 +178,12 @@ function toOwner(apiKey: ListedApiKey): UserApiKeyRow["owner"] {
 
 /** ownerLimit withholds the permissions the key's owner does not hold */
 function ownerLimit(
-  ownerActions: Action[] | null,
+  effectiveActions: Action[] | null,
   isOwn: boolean,
   ownerName: string | null | undefined,
 ): PermissionLimit | undefined {
-  if (!ownerActions) return undefined;
-  const held = new Set<Action>(ownerActions);
+  if (!effectiveActions) return undefined;
+  const held = new Set<Action>(effectiveActions);
   return {
     label: limitLabel(isOwn, ownerName),
     isHeld: (permission) => held.has(permission.action),

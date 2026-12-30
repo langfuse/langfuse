@@ -28,6 +28,7 @@ import {
 import { apiKeyRoleDisplay } from "@/src/features/apiKeys/fns/apiKeyRoleDisplay";
 import { excludeGatewayApiKeys } from "@/src/features/ai-gateway/server/apiKey/excludeGatewayApiKeys";
 import { accessApiKeysWhere } from "@/src/features/apiKeys/server/fns/accessApiKeysWhere";
+import { withEffectiveActions } from "@/src/features/apiKeys/server/fns/withEffectiveActions";
 import { type ServerContext } from "@/src/features/context/server";
 
 /** apiKeyListOrderColumns are the columns listApiKeys can sort by */
@@ -179,7 +180,10 @@ export async function listApiKeys({
 }: {
   ctx: ServerContext;
   input: ListApiKeysInput;
-}): Promise<{ apiKeys: ApiKeyListRow[]; totalCount: number }> {
+}): Promise<{
+  apiKeys: (ApiKeyListRow & { effectiveActions: Action[] | null })[];
+  totalCount: number;
+}> {
   const accessWhere = await accessApiKeysWhere(ctx, input);
   if (!accessWhere) return { apiKeys: [], totalCount: 0 };
   const where: Prisma.ApiKeyWhereInput = {
@@ -197,7 +201,14 @@ export async function listApiKeys({
     }),
     ctx.prisma.apiKey.count({ where }),
   ]);
-  return { apiKeys: apiKeys.map(toApiKeyListRow), totalCount };
+  return {
+    apiKeys: await withEffectiveActions({
+      ctx,
+      orgId: input.orgId,
+      apiKeys: apiKeys.map(toApiKeyListRow),
+    }),
+    totalCount,
+  };
 }
 
 /** gatewayKeysWhere hides gateway keys unless they are asked for */

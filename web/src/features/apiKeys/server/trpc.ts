@@ -14,7 +14,6 @@ import {
   ListApiKeysSchema,
   listApiKeys,
 } from "@/src/features/apiKeys/server/listApiKeys";
-import { withOwnerActions } from "@/src/features/apiKeys/server/apiKeyOwnerActions";
 import {
   UpdateApiKeySchema,
   updateApiKey,
@@ -39,13 +38,7 @@ export const apiKeysRouter = createTRPCRouter({
     .mutation(findApiKeyBySecret),
   list: protectedOrganizationProcedure
     .input(ListApiKeysSchema)
-    .query(async ({ ctx, input }) => {
-      const { apiKeys, totalCount } = await listApiKeys({ ctx, input });
-      return {
-        apiKeys: await withOwnerActions({ ctx, orgId: input.orgId, apiKeys }),
-        totalCount,
-      };
-    }),
+    .query(listApiKeys),
   update: authenticatedProcedure
     .input(UpdateApiKeySchema)
     .mutation(updateApiKey),
