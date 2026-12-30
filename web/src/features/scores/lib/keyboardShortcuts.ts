@@ -105,7 +105,8 @@ export function hasBlockingOverlay(root: HTMLElement | null): boolean {
 
 /**
  * True when the event is the "complete + next" submit chord: `Cmd+Enter`
- * (macOS) or `Ctrl+Enter` (Windows/Linux).
+ * (macOS) or `Ctrl+Enter` (Windows/Linux). A held key can repeat after the
+ * next item loads, so only the initial keydown may complete an annotation.
  *
  * This is the universal web "submit / send" gesture (Slack, GitHub, Linear, and
  * Langfuse's own NewProject / Comment forms). Unlike the bare-key shortcuts it
@@ -114,7 +115,9 @@ export function hasBlockingOverlay(root: HTMLElement | null): boolean {
  * item without first blurring it. Bare `Enter` inside a textarea stays a newline.
  */
 export function isCompleteShortcut(event: KeyboardEvent): boolean {
-  return event.key === "Enter" && (event.metaKey || event.ctrlKey);
+  return (
+    !event.repeat && event.key === "Enter" && (event.metaKey || event.ctrlKey)
+  );
 }
 
 /**
