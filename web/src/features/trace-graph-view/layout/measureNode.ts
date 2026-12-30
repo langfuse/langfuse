@@ -21,11 +21,18 @@ export const MIN_WIDTH = 96;
 /** @internal */
 export const MAX_WIDTH = 240;
 
+const labelSegmenter = new Intl.Segmenter(undefined, {
+  granularity: "grapheme",
+});
+
 /** Truncate a label to keep nodes compact; full name is shown on hover. */
 export function truncateLabel(label: string): string {
-  return label.length > MAX_LABEL_LENGTH
-    ? `${label.slice(0, MAX_LABEL_LENGTH - 1).trimEnd()}…`
-    : label;
+  if (label.length <= MAX_LABEL_LENGTH) return label;
+
+  // Keep the width estimate's code-unit budget without cutting a grapheme.
+  const limit = MAX_LABEL_LENGTH - 1;
+  const end = labelSegmenter.segment(label).containing(limit)?.index ?? limit;
+  return `${label.slice(0, end).trimEnd()}…`;
 }
 
 export function measureNode(

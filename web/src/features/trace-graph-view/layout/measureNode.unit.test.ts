@@ -1,5 +1,6 @@
 // @vitest-environment node
 
+import { describe, expect, it } from "vitest";
 import {
   APPROX_CHAR_WIDTH,
   MAX_LABEL_LENGTH,
@@ -21,6 +22,12 @@ describe("truncateLabel", () => {
     const truncated = truncateLabel(label);
     expect(truncated).toBe(`${"x".repeat(MAX_LABEL_LENGTH - 1)}…`);
     expect(truncated.length).toBeLessThanOrEqual(MAX_LABEL_LENGTH);
+  });
+
+  it("keeps the ellipsis outside multi-part characters", () => {
+    const prefix = "x".repeat(MAX_LABEL_LENGTH - 2);
+    expect(truncateLabel(`${prefix}🚀deploy`)).toBe(`${prefix}…`);
+    expect(truncateLabel(`${prefix}e\u0301clair`)).toBe(`${prefix}…`);
   });
 
   it("does not leave a trailing space before the ellipsis", () => {
