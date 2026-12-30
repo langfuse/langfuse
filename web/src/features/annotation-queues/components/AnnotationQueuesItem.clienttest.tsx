@@ -45,7 +45,10 @@ const {
   complete: vi.fn(),
   refreshItems: vi.fn(),
   refreshQueue: vi.fn(),
-  queueFields: { configs: [] as { id: string; name: string }[] },
+  queueFields: {
+    configs: [] as { id: string; name: string }[],
+    hasInitialData: true,
+  },
   items: new Map<string, Record<string, unknown>>(),
 }));
 
@@ -64,7 +67,8 @@ vi.mock("@/src/components/layouts/Page", () => ({
 }));
 vi.mock("@/src/features/scores/lib/keyboardShortcuts", () => ({
   hasModifier: () => false,
-  isCompleteShortcut: () => false,
+  isCompleteShortcut: (event: KeyboardEvent) =>
+    event.key === "Enter" && (event.ctrlKey || event.metaKey),
   isInteractiveTarget: () => false,
   isOpenDialogPresent: () => false,
   isTypingTarget: () => false,
@@ -100,10 +104,12 @@ vi.mock("@/src/utils/api", async () => {
             useQuery({
               queryKey: ["annotation-queues", input.projectId, input.queueId],
               queryFn: () => refreshQueue(input),
-              initialData: {
-                name: "Review queue",
-                scoreConfigs: [...queueFields.configs],
-              },
+              initialData: queueFields.hasInitialData
+                ? {
+                    name: "Review queue",
+                    scoreConfigs: [...queueFields.configs],
+                  }
+                : undefined,
               ...options,
             }),
         },
@@ -183,6 +189,7 @@ beforeEach(() => {
   refreshItems.mockReset();
   refreshQueue.mockReset();
   queueFields.configs = [];
+  queueFields.hasInitialData = true;
   refreshQueue.mockImplementation(() =>
     Promise.resolve({
       name: "Review queue",
@@ -276,6 +283,33 @@ it.each(["success", "failure"])(
     expect(input).toHaveValue("Unsent review");
   },
 );
+
+it("waits for recovered settings before mounting the form or allowing completion", async () => {
+  queueFields.hasInitialData = false;
+  refreshQueue.mockRejectedValue(new Error("Queue unavailable"));
+  render(
+    <AnnotationQueuesItem projectId="project" annotationQueueId="first" />,
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Could not load the scoring settings",
+  );
+  expect(screen.queryByLabelText("Queue fields")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Mark Completed/ })).toBeDisabled();
+  fireEvent.keyDown(window, { key: "Enter", ctrlKey: true });
+  fireEvent.keyDown(window, { key: "Enter", metaKey: true });
+  expect(complete).not.toHaveBeenCalled();
+
+  refreshQueue.mockResolvedValue({
+    name: "Review queue",
+    scoreConfigs: [{ id: "recovered", name: "Recovered field" }],
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("Recovered field")).toBeVisible();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Mark Completed/ })).toBeEnabled();
+  fireEvent.keyDown(window, { key: "Enter", ctrlKey: true });
+  await waitFor(() => expect(complete).toHaveBeenCalledTimes(1));
+});
 
 it.each(["refresh", "advance", "navigation"])(
   "retains completion and retries a failed %s without completing twice",

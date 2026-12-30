@@ -21,6 +21,7 @@ export const useAnnotationQueueData = (config: AnnotationQueueDataConfig) => {
   return {
     queueData,
     isLoading: queueData.isPending || !queueData.isFetchedAfterMount,
+    isUnavailable: queueData.isError && queueData.data === undefined,
     configs: queueData.data?.scoreConfigs ?? [],
   };
 };

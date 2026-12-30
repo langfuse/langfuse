@@ -210,6 +210,7 @@ function AnnotationQueueRunContent({
     configs,
     queueData,
     isLoading: queueConfigsLoading,
+    isUnavailable: queueConfigsUnavailable,
   } = useAnnotationQueueData({
     annotationQueueId,
     projectId,
@@ -227,6 +228,11 @@ function AnnotationQueueRunContent({
   const isPending =
     relevantItem?.status === AnnotationQueueStatus.PENDING &&
     !completedItemIds.has(itemId);
+  const completionDisabled =
+    isTransitioning ||
+    !hasAccess ||
+    objectData.isError ||
+    queueConfigsUnavailable;
   const handleNavigateBack = useCallback(
     () => run.actions.back(dependencies),
     [run, dependencies],
@@ -288,7 +294,7 @@ function AnnotationQueueRunContent({
       // open drawer/dialog so it never steals that surface's own submit.
       if (isCompleteShortcut(event)) {
         if (isOpenDialogPresent()) return;
-        if (isPending && !isTransitioning && !objectData.isError) {
+        if (isPending && !completionDisabled) {
           event.preventDefault();
           // An out-of-range numeric score is vetoed on blur (no mutation fires),
           // so completing now would silently drop it. Scan *all* numeric score
@@ -376,7 +382,7 @@ function AnnotationQueueRunContent({
     isNextItemAvailable,
     progressIndex,
     isTransitioning,
-    objectData.isError,
+    completionDisabled,
     objectData.isLoading,
     queueConfigsLoading,
     handleComplete,
@@ -424,6 +430,25 @@ function AnnotationQueueRunContent({
             Previously added scores and underlying reference trace are
             unaffected by this action.
           </span>
+        </Card>
+      );
+    }
+
+    if (queueConfigsUnavailable) {
+      return (
+        <Card
+          role="alert"
+          className="flex h-full w-full flex-col items-center justify-center gap-3 text-sm"
+        >
+          <p>Could not load the scoring settings for this queue.</p>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={queueData.isFetching}
+            onClick={() => queueData.refetch()}
+          >
+            Try again
+          </Button>
         </Card>
       );
     }
@@ -571,9 +596,7 @@ function AnnotationQueueRunContent({
                       "mr-2 w-full gap-1.5 transition-colors duration-150",
                       shortcutPulse === "complete" && "ring-primary/40 ring-2",
                     )}
-                    disabled={
-                      isTransitioning || !hasAccess || objectData.isError
-                    }
+                    disabled={completionDisabled}
                   >
                     <span>Mark Completed</span>
                     {!isSingleItem && (
