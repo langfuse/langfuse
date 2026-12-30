@@ -64,4 +64,37 @@ describe("draftAfterOperatorChange", () => {
       }),
     ).toBeUndefined();
   });
+
+  it("switches a multi-value string column between one and several values", () => {
+    const switchOperator = (
+      filterType: "string" | "stringOptions",
+      filterValue: string | string[],
+      selectedOperator: string,
+    ) =>
+      draftAfterOperatorChange({
+        filterType,
+        filterValue,
+        columnType: "string",
+        columnNullable: true,
+        selectedOperator,
+        numeric: false,
+        numericObjectValues: false,
+        multipleValues: true,
+        operatorsFor,
+      });
+
+    expect(switchOperator("string", "session-1", "any of")).toEqual({
+      type: "stringOptions",
+      operator: "any of",
+      value: ["session-1"],
+    });
+    expect(switchOperator("stringOptions", ["session-1"], "=")).toEqual({
+      type: "string",
+      operator: "=",
+      value: "session-1",
+    });
+    expect(
+      switchOperator("stringOptions", ["session-1", "session-2"], "contains"),
+    ).toEqual({ type: "string", operator: "contains", value: undefined });
+  });
 });

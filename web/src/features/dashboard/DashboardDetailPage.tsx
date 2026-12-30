@@ -1382,6 +1382,7 @@ function DashboardDetailView({
       type: "string",
       internal: "internalValue",
       nullable: true,
+      multipleValues: true,
       aliases: ["Session"],
     },
     {
