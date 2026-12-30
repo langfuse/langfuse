@@ -8,6 +8,7 @@ import {
   type AuditRequestContext,
 } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
+import { SystemRoleId } from "@langfuse/shared/rbac";
 import {
   type ApiAccessScope,
   getOrganizationPlanServerSide,
@@ -20,7 +21,12 @@ import {
   type AccessAuditOrg,
 } from "@/src/features/audit-logs/isAccessAuditLogEnabled";
 import { getAuditRequestContext } from "@/src/features/audit-logs/server/getAuditRequestContext";
-import { toApiKeyActor, toUserActor } from "@/src/features/audit-logs/auditLog";
+import {
+  oauthConnectionMember,
+  toApiKeyActor,
+  toUserActor,
+  userActor,
+} from "@/src/features/audit-logs/auditLog";
 import { type AuthorizedServerContext } from "@/src/features/mcp/types";
 
 /** What a route returned: the resource it read, typed refs to every resource in the response, and the validated request input. */
@@ -107,9 +113,16 @@ type ApiKeyReader = Pick<
 
 /**
  * The key as actor. An in-app agent key acts for the user who started the run,
- * and is deleted when the run ends, so the event names that user.
+ * and is deleted when the run ends, so the event names that user. An OAuth
+ * connection reads as its user.
  */
 async function toApiKeyReaderActor(reader: ApiKeyReader) {
+  const connection = await oauthConnectionMember(prisma, reader.apiKeyId);
+  if (connection) {
+    return userActor(connection.user, {
+      orgRole: SystemRoleId(connection.role),
+    });
+  }
   if (reader.isInAppAgentKey !== true) {
     return toApiKeyActor(reader.apiKeyId, undefined, undefined);
   }

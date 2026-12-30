@@ -33,6 +33,7 @@ import {
 } from "@/src/features/auth/policy/types";
 import { type PrismaContext } from "@/src/features/context/prisma";
 import { isAuditLogEnabled } from "@/src/features/audit-logs/isAuditLogEnabled";
+import { OAUTH_GRANT_KEY_PREFIX } from "@/src/features/oauth/server/utils";
 import { rolesFor } from "@/src/features/rbac/authorize";
 
 type AuditableResource =
@@ -220,6 +221,19 @@ export async function auditLog(
   });
 
   if ("apiKeyId" in log) {
+    const connection = await oauthConnectionMember(db, log.apiKeyId);
+    if (connection) {
+      const { apiKeyId: _grant, ...change } = log;
+      return auditLog(
+        {
+          ...change,
+          userId: connection.user.id,
+          user: connection.user,
+          orgRole: connection.role,
+        },
+        db,
+      );
+    }
     // Sequential find + create, not $transaction. Interactive transactions
     // use a 5s timeout and hold a pooled connection across both awaits, so
     // an event-loop stall can 500 public API writes that only need an audit log.
@@ -366,6 +380,30 @@ export async function auditLog(
   }
 }
 
+/**
+ * oauthConnectionMember is the membership an OAuth connection acts through,
+ * when apiKeyId is one: OAuth callers carry their grant where an API key id is
+ * expected, and their changes and reads are the user's.
+ */
+export async function oauthConnectionMember(
+  db: typeof _prisma | Prisma.TransactionClient,
+  apiKeyId: string,
+) {
+  if (!apiKeyId.startsWith(OAUTH_GRANT_KEY_PREFIX)) return null;
+  const grant = await db.oAuthGrant.findUnique({
+    where: { id: apiKeyId.slice(OAUTH_GRANT_KEY_PREFIX.length) },
+    select: {
+      organizationMembership: {
+        select: {
+          role: true,
+          user: { select: { id: true, name: true, email: true } },
+        },
+      },
+    },
+  });
+  return grant?.organizationMembership ?? null;
+}
+
 /** toAuditLogActor names the principal ctx authorizes in the org and project of a change */
 function toAuditLogActor(
   ctx: AuthorizationContext,
@@ -461,7 +499,7 @@ function joinRoles(roleIds: string[]): string | undefined {
 }
 
 /** userActor names user as actor with the given access. */
-function userActor(
+export function userActor(
   user: { id: string; name?: string | null; email?: string | null },
   access: UserAccess,
 ): StagedAuditLogActor {
