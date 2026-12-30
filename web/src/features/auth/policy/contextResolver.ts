@@ -226,6 +226,19 @@ export async function getPoliciesForApiKey(
   return [userPolicies, toPolicies(ownRoles)];
 }
 
+/** getPoliciesForUsers loads each distinct user's policy set, keyed by user id. */
+export async function getPoliciesForUsers(
+  tx: Prisma.TransactionClient,
+  userIds: string[],
+): Promise<Map<string, Policy[]>> {
+  const entries = await Promise.all(
+    [...new Set(userIds)].map(
+      async (userId) => [userId, await getPoliciesForUser(tx, userId)] as const,
+    ),
+  );
+  return new Map(entries);
+}
+
 /** getPoliciesForUser loads the policy set a user's own and group roles bind. */
 export async function getPoliciesForUser(
   tx: Prisma.TransactionClient,
