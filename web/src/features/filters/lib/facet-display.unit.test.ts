@@ -261,6 +261,13 @@ describe("rankFacetOptions", () => {
     ).toEqual(["id-2"]);
   });
 
+  it("finds empty values by their visible label and keeps the raw value", () => {
+    expect(rankFacetOptions(["prod", ""], "(empty)")).toEqual([""]);
+    expect(
+      rankFacetOptions(["prod", ""], "(empty)", new Map([["", "Unknown"]])),
+    ).toEqual([]);
+  });
+
   it("returns everything unchanged for an empty query", () => {
     expect(rankFacetOptions(["b", "a"], "")).toEqual(["b", "a"]);
   });

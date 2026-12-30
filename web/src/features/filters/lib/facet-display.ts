@@ -124,10 +124,10 @@ export function rankFacetOptions(
 ): string[] {
   return options
     .map((option) => {
-      const display = displayByValue?.get(option);
+      const display = displayValue(option, displayByValue);
       const rank = bestRank(
         filterRank(option, query),
-        display !== undefined ? filterRank(display, query) : null,
+        display !== option ? filterRank(display, query) : null,
       );
       return { option, rank };
     })
