@@ -14,6 +14,8 @@ const INTERVAL_MS = 60 * 60 * 1000;
  * it keeps up to 30 days of used refresh tokens, which its delete would
  * otherwise cascade to in one statement. Used refresh tokens stay until they
  * expire, so replay detection is unaffected.
+ *
+ * @internal Exported for tests.
  */
 export async function deleteExpiredOAuthRows(
   now = new Date(),
