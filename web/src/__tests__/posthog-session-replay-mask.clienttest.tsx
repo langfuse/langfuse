@@ -51,6 +51,7 @@ vi.mock("posthog-js", () => ({
 
 vi.mock("posthog-js/react", () => ({
   PostHogProvider: vi.fn(),
+  usePostHog: () => ({ capture: vi.fn() }),
 }));
 
 const inspection = {
