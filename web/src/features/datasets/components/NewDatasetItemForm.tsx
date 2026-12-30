@@ -325,7 +325,9 @@ function InitializedNewDatasetItemForm({
 
   const hasInitialValues = hasSourceValues(props);
   const hasPrefilledOutput =
-    props.traceId !== undefined && props.output !== undefined;
+    props.traceId !== undefined &&
+    props.output !== undefined &&
+    props.currentDatasetId === undefined;
 
   // Track if fields have been touched or modified
   const { touchedFields, dirtyFields } = form.formState;
