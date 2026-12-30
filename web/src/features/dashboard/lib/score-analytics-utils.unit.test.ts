@@ -27,6 +27,18 @@ describe("createHistogramData", () => {
     expect(chartData[3]).toMatchObject({ binLabel: "[0.3, 0.4]", count: 1 });
   });
 
+  it.each([1_000_000, -1_000_000, 123_456.789])(
+    "counts bin edges the same way when the range starts at %d",
+    (min) => {
+      const values = Array.from({ length: 11 }, (_, i) => min + i * 0.1);
+      const { chartData } = createHistogramData(rows(values), 10, 10);
+
+      expect(chartData.map((bin) => bin.count)).toEqual([
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 2,
+      ]);
+    },
+  );
+
   it("does not push a value into a bucket whose range excludes it", () => {
     // Regression for the reported symptom: a score of 0.857 was counted in the
     // "[0.86, 1]" bucket. It must land in the bucket that actually contains it.

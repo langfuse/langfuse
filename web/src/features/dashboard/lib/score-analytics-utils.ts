@@ -83,14 +83,19 @@ export function createHistogramData(
     }),
   );
 
+  const magnitude = Math.max(Math.abs(min), Math.abs(max));
+  const edgeTolerance = 1e-10 + (4 * Number.EPSILON * magnitude) / binSize;
+
   const chartData = numericScoreValues.reduce((acc, value) => {
     // The maximum value falls into the last (closed) bin, matching a standard
     // equal-width histogram.
     // The quotient can land a rounding error under a whole number (0.3 / 0.1
     // is 2.9999999999999996), which would put a value on a bin edge into the
-    // bin below. Allow 1e-10 of a bin width.
+    // bin below. The error grows with the magnitude of the values (with
+    // min = 1_000_000, (1_000_000.1 - min) / 0.1 is 0.99999999977), so the
+    // tolerance scales with it.
     const binIndex = Math.min(
-      Math.floor((value - min) / binSize + 1e-10),
+      Math.floor((value - min) / binSize + edgeTolerance),
       bins - 1,
     );
     acc[binIndex].count++;
