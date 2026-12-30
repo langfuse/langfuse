@@ -1519,6 +1519,40 @@ export const WithInlineIconCells = meta.story({
   render: () => <InlineIconCellsStory />,
 });
 
+export const EmptyMessageStaysCentered = Empty.extend({
+  name: "(Test) Empty Message Stays Centered After Horizontal Scroll",
+  args: {
+    columns: [
+      {
+        accessorKey: "trace",
+        id: "trace",
+        header: "Trace",
+        columns: plainColumns,
+      },
+    ],
+    shouldRenderGroupHeaders: true,
+    columnVisibility: { environment: false },
+  },
+  render: (args) => (
+    <div className="w-[400px] overflow-hidden">
+      <DataTableDemo {...args} />
+    </div>
+  ),
+  play: async ({ canvas }) => {
+    const viewport = canvas.getByRole("table").parentElement;
+    if (!viewport) throw new globalThis.Error("Expected a table viewport");
+    const message = canvas.getByText("No traces match the current filters.");
+    const bounds = viewport.getBoundingClientRect();
+    const center = bounds.left + bounds.width / 2;
+
+    viewport.scrollLeft = viewport.scrollWidth;
+    expect(viewport.scrollLeft).toBeGreaterThan(0);
+
+    const rect = message.getBoundingClientRect();
+    expect(Math.abs(rect.left + rect.width / 2 - center)).toBeLessThan(8);
+  },
+});
+
 export const PaginationControlsStayGrouped = meta.story({
   name: "(Test) Pagination Controls Stay Grouped",
   render: () => (
