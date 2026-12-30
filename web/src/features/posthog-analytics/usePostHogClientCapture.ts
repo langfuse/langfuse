@@ -13,6 +13,7 @@ import type { TracingSetupEventMap } from "@/src/features/onboarding/tracingSetu
 import type { OpenInAgentEventMap } from "@/src/features/open-in-agent/openInAgentAnalytics";
 import type { FeatureStateEventMap } from "@/src/features/onboarding/featureState/featureStateAnalytics";
 import type { PlanLockEventMap } from "@/src/features/plan-locks/planLockAnalytics";
+import type { OAuthConsentEventMap } from "@/src/features/oauth/consentAnalytics";
 import { analyticsScope } from "@/src/features/posthog-analytics/analyticsScope";
 import type {
   ToastInteractionEventProperties,
@@ -449,6 +450,9 @@ const events = {
   // Plan locks: what a lock showed and what was clicked. Props are typed in
   // PlanLockEventMap: lock and plan ids only.
   plan_lock: ["shown", "opened", "action_clicked"],
+  // OAuth consent funnel. Props are typed in OAuthConsentEventMap: the
+  // client's trust level and counts only.
+  oauth_consent: ["view", "approve", "deny"],
   // Make Public on a trace or session: the confirmation's funnel, and reuse of the link.
   public_share: [
     "dialog_open",
@@ -702,6 +706,7 @@ type TypedEventMap = AnnotationEventMap &
   OpenInAgentEventMap &
   FeatureStateEventMap &
   PlanLockEventMap &
+  OAuthConsentEventMap &
   ToastEventMap;
 
 type EventProperties = TypedEventMap & {
