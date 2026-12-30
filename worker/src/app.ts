@@ -65,12 +65,15 @@ import { ClickhouseReadSkipCache } from "./utils/clickhouseReadSkipCache";
 import { experimentCreateQueueProcessor } from "./queues/experimentQueue";
 import { traceDeleteProcessor } from "./queues/traceDelete";
 import { topicsTraceQueueProcessorBuilder } from "./queues/topicsTraceQueue";
-import { eventsDispatchQueueProcessor } from "./queues/eventsDispatchQueue";
-import { TraceDispatcher } from "./features/traceDispatch/traceDispatcher";
-import { TraceDispatchMetricsRunner } from "./features/traceDispatch/TraceDispatchMetricsRunner";
-import { SessionDispatcher } from "./features/sessionDispatch/sessionDispatcher";
-import { SessionDispatchMetricsRunner } from "./features/sessionDispatch/SessionDispatchMetricsRunner";
-import { isSessionDispatchEnabled } from "./features/sessionDispatch/config";
+import {
+  eventsDispatchQueueMetricTags,
+  eventsDispatchQueueProcessor,
+} from "./queues/eventsDispatchQueue";
+import { TraceDispatcher } from "./features/eventsDispatch/trace/dispatcher";
+import { TraceDispatchMetricsRunner } from "./features/eventsDispatch/trace/metricsRunner";
+import { SessionDispatcher } from "./features/eventsDispatch/session/dispatcher";
+import { SessionDispatchMetricsRunner } from "./features/eventsDispatch/session/metricsRunner";
+import { isSessionDispatchEnabled } from "./features/eventsDispatch/session/config";
 import { projectDeleteProcessor } from "./queues/projectDelete";
 import {
   postHogIntegrationProcessingProcessor,
@@ -179,7 +182,10 @@ if (eventsDispatchConsumerEnabled) {
   WorkerManager.register(
     QueueName.EventsDispatch,
     eventsDispatchQueueProcessor,
-    { concurrency: eventsDispatchConfig.consumerConcurrency },
+    {
+      concurrency: eventsDispatchConfig.consumerConcurrency,
+      metricTags: eventsDispatchQueueMetricTags,
+    },
   );
 }
 
@@ -189,7 +195,7 @@ if (eventsDispatchConsumerEnabled) {
   traceDispatchMetricsRunner.start();
 }
 
-// Session batches go to the same queue; the dispatcher waits for an allowlisted project.
+// Session batches go to the same queue; the dispatcher waits for an allowlisted project or the load experiment.
 export let sessionDispatcher: SessionDispatcher | null = null;
 export let sessionDispatchMetricsRunner: SessionDispatchMetricsRunner | null =
   null;

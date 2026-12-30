@@ -53,8 +53,8 @@ exports[`golden: events AI gateway family > getGatewayGuardrailFlaggedTimeSeries
 FROM events_core AS e
 ARRAY JOIN arrayDistinct(e.metadata_names) AS entity_key
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time <= {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param3:DateTime64(3, 'UTC')})
     AND (e.service_name = 'langfuse-ai-gateway')
     AND hasAny(e.metadata_names, {param4:Array(String)})
     AND (entity_key IN ({param5:Array(String)}))
@@ -87,8 +87,8 @@ exports[`golden: events AI gateway family > getGatewayGuardrailFlaggedTimeSeries
     count() AS count
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time <= {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param3:DateTime64(3, 'UTC')})
     AND (e.service_name = 'langfuse-ai-gateway')
     AND hasAny(e.metadata_names, {param4:Array(String)})
 GROUP BY time_dimension
@@ -114,8 +114,8 @@ exports[`golden: events AI gateway family > getGatewayGuardrailFlaggedTimeSeries
     count() AS count
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time <= {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param3:DateTime64(3, 'UTC')})
     AND (e.service_name = 'langfuse-ai-gateway')
     AND has(e.metadata_names, 'langfuse.gateway.guardrails.outcome')
 GROUP BY time_dimension
@@ -141,8 +141,8 @@ exports[`golden: events AI gateway family > getGatewayMcpCallsTimeSeriesFromEven
     count() AS count
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time <= {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param3:DateTime64(3, 'UTC')})
     AND (e.service_name = 'langfuse-ai-gateway')
     AND has(e.metadata_names, 'langfuse.gateway.mcp.server.id')
     AND (NOT has(e.metadata_names, 'langfuse.gateway.mcp.server.virtual'))
@@ -169,8 +169,8 @@ exports[`golden: events AI gateway family > getGatewayMcpCallsTimeSeriesFromEven
     count() AS count
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time <= {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param3:DateTime64(3, 'UTC')})
     AND (e.service_name = 'langfuse-ai-gateway')
     AND has(e.metadata_names, 'langfuse.gateway.mcp.server.virtual')
 GROUP BY time_dimension
@@ -206,8 +206,8 @@ exports[`golden: events AI gateway family > getGatewayMcpCallsTimeSeriesFromEven
 FROM events_core AS e
 ARRAY JOIN arrayDistinct(e.metadata_names) AS entity_key
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time <= {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param3:DateTime64(3, 'UTC')})
     AND (e.service_name = 'langfuse-ai-gateway')
     AND hasAny(e.metadata_names, {param4:Array(String)})
     AND (NOT has(e.metadata_names, 'langfuse.gateway.mcp.server.virtual'))
@@ -247,8 +247,8 @@ exports[`golden: events AI gateway family > getGatewayMcpCallsTimeSeriesFromEven
 FROM events_core AS e
 ARRAY JOIN arrayDistinct(e.metadata_names) AS entity_key
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time <= {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param3:DateTime64(3, 'UTC')})
     AND (e.service_name = 'langfuse-ai-gateway')
     AND hasAny(e.metadata_names, {param4:Array(String)})
     AND has(e.metadata_names, 'langfuse.gateway.mcp.server.virtual')
@@ -378,8 +378,8 @@ WHERE (e.project_id = {param1:String})
     AND (xxHash32(e.trace_id) = xxHash32({param3:String}))
     AND (e.trace_id = {param3:String})
     AND (e.span_id = {param4:String})
-    AND (e.start_time >= {param5:DateTime64(6)})
-    AND (e.start_time <= {param6:DateTime64(6)})
+    AND (e.start_time >= {param5:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param6:DateTime64(3, 'UTC')})
 ORDER BY e.event_ts DESC
 LIMIT 1",
   },
@@ -403,8 +403,8 @@ FROM events_full AS e
 WHERE (e.project_id = {param1:String})
     AND (e.trace_id = {param2:String})
     AND (e.span_id = {param3:String})
-    AND (e.start_time >= {param4:DateTime64(6)})
-    AND (e.start_time <= {param5:DateTime64(6)})
+    AND (e.start_time >= {param4:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param5:DateTime64(3, 'UTC')})
 ORDER BY e.event_ts DESC
 LIMIT 1",
   },
@@ -428,8 +428,8 @@ FROM events_full AS e
 WHERE (e.project_id = {param1:String})
     AND (e.trace_id = {param2:String})
     AND (e.span_id = {param3:String})
-    AND (e.start_time >= {param4:DateTime64(6)})
-    AND (e.start_time <= {param5:DateTime64(6)})
+    AND (e.start_time >= {param4:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param5:DateTime64(3, 'UTC')})
 ORDER BY e.event_ts DESC
 LIMIT 1",
   },
@@ -453,8 +453,8 @@ FROM events_full AS e
 WHERE (e.project_id = {param1:String})
     AND (e.trace_id = {param2:String})
     AND (e.span_id = {param3:String})
-    AND (e.start_time >= {param4:DateTime64(6)})
-    AND (e.start_time <= {param5:DateTime64(6)})
+    AND (e.start_time >= {param4:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param5:DateTime64(3, 'UTC')})
 ORDER BY e.event_ts DESC
 LIMIT 1",
   },
@@ -511,8 +511,8 @@ WHERE (e.project_id = {param1:String})
     AND (e.span_id IN ({param2:Array(String)}))
     AND (e.trace_id IN ({param3:Array(String)}))
     AND ((e.trace_id, e.span_id) IN ({param4:Array(Tuple(String, String))}))
-    AND (e.start_time >= {param5:DateTime64(6)})
-    AND (e.start_time <= {param6:DateTime64(6)})",
+    AND (e.start_time >= {param5:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param6:DateTime64(3, 'UTC')})",
   },
 ]
 `;
@@ -572,8 +572,8 @@ WHERE (e.project_id = {param1:String})
     AND (e.span_id IN ({param2:Array(String)}))
     AND (e.trace_id IN ({param3:Array(String)}))
     AND ((e.trace_id, e.span_id) IN ({param4:Array(Tuple(String, String))}))
-    AND (e.start_time >= {param5:DateTime64(6)})
-    AND (e.start_time <= {param6:DateTime64(6)})",
+    AND (e.start_time >= {param5:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param6:DateTime64(3, 'UTC')})",
   },
 ]
 `;
@@ -640,8 +640,8 @@ WHERE (e.project_id = {param1:String})
     AND (e.span_id IN ({param2:Array(String)}))
     AND (e.trace_id IN ({param3:Array(String)}))
     AND ((e.trace_id, e.span_id) IN ({param4:Array(Tuple(String, String))}))
-    AND (e.start_time >= {param5:DateTime64(6)})
-    AND (e.start_time <= {param6:DateTime64(6)})",
+    AND (e.start_time >= {param5:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param6:DateTime64(3, 'UTC')})",
   },
 ]
 `;
@@ -696,8 +696,8 @@ WHERE (e.project_id = {param1:String})
     AND (e.span_id IN ({param2:Array(String)}))
     AND (e.trace_id IN ({param3:Array(String)}))
     AND ((e.trace_id, e.span_id) IN ({param4:Array(Tuple(String, String))}))
-    AND (e.start_time >= {param5:DateTime64(6)})
-    AND (e.start_time <= {param6:DateTime64(6)})",
+    AND (e.start_time >= {param5:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param6:DateTime64(3, 'UTC')})",
   },
 ]
 `;
@@ -757,8 +757,8 @@ WHERE (e.project_id = {param1:String})
     AND (e.span_id IN ({param2:Array(String)}))
     AND (e.trace_id IN ({param3:Array(String)}))
     AND ((e.trace_id, e.span_id) IN ({param4:Array(Tuple(String, String))}))
-    AND (e.start_time >= {param5:DateTime64(6)})
-    AND (e.start_time <= {param6:DateTime64(6)})",
+    AND (e.start_time >= {param5:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param6:DateTime64(3, 'UTC')})",
   },
 ]
 `;
@@ -822,8 +822,8 @@ WHERE (e.project_id = {param1:String})
         GROUP BY trace_id
         HAVING argMaxIf(session_id, event_ts, session_id != '') = {param5:String}
     ))
-    AND (e.start_time >= {param6:DateTime64(6)})
-    AND (e.start_time <= {param7:DateTime64(6)})",
+    AND (e.start_time >= {param6:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param7:DateTime64(3, 'UTC')})",
   },
 ]
 `;
@@ -845,8 +845,8 @@ FROM events_full AS e
 WHERE (e.project_id = {param1:String})
     AND (e.trace_id = {param2:String})
     AND (e.span_id = {param3:String})
-    AND (e.start_time >= {param4:DateTime64(6)})
-    AND (e.start_time <= {param5:DateTime64(6)})
+    AND (e.start_time >= {param4:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param5:DateTime64(3, 'UTC')})
 ORDER BY e.event_ts DESC
 LIMIT 1
 FORMAT RawBLOB",
@@ -871,8 +871,8 @@ FROM events_full AS e
 WHERE (e.project_id = {param1:String})
     AND (e.trace_id = {param2:String})
     AND (e.span_id = {param3:String})
-    AND (e.start_time >= {param4:DateTime64(6)})
-    AND (e.start_time <= {param5:DateTime64(6)})
+    AND (e.start_time >= {param4:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param5:DateTime64(3, 'UTC')})
 ORDER BY e.event_ts DESC
 LIMIT 1
 FORMAT RawBLOB",
@@ -897,8 +897,8 @@ FROM events_full AS e
 WHERE (e.project_id = {param1:String})
     AND (e.trace_id = {param2:String})
     AND (e.span_id = {param3:String})
-    AND (e.start_time >= {param4:DateTime64(6)})
-    AND (e.start_time <= {param5:DateTime64(6)})
+    AND (e.start_time >= {param4:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param5:DateTime64(3, 'UTC')})
 ORDER BY e.event_ts DESC
 LIMIT 1
 FORMAT RawBLOB",
@@ -915,13 +915,21 @@ exports[`golden: events column-mapping filter family > getEventsNumericStatsByFi
     },
     "route": "unknown",
     "sql": "SELECT
-    min(dateDiff('millisecond', e.start_time, e.completion_start_time) / 1000.) AS min,
-    max(dateDiff('millisecond', e.start_time, e.completion_start_time) / 1000.) AS max,
-    avg(dateDiff('millisecond', e.start_time, e.completion_start_time) / 1000.) AS avg,
-    count(dateDiff('millisecond', e.start_time, e.completion_start_time) / 1000.) AS count
+    min(
+        if(isNull(e.completion_start_time), NULL, dateDiff('millisecond', e.start_time, e.completion_start_time) / 1000)
+    ) AS min,
+    max(
+        if(isNull(e.completion_start_time), NULL, dateDiff('millisecond', e.start_time, e.completion_start_time) / 1000)
+    ) AS max,
+    avg(
+        if(isNull(e.completion_start_time), NULL, dateDiff('millisecond', e.start_time, e.completion_start_time) / 1000)
+    ) AS avg,
+    count(
+        if(isNull(e.completion_start_time), NULL, dateDiff('millisecond', e.start_time, e.completion_start_time) / 1000)
+    ) AS count
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND isNotNull(dateDiff('millisecond', e.start_time, e.completion_start_time) / 1000.)
+    AND isNotNull(if(isNull(e.completion_start_time), NULL, dateDiff('millisecond', e.start_time, e.completion_start_time) / 1000))
 GROUP BY tuple()",
   },
 ]
@@ -936,13 +944,13 @@ exports[`golden: events column-mapping filter family > getEventsNumericStatsByFi
     },
     "route": "unknown",
     "sql": "SELECT
-    min(if(mapExists((k, v) -> (k = 'total'), cost_details), cost_details['total'], NULL)) AS min,
-    max(if(mapExists((k, v) -> (k = 'total'), cost_details), cost_details['total'], NULL)) AS max,
-    avg(if(mapExists((k, v) -> (k = 'total'), cost_details), cost_details['total'], NULL)) AS avg,
-    count(if(mapExists((k, v) -> (k = 'total'), cost_details), cost_details['total'], NULL)) AS count
+    min(if(mapExists((k, v) -> (k = 'total'), e.cost_details), e.cost_details['total'], NULL)) AS min,
+    max(if(mapExists((k, v) -> (k = 'total'), e.cost_details), e.cost_details['total'], NULL)) AS max,
+    avg(if(mapExists((k, v) -> (k = 'total'), e.cost_details), e.cost_details['total'], NULL)) AS avg,
+    count(if(mapExists((k, v) -> (k = 'total'), e.cost_details), e.cost_details['total'], NULL)) AS count
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND isNotNull(if(mapExists((k, v) -> (k = 'total'), cost_details), cost_details['total'], NULL))
+    AND isNotNull(if(mapExists((k, v) -> (k = 'total'), e.cost_details), e.cost_details['total'], NULL))
 GROUP BY tuple()",
   },
 ]
@@ -957,13 +965,13 @@ exports[`golden: events column-mapping filter family > getEventsNumericStatsByFi
     },
     "route": "unknown",
     "sql": "SELECT
-    min(if(mapExists((k, v) -> (k = 'total'), usage_details), usage_details['total'], NULL)) AS min,
-    max(if(mapExists((k, v) -> (k = 'total'), usage_details), usage_details['total'], NULL)) AS max,
-    avg(if(mapExists((k, v) -> (k = 'total'), usage_details), usage_details['total'], NULL)) AS avg,
-    count(if(mapExists((k, v) -> (k = 'total'), usage_details), usage_details['total'], NULL)) AS count
+    min(if(mapExists((k, v) -> (k = 'total'), e.usage_details), e.usage_details['total'], NULL)) AS min,
+    max(if(mapExists((k, v) -> (k = 'total'), e.usage_details), e.usage_details['total'], NULL)) AS max,
+    avg(if(mapExists((k, v) -> (k = 'total'), e.usage_details), e.usage_details['total'], NULL)) AS avg,
+    count(if(mapExists((k, v) -> (k = 'total'), e.usage_details), e.usage_details['total'], NULL)) AS count
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND isNotNull(if(mapExists((k, v) -> (k = 'total'), usage_details), usage_details['total'], NULL))
+    AND isNotNull(if(mapExists((k, v) -> (k = 'total'), e.usage_details), e.usage_details['total'], NULL))
 GROUP BY tuple()",
   },
 ]
@@ -988,14 +996,14 @@ exports[`golden: events column-mapping filter family > getEventsNumericStatsByFi
     },
     "route": "unknown",
     "sql": "SELECT
-    min(dateDiff('millisecond', e.start_time, e.end_time) / 1000.) AS min,
-    max(dateDiff('millisecond', e.start_time, e.end_time) / 1000.) AS max,
-    avg(dateDiff('millisecond', e.start_time, e.end_time) / 1000.) AS avg,
-    count(dateDiff('millisecond', e.start_time, e.end_time) / 1000.) AS count
+    min(if(isNull(e.end_time), NULL, dateDiff('millisecond', e.start_time, e.end_time) / 1000)) AS min,
+    max(if(isNull(e.end_time), NULL, dateDiff('millisecond', e.start_time, e.end_time) / 1000)) AS max,
+    avg(if(isNull(e.end_time), NULL, dateDiff('millisecond', e.start_time, e.end_time) / 1000)) AS avg,
+    count(if(isNull(e.end_time), NULL, dateDiff('millisecond', e.start_time, e.end_time) / 1000)) AS count
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
     AND ((e.start_time >= {param2:DateTime64(3, 'UTC')}) AND (e.end_time < {param3:DateTime64(3, 'UTC')}) AND (e.environment IN ({param4:Array(String)})) AND (if(mapExists((k, v) -> (k = 'total'), e.cost_details), e.cost_details['total'], NULL) > {param5:Decimal128(12)}) AND (if(isNull(e.end_time), NULL, dateDiff('millisecond', e.start_time, e.end_time) / 1000) > {param6:Decimal64(3)}) AND (coalesce(nullIf(e.trace_name, ''), if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)) = {param7:String}) AND ((lower(e.user_id) LIKE lower({param8:String})) AND (position(e.user_id, {param9:String}) > 0)))
-    AND isNotNull(dateDiff('millisecond', e.start_time, e.end_time) / 1000.)
+    AND isNotNull(if(isNull(e.end_time), NULL, dateDiff('millisecond', e.start_time, e.end_time) / 1000))
 GROUP BY tuple()",
   },
 ]
@@ -1040,7 +1048,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1064,8 +1072,8 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     e.end_time AS end_time
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time < {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time < {param3:DateTime64(3, 'UTC')})
 LIMIT 1 BY
     e.span_id,
     e.project_id",
@@ -1079,7 +1087,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1093,8 +1101,8 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     e.end_time AS end_time
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time < {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time < {param3:DateTime64(3, 'UTC')})
 LIMIT 1 BY
     e.span_id,
     e.project_id",
@@ -1108,7 +1116,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1167,8 +1175,8 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     e.output
 FROM events_full AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time < {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time < {param3:DateTime64(3, 'UTC')})
 LIMIT 1 BY
     e.span_id,
     e.project_id",
@@ -1182,7 +1190,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1196,8 +1204,8 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     e.end_time AS end_time
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time < {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time < {param3:DateTime64(3, 'UTC')})
 LIMIT 1 BY
     e.span_id,
     e.project_id",
@@ -1211,7 +1219,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1227,8 +1235,8 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     e.output
 FROM events_full AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time < {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time < {param3:DateTime64(3, 'UTC')})
 LIMIT 1 BY
     e.span_id,
     e.project_id",
@@ -1242,7 +1250,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1257,8 +1265,8 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     mapFromArrays(arrayReverse(e.metadata_names), arrayReverse(e.metadata_values)) AS metadata
 FROM events_full AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time < {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time < {param3:DateTime64(3, 'UTC')})
 LIMIT 1 BY
     e.span_id,
     e.project_id",
@@ -1272,7 +1280,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1292,8 +1300,8 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     ) AS time_to_first_token
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time < {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time < {param3:DateTime64(3, 'UTC')})
 LIMIT 1 BY
     e.span_id,
     e.project_id",
@@ -1307,7 +1315,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1324,8 +1332,8 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     e.model_id AS model_id
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time < {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time < {param3:DateTime64(3, 'UTC')})
 LIMIT 1 BY
     e.span_id,
     e.project_id",
@@ -1339,7 +1347,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1356,8 +1364,8 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     e.prompt_version AS prompt_version
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time < {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time < {param3:DateTime64(3, 'UTC')})
 LIMIT 1 BY
     e.span_id,
     e.project_id",
@@ -1371,7 +1379,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1430,8 +1438,8 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     e.output
 FROM events_full AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time < {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time < {param3:DateTime64(3, 'UTC')})
 LIMIT 1 BY
     e.span_id,
     e.project_id",
@@ -1445,7 +1453,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1462,8 +1470,8 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     e.updated_at AS updated_at
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time < {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time < {param3:DateTime64(3, 'UTC')})
 LIMIT 1 BY
     e.span_id,
     e.project_id",
@@ -1477,7 +1485,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1494,8 +1502,8 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     e.tool_call_names AS tool_call_names
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time < {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time < {param3:DateTime64(3, 'UTC')})
 LIMIT 1 BY
     e.span_id,
     e.project_id",
@@ -1509,7 +1517,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1532,8 +1540,8 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     e.release AS release
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time < {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time < {param3:DateTime64(3, 'UTC')})
 LIMIT 1 BY
     e.span_id,
     e.project_id",
@@ -1547,7 +1555,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1566,8 +1574,8 @@ exports[`golden: events export streams family > getEventsForBlobStorageExport fi
     e.usage_pricing_tier_name AS usage_pricing_tier_name
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time < {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time < {param3:DateTime64(3, 'UTC')})
 LIMIT 1 BY
     e.span_id,
     e.project_id",
@@ -1581,7 +1589,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExportPar
     "fn": "queryClickhouseExecRaw",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1640,8 +1648,8 @@ exports[`golden: events export streams family > getEventsForBlobStorageExportPar
     e.output
 FROM events_full AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time < {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time < {param3:DateTime64(3, 'UTC')})
 LIMIT 1 BY
     e.span_id,
     e.project_id
@@ -1656,7 +1664,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExportPar
     "fn": "queryClickhouseExecRaw",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1715,8 +1723,8 @@ exports[`golden: events export streams family > getEventsForBlobStorageExportPar
     ) AS time_to_first_token
 FROM events_full AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time < {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time < {param3:DateTime64(3, 'UTC')})
 LIMIT 1 BY
     e.span_id,
     e.project_id
@@ -1731,7 +1739,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExportRaw
     "fn": "queryClickhouseStreamRawText",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1747,8 +1755,8 @@ exports[`golden: events export streams family > getEventsForBlobStorageExportRaw
     e.output
 FROM events_full AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time < {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time < {param3:DateTime64(3, 'UTC')})
 LIMIT 1 BY
     e.span_id,
     e.project_id",
@@ -1762,7 +1770,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExportRaw
     "fn": "queryClickhouseStreamRawText",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1821,8 +1829,8 @@ exports[`golden: events export streams family > getEventsForBlobStorageExportRaw
     ) AS time_to_first_token
 FROM events_full AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time < {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time < {param3:DateTime64(3, 'UTC')})
 LIMIT 1 BY
     e.span_id,
     e.project_id",
@@ -1836,7 +1844,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExportRaw
     "fn": "queryClickhouseStreamRawText",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1895,8 +1903,8 @@ exports[`golden: events export streams family > getEventsForBlobStorageExportRaw
     e.output
 FROM events_full AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time < {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time < {param3:DateTime64(3, 'UTC')})
 LIMIT 1 BY
     e.span_id,
     e.project_id",
@@ -1910,7 +1918,7 @@ exports[`golden: events export streams family > getEventsForBlobStorageExportRaw
     "fn": "queryClickhouseStreamRawText",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "blob_export",
@@ -1930,8 +1938,8 @@ exports[`golden: events export streams family > getEventsForBlobStorageExportRaw
     ) AS time_to_first_token
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time < {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time < {param3:DateTime64(3, 'UTC')})
 LIMIT 1 BY
     e.span_id,
     e.project_id",
@@ -5569,14 +5577,58 @@ ORDER BY
 ]
 `;
 
+exports[`golden: events metadata map and session resolution > getEventsDispatchSessionEventStream 1`] = `
+[
+  {
+    "fn": "queryClickhouseStream",
+    "params": {
+      "param1": "golden-project",
+      "param2": "golden-session",
+      "param3": 1764547080000,
+      "param4": 1767225720000,
+      "param5": "golden-project",
+      "param6": "golden-session-b",
+      "param7": 1764547080000,
+      "param8": 1767225720000,
+    },
+    "route": "events-dispatch-session-read",
+    "sql": "SELECT
+    e.tool_definitions AS tool_definitions,
+    e.tool_calls AS tool_calls,
+    e.tool_call_names AS tool_call_names,
+    mapFromArrays(arrayReverse(e.metadata_names), arrayReverse(e.metadata_values)) AS metadata,
+    input,
+    output,
+    e.project_id,
+    e.trace_id,
+    e.session_id,
+    e.environment,
+    e.trace_name,
+    e.span_id,
+    e.parent_span_id,
+    e.start_time,
+    e.event_ts,
+    e.type,
+    e.name,
+    e.level,
+    e.status_message
+FROM events_full AS e
+WHERE (((e.project_id = {param1:String}) AND (e.session_id = {param2:String}) AND (e.start_time >= fromUnixTimestamp64Milli({param3:Int64})) AND (e.start_time <= fromUnixTimestamp64Milli({param4:Int64}))) OR ((e.project_id = {param5:String}) AND (e.session_id = {param6:String}) AND (e.start_time >= fromUnixTimestamp64Milli({param7:Int64})) AND (e.start_time <= fromUnixTimestamp64Milli({param8:Int64}))))
+ORDER BY
+    e.project_id ASC,
+    e.session_id ASC",
+  },
+]
+`;
+
 exports[`golden: events metadata map and session resolution > getEventsForAnalyticsIntegrations 1`] = `
 [
   {
     "fn": "queryClickhouseStream",
     "params": {
       "param1": "golden-project",
-      "param2": "2025-12-01 00:00:00.000",
-      "param3": "2026-01-01 00:00:00.000",
+      "param2": "2026-01-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
     },
     "route": "analytics_integration",
     "sql": "SELECT
@@ -5620,8 +5672,8 @@ exports[`golden: events metadata map and session resolution > getEventsForAnalyt
     )['$mixpanel_session_id'] AS mixpanel_session_id
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time < {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time < {param3:DateTime64(3, 'UTC')})
 LIMIT 1 BY
     e.span_id,
     e.project_id",
@@ -5807,8 +5859,8 @@ exports[`golden: events metadata map and session resolution > getSessionIdsFromE
     toUnixTimestamp64Milli(min(e.start_time)) AS firstMatchMs
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time < {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time < {param3:DateTime64(3, 'UTC')})
     AND (NOT startsWith(e.environment, 'langfuse'))
     AND (e.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
     AND (e.session_id != '')
@@ -5836,8 +5888,8 @@ exports[`golden: events metadata map and session resolution > getSessionIdsFromE
     toUnixTimestamp64Milli(min(e.start_time)) AS firstMatchMs
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time < {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time < {param3:DateTime64(3, 'UTC')})
     AND (NOT startsWith(e.environment, 'langfuse'))
     AND (e.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
     AND ((lower(e.name) = lower({param4:String})) AND (e.name = {param4:String}))
@@ -5872,8 +5924,8 @@ exports[`golden: events point-reads & existence family > getAgentGraphDataFromEv
     mapFromArrays(arrayReverse(e.metadata_names), arrayReverse(e.metadata_values))['langgraph_step'] AS step
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time <= {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param3:DateTime64(3, 'UTC')})
     AND (e.trace_id = {param4:String})",
   },
 ]
@@ -5903,8 +5955,8 @@ exports[`golden: events point-reads & existence family > getAgentGraphDataFromEv
     mapFromArrays(arrayReverse(e.metadata_names), arrayReverse(e.metadata_values))['langgraph_step'] AS step
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(6)})
-    AND (e.start_time <= {param3:DateTime64(6)})
+    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param3:DateTime64(3, 'UTC')})
     AND (e.session_id = {param4:String})
 ORDER BY
     e.start_time ASC,
@@ -7672,7 +7724,7 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
     AND ((hasAny(s.score_categories, {param3:Array(String)})) OR (hasAny(ts.score_categories, {param4:Array(String)})))
@@ -8264,7 +8316,7 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
     AND ((empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param5:String}) AND ((x.2) > {param6:Decimal128(12)})), ts.scores_avg)) = 0))
@@ -8428,7 +8480,7 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
     AND ((NOT has(s.score_booleans, {param3:String})) AND (NOT has(ts.score_booleans, {param4:String})))
@@ -8596,7 +8648,7 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
     AND ((NOT hasAny(s.score_categories, {param3:Array(String)})) AND (NOT hasAny(ts.score_categories, {param4:Array(String)})))
@@ -8753,7 +8805,7 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
     AND (s.scores_avg IS NULL)
@@ -8919,7 +8971,7 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
     AND ((empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param5:String}) AND ((x.2) > {param6:Decimal128(12)})), ts.scores_avg)) = 0))
@@ -9096,7 +9148,7 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
     AND (((empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param5:String}) AND ((x.2) > {param6:Decimal128(12)})), ts.scores_avg)) = 0)) AND ((empty(arrayFilter(x -> (((x.1) = {param7:String}) AND ((x.2) < {param8:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param9:String}) AND ((x.2) < {param10:Decimal128(12)})), ts.scores_avg)) = 0)) AND ((has(s.score_booleans, {param11:String})) OR (has(ts.score_booleans, {param12:String}))))
@@ -9218,7 +9270,7 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 WHERE (e.project_id = {param1:String})
     AND (e.span_id IN (
         SELECT span_id
@@ -9975,7 +10027,7 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
     AND ((e.project_id = {param4:String}) AND (e.start_time > {param5:DateTime64(3, 'UTC')}) AND (e.start_time >= {param6:DateTime64(3, 'UTC')}))
@@ -10147,7 +10199,7 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
     AND ((e.project_id = {param4:String}) AND (e.start_time >= {param5:DateTime64(3, 'UTC')}))
@@ -10608,7 +10660,7 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
     AND (empty(arrayFilter(x -> (((x.1) = {param2:String}) AND ((x.2) >= {param3:Decimal128(12)})), ts.scores_avg)) = 0)
@@ -10778,7 +10830,7 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
     AND (((empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param5:String}) AND ((x.2) > {param6:Decimal128(12)})), ts.scores_avg)) = 0)) AND (empty(arrayFilter(x -> (((x.1) = {param7:String}) AND ((x.2) > {param8:Decimal128(12)})), ts.scores_avg)) = 0))
@@ -11340,7 +11392,7 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 WHERE e.project_id = {param1:String}
 ORDER BY s.scores_avg DESC
 LIMIT {param2:Int32}",
@@ -12010,7 +12062,7 @@ exports[`golden: events row-selection planner family > planner select=count filt
     )
 SELECT count(*) AS count
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
     AND ((empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param5:String}) AND ((x.2) > {param6:Decimal128(12)})), ts.scores_avg)) = 0))",
@@ -12565,7 +12617,7 @@ SELECT
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_core AS e
-LEFT JOIN scores_agg AS s ON s.observation_id = e.span_id
+LEFT JOIN scores_agg AS s ON (s.trace_id = e.trace_id) AND (s.observation_id = e.span_id)
 LEFT JOIN trace_scores_agg AS ts ON (ts.trace_id = e.trace_id) AND (ts.project_id = e.project_id)
 WHERE (e.project_id = {param1:String})
     AND ((empty(arrayFilter(x -> (((x.1) = {param3:String}) AND ((x.2) > {param4:Decimal128(12)})), s.scores_avg)) = 0) OR (empty(arrayFilter(x -> (((x.1) = {param5:String}) AND ((x.2) > {param6:Decimal128(12)})), ts.scores_avg)) = 0))

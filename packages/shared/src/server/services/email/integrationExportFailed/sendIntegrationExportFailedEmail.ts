@@ -1,5 +1,5 @@
 import { render } from "@react-email/render";
-import { createMailTransport } from "../transport";
+import { createMailTransport, getEmailSender } from "../transport";
 import { z } from "zod";
 import { sanitizeEmailSubject } from "../../../../utils/zod";
 import { logger } from "../../../logger";
@@ -71,10 +71,7 @@ export const sendIntegrationExportFailedEmail = async (
 
     const mailOptions: Record<string, unknown> = {
       to: receiverEmails,
-      from: {
-        address: env.EMAIL_FROM_ADDRESS,
-        name: "Langfuse",
-      },
+      from: getEmailSender(env.EMAIL_FROM_ADDRESS),
       replyTo: "support@langfuse.com",
       subject,
       html,

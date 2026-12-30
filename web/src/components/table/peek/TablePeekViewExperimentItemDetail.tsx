@@ -53,6 +53,7 @@ const PeekViewExperimentItemDetail = ({
       context="peek"
       keySuffix={peekId}
       truncatedAtObservations={trace.truncatedAtObservations}
+      errorState={trace.errorState}
     />
   );
 };

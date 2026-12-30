@@ -1,32 +1,10 @@
-import { sumMapValuesWhereKeyContainsSql } from "./utils/clickhouseMapSql";
-import type { ColumnDefinition } from "./tableDefinitions/types";
+import type { UiColumnDefinition } from "./tableDefinitions/types";
 
-export const eventsTableHasParentObservationSql = "e.parent_span_id != ''";
-export const eventsTableIsRootObservationSqlForAlias = (alias: string) => {
-  const prefix = alias ? `${alias}.` : "";
-  return `(${prefix}parent_span_id = '' OR ${prefix}is_app_root = true)`;
-};
-export const eventsTableIsRootObservationSql =
-  eventsTableIsRootObservationSqlForAlias("e");
-export const eventsTableTraceNameSqlForAlias = (alias: string) =>
-  `COALESCE(nullIf(${alias}.trace_name, ''), if(${eventsTableIsRootObservationSqlForAlias(alias)}, nullIf(${alias}.name, ''), NULL))`;
-export const eventsTableTraceNameSql = eventsTableTraceNameSqlForAlias("e");
-// Row-projection variant. The fallback above is Nullable(String), but
-// events_core.trace_name is a non-null String. Projecting the nullable
-// expression under the column's own name while a filter reads the physical
-// column puts two `trace_name` headers of different types into one pipeline,
-// and ClickHouse 25.x rejects that with AMBIGUOUS_COLUMN_NAME (code 352) as
-// soon as the query also sorts (LFE-14924). Matching the stored String type
-// keeps the alias — an export/stream wire name — stable. "no trace name" is
-// therefore '' on the wire; JS consumers map it back to null.
-export const eventsTableTraceNameSelectSqlForAlias = (alias: string) =>
-  `ifNull(${eventsTableTraceNameSqlForAlias(alias)}, '')`;
-export const eventsTableTraceNameSelectSql =
-  eventsTableTraceNameSelectSqlForAlias("e");
 /**
- * Maps the wire form of `eventsTableTraceNameSelectSql` ('' == no trace name)
- * back to the null every JS-facing surface uses - tRPC/UI, the public API, the
- * eval stream, analytics integrations, and batch export.
+ * Maps the wire form of the events trace name (`eventsTraceNameOrEmpty`:
+ * '' == no trace name) back to the null every JS-facing surface uses -
+ * tRPC/UI, the public API, the eval stream, analytics integrations, and batch
+ * export.
  *
  * Blob storage export deliberately does NOT use this: its published contract
  * types `trace_name` as a plain string
@@ -37,10 +15,6 @@ export const eventsTableTraceNameSelectSql =
 export const normalizeEventsTraceName = (
   traceName: string | null | undefined,
 ): string | null => traceName || null;
-export const eventsTableTraceNameAggregationSqlForAlias = (alias: string) =>
-  `COALESCE(nullIf(argMaxIf(${alias}.trace_name, ${alias}.event_ts, ${alias}.trace_name <> ''), ''), nullIf(argMaxIf(${alias}.name, ${alias}.event_ts, (${eventsTableIsRootObservationSqlForAlias(alias)} AND ${alias}.name <> '')), ''))`;
-export const eventsTableTraceNameAggregationSql =
-  eventsTableTraceNameAggregationSqlForAlias("e");
 
 export const isRootObservation = ({
   parentObservationId,
@@ -49,17 +23,6 @@ export const isRootObservation = ({
   parentObservationId: string | null | undefined;
   isAppRoot: boolean | null | undefined;
 }): boolean => !parentObservationId || isAppRoot === true;
-// True when the observation carries input / output. NULL/'' both count as
-// absent (NULL != '' is NULL, i.e. not true), so only real payloads match.
-export const eventsTableHasInputSql = "e.input != ''";
-export const eventsTableHasOutputSql = "e.output != ''";
-export const eventsTableLoadedSkillNamesSql =
-  "e.skills_resource_loaded.skillName";
-export const eventsTableLoadedSkillVersionsSql =
-  "arrayMap(skill -> concat(skill.skillName, '@', toString(skill.skillVersion)), e.skills_resource_loaded)";
-export const eventsTableAvailableSkillNamesSql = "e.skills_available.skillName";
-export const eventsTableAvailableSkillVersionsSql =
-  "arrayMap(skill -> concat(skill.skillName, '@', toString(skill.skillVersion)), e.skills_available)";
 
 const isCachedInputMetric = (key: string): boolean => {
   const normalizedKey = key.toLowerCase();
@@ -88,20 +51,6 @@ export const getCachedInputCost = (
   details?: Record<string, number> | null,
 ): number | undefined => findCachedInputMetric(details);
 
-const cachedInputMetricSql = (detailsColumn: string): string => {
-  const keyPredicate = (key: string) =>
-    `(positionCaseInsensitive(${key}, 'cached') > 0 OR positionCaseInsensitive(${key}, 'cache_read') > 0)`;
-  const filteredDetails = `mapFilter(x -> ${keyPredicate("x.1")}, ${detailsColumn})`;
-  const sum = `arraySum(mapValues(${filteredDetails}))`;
-
-  return `if(mapExists((k, v) -> ${keyPredicate("k")}, ${detailsColumn}), ${sum}, NULL)`;
-};
-
-export const eventsTableCachedInputTokensSql =
-  cachedInputMetricSql("e.usage_details");
-export const eventsTableCachedInputCostSql =
-  cachedInputMetricSql("e.cost_details");
-
 type MutableDeep<T> = T extends readonly (infer U)[]
   ? MutableDeep<U>[]
   : T extends object
@@ -115,33 +64,28 @@ const eventsTableColsDefinition = [
     name: "ID",
     id: "id",
     type: "stringOptions",
-    internal: "e.span_id",
     options: [], // to be added at runtime
   },
   {
     name: "Trace ID",
     id: "traceId",
     type: "string",
-    internal: "e.trace_id",
   },
   {
     name: "Start Time",
     id: "startTime",
     type: "datetime",
-    internal: "e.start_time",
   },
   {
     name: "End Time",
     id: "endTime",
     type: "datetime",
-    internal: "e.end_time",
     nullable: true,
   },
   {
     name: "Name",
     id: "name",
     type: "stringOptions",
-    internal: "e.name",
     options: [], // to be added at runtime
     nullable: true,
   },
@@ -149,14 +93,12 @@ const eventsTableColsDefinition = [
     name: "Type",
     id: "type",
     type: "stringOptions",
-    internal: "e.type",
     options: [],
   },
   {
     name: "Environment",
     id: "environment",
     type: "stringOptions",
-    internal: "e.environment",
     options: [], // to be added at runtime
     nullable: true,
   },
@@ -164,63 +106,54 @@ const eventsTableColsDefinition = [
     name: "API Key",
     id: "ingestionApiKey",
     type: "stringOptions",
-    internal: "e.ingestion_api_key",
     options: [], // to be added at runtime
   },
   {
     name: "SDK Name",
     id: "ingestionSdkName",
     type: "stringOptions",
-    internal: "e.ingestion_sdk_name",
     options: [], // to be added at runtime
   },
   {
     name: "SDK Version",
     id: "ingestionSdkVersion",
     type: "stringOptions",
-    internal: "e.ingestion_sdk_version",
     options: [], // to be added at runtime
   },
   {
     name: "Ingestion Source",
     id: "ingestionSource",
     type: "stringOptions",
-    internal: "e.source",
     options: [], // to be added at runtime
   },
   {
     name: "Version",
     id: "version",
     type: "string",
-    internal: "e.version",
     nullable: true,
   },
   {
     name: "Release",
     id: "release",
     type: "string",
-    internal: "e.release",
     nullable: true,
   },
   {
     name: "User ID",
     id: "userId",
     type: "string",
-    internal: "e.user_id",
     nullable: true,
   },
   {
     name: "Session ID",
     id: "sessionId",
     type: "string",
-    internal: "e.session_id",
     nullable: true,
   },
   {
     name: "Trace Name",
     id: "traceName",
     type: "stringOptions",
-    internal: eventsTableTraceNameSql,
     options: [], // to be added at runtime
     nullable: true,
   },
@@ -228,7 +161,6 @@ const eventsTableColsDefinition = [
     name: "Status",
     id: "level",
     type: "stringOptions",
-    internal: "e.level",
     options: [],
     aliases: ["Level"],
   },
@@ -236,14 +168,12 @@ const eventsTableColsDefinition = [
     name: "Status Message",
     id: "statusMessage",
     type: "string",
-    internal: "e.status_message",
     nullable: true,
   },
   {
     name: "Prompt Name",
     id: "promptName",
     type: "stringOptions",
-    internal: "e.prompt_name",
     options: [], // to be added at runtime
     nullable: true,
   },
@@ -252,14 +182,12 @@ const eventsTableColsDefinition = [
     id: "promptVersion",
     type: "number",
     step: 1,
-    internal: "e.prompt_version",
     nullable: true,
   },
   {
     name: "Model ID",
     id: "modelId",
     type: "stringOptions",
-    internal: "e.model_id",
     options: [], // to be added at runtime
     nullable: true,
   },
@@ -267,7 +195,6 @@ const eventsTableColsDefinition = [
     name: "Provided Model Name",
     id: "providedModelName",
     type: "stringOptions",
-    internal: "e.provided_model_name",
     options: [], // to be added at runtime
     nullable: true,
   },
@@ -275,8 +202,6 @@ const eventsTableColsDefinition = [
     name: "Cost ($)",
     id: "totalCost",
     type: "number",
-    internal:
-      "if(mapExists((k, v) -> (k = 'total'), cost_details), cost_details['total'], NULL)",
     nullable: true,
   },
   {
@@ -284,7 +209,6 @@ const eventsTableColsDefinition = [
     id: "inputTokens",
     type: "number",
     step: 1,
-    internal: sumMapValuesWhereKeyContainsSql("usage_details", "input"),
     nullable: true,
   },
   {
@@ -292,7 +216,6 @@ const eventsTableColsDefinition = [
     id: "cachedInputTokens",
     type: "number",
     step: 1,
-    internal: eventsTableCachedInputTokensSql,
     nullable: true,
   },
   {
@@ -300,7 +223,6 @@ const eventsTableColsDefinition = [
     id: "outputTokens",
     type: "number",
     step: 1,
-    internal: sumMapValuesWhereKeyContainsSql("usage_details", "output"),
     nullable: true,
   },
   {
@@ -308,51 +230,42 @@ const eventsTableColsDefinition = [
     id: "totalTokens",
     type: "number",
     step: 1,
-    internal:
-      "if(mapExists((k, v) -> (k = 'total'), usage_details), usage_details['total'], NULL)",
     nullable: true,
   },
   {
     name: "Input Cost ($)",
     id: "inputCost",
     type: "number",
-    internal: sumMapValuesWhereKeyContainsSql("cost_details", "input"),
     nullable: true,
   },
   {
     name: "Cached Input Cost ($)",
     id: "cachedInputCost",
     type: "number",
-    internal: eventsTableCachedInputCostSql,
     nullable: true,
   },
   {
     name: "Output Cost ($)",
     id: "outputCost",
     type: "number",
-    internal: sumMapValuesWhereKeyContainsSql("cost_details", "output"),
     nullable: true,
   },
   {
     name: "Latency (s)",
     id: "latency",
     type: "number",
-    internal: "date_diff('millisecond', e.start_time, e.end_time) / 1000.0",
     nullable: true,
   },
   {
     name: "Time To First Token (s)",
     id: "timeToFirstToken",
     type: "number",
-    internal:
-      "date_diff('millisecond', e.start_time, e.completion_start_time) / 1000.0",
     nullable: true,
   },
   {
     name: "Output tokens per second",
     id: "tokensPerSecond",
     type: "number",
-    internal: `(${sumMapValuesWhereKeyContainsSql("usage_details", "output")} / (nullIf(greatest(date_diff('millisecond', start_time, end_time), 0), 0) / 1000))`,
     nullable: true,
     aliases: ["Tokens per second"],
   },
@@ -360,54 +273,46 @@ const eventsTableColsDefinition = [
     name: "Input",
     id: "input",
     type: "string",
-    internal: "e.input",
     nullable: true,
   },
   {
     name: "Output",
     id: "output",
     type: "string",
-    internal: "e.output",
     nullable: true,
   },
   {
     name: "Metadata",
     id: "metadata",
     type: "stringObject",
-    internal: "e.metadata",
   },
   {
     name: "Evaluator ID",
     id: "evaluatorId",
     type: "stringOptions",
-    internal: "e.evaluator_id",
     options: [],
   },
   {
     name: "Rule ID",
     id: "ruleId",
     type: "stringOptions",
-    internal: "e.evaluation_rule_id",
     options: [],
   },
   {
     name: "Trace Tags",
     id: "traceTags",
     type: "arrayOptions",
-    internal: "e.tags",
     options: [], // to be added at runtime
   },
   {
     name: "Scores (numeric)",
     id: "scores_avg",
     type: "numberObject",
-    internal: "scores_avg",
   },
   {
     name: "Scores (categorical)",
     id: "score_categories",
     type: "categoryOptions",
-    internal: "score_categories",
     options: [], // to be added at runtime
     nullable: true,
   },
@@ -415,20 +320,17 @@ const eventsTableColsDefinition = [
     name: "Scores (boolean)",
     id: "score_booleans",
     type: "booleanObject",
-    internal: "score_booleans",
     nullable: true,
   },
   {
     name: "Trace Scores (numeric)",
     id: "trace_scores_avg",
     type: "numberObject",
-    internal: "trace_scores_avg",
   },
   {
     name: "Trace Scores (categorical)",
     id: "trace_score_categories",
     type: "categoryOptions",
-    internal: "trace_score_categories",
     options: [], // to be added at runtime
     nullable: true,
   },
@@ -436,7 +338,6 @@ const eventsTableColsDefinition = [
     name: "Trace Scores (boolean)",
     id: "trace_score_booleans",
     type: "booleanObject",
-    internal: "trace_score_booleans",
     nullable: true,
   },
   {
@@ -444,50 +345,42 @@ const eventsTableColsDefinition = [
     id: "commentCount",
     type: "number",
     step: 1,
-    internal: "", // handled by comment filter helpers
   },
   {
     name: "Comment Content",
     id: "commentContent",
     type: "string",
-    internal: "", // handled by comment filter helpers
   },
   {
     name: "Topics",
     id: "topics",
     type: "categoryOptions",
-    internal: "", // resolved to trace ids by the web topic filter
     options: [], // to be added at runtime
   },
   {
     name: "Has Parent Observation",
     id: "hasParentObservation",
     type: "boolean",
-    internal: eventsTableHasParentObservationSql,
   },
   {
     name: "Is Root Observation",
     id: "isRootObservation",
     type: "boolean",
-    internal: eventsTableIsRootObservationSql,
   },
   {
     name: "Has Input",
     id: "hasInput",
     type: "boolean",
-    internal: eventsTableHasInputSql,
   },
   {
     name: "Has Output",
     id: "hasOutput",
     type: "boolean",
-    internal: eventsTableHasOutputSql,
   },
   {
     name: "Experiment Dataset ID",
     id: "experimentDatasetId",
     type: "stringOptions",
-    internal: "e.experiment_dataset_id",
     options: [], // to be added at runtime
     nullable: true,
   },
@@ -495,7 +388,6 @@ const eventsTableColsDefinition = [
     name: "Experiment ID",
     id: "experimentId",
     type: "stringOptions",
-    internal: "e.experiment_id",
     options: [], // to be added at runtime
     nullable: true,
   },
@@ -503,7 +395,6 @@ const eventsTableColsDefinition = [
     name: "Experiment Name",
     id: "experimentName",
     type: "stringOptions",
-    internal: "e.experiment_name",
     options: [], // to be added at runtime
     nullable: true,
   },
@@ -511,35 +402,30 @@ const eventsTableColsDefinition = [
     name: "Loaded Skill Names",
     id: "skillsNamesLoaded",
     type: "arrayOptions",
-    internal: eventsTableLoadedSkillNamesSql,
     options: [],
   },
   {
     name: "Loaded Skill Versions",
     id: "skillsVersionsLoaded",
     type: "arrayOptions",
-    internal: eventsTableLoadedSkillVersionsSql,
     options: [],
   },
   {
     name: "Available Skill Names",
     id: "skillNamesAvailable",
     type: "arrayOptions",
-    internal: eventsTableAvailableSkillNamesSql,
     options: [],
   },
   {
     name: "Available Skill Versions",
     id: "skillVersionsAvailable",
     type: "arrayOptions",
-    internal: eventsTableAvailableSkillVersionsSql,
     options: [],
   },
   {
     name: "Available Tool Names",
     id: "toolNames",
     type: "arrayOptions",
-    internal: "mapKeys(e.tool_definitions)",
     options: [],
     nullable: true,
   },
@@ -547,7 +433,6 @@ const eventsTableColsDefinition = [
     name: "Called Tool Names",
     id: "calledToolNames",
     type: "arrayOptions",
-    internal: "e.tool_call_names",
     options: [],
     nullable: true,
   },
@@ -556,7 +441,6 @@ const eventsTableColsDefinition = [
     id: "toolDefinitions",
     type: "number",
     step: 1,
-    internal: "length(mapKeys(e.tool_definitions))",
     nullable: true,
   },
   {
@@ -564,23 +448,21 @@ const eventsTableColsDefinition = [
     id: "toolCalls",
     type: "number",
     step: 1,
-    internal: "length(e.tool_calls)",
     nullable: true,
   },
   {
     name: "Is Experiment Item Root Span",
     id: "isExperimentItemRootSpan",
     type: "boolean",
-    internal: "e.experiment_item_root_span_id = e.span_id",
   },
-] as const satisfies readonly ColumnDefinition[];
+] as const satisfies readonly UiColumnDefinition[];
 
 // TODO: Remove MutableDeep once consumers accept readonly column definitions.
 export const eventsTableCols =
   eventsTableColsDefinition as unknown as MutableDeep<
     typeof eventsTableColsDefinition
   > &
-    ColumnDefinition[];
+    UiColumnDefinition[];
 
 type EventsTableColumnId = (typeof eventsTableColsDefinition)[number]["id"];
 

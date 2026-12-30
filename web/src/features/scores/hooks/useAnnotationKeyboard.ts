@@ -25,12 +25,14 @@ export function useAnnotationKeyboard({
   actions,
   targets,
   isActive,
+  canSaveScores = true,
 }: {
   formRootRef: RefObject<HTMLDivElement | null>;
   form: UseFormReturn<AnnotateFormSchemaType>;
   actions: AnnotationFormActions;
   targets: PreparedAnnotationTarget[];
   isActive: boolean;
+  canSaveScores?: boolean;
 }) {
   const focusFrame = useRef<number | null>(null);
   const focus = useCallback(() => {
@@ -94,6 +96,7 @@ export function useAnnotationKeyboard({
     const isKeyboardSelectable = (
       field: AnnotationScoreSchemaType | undefined,
     ) => {
+      if (!canSaveScores) return false;
       const config = configFor(field);
       return (
         !!field &&
@@ -135,6 +138,7 @@ export function useAnnotationKeyboard({
         target instanceof HTMLInputElement &&
         root.contains(target)
       ) {
+        if (!canSaveScores) return;
         // Out-of-range numeric: surface the constraint and stay so the value
         // isn't committed-and-dropped (mirrors the ⌘/Ctrl+Enter complete gate).
         if (
@@ -329,7 +333,7 @@ export function useAnnotationKeyboard({
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [actions, form, formRootRef, targets, isActive]);
+  }, [actions, canSaveScores, form, formRootRef, targets, isActive]);
 
   // `Esc` leaves a focused score field (back to its row) without
   // dismissing a wrapping drawer. Vaul/Radix DismissableLayer listens for Esc on

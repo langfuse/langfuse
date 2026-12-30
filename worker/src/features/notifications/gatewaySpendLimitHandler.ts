@@ -2,6 +2,7 @@ import { render } from "@react-email/render";
 import {
   createMailTransport,
   getEmailAppBaseUrl,
+  getEmailSender,
   type NotificationEventType,
 } from "@langfuse/shared/src/server";
 import {
@@ -80,7 +81,7 @@ export async function handleGatewaySpendLimitNotification({
 
   await createMailTransport(env.SMTP_CONNECTION_URL).sendMail({
     to,
-    from: `Langfuse <${env.EMAIL_FROM_ADDRESS}>`,
+    from: getEmailSender(env.EMAIL_FROM_ADDRESS),
     subject: getGatewaySpendLimitEmailSubject(scope, orgName, emailLimits),
     html,
   });

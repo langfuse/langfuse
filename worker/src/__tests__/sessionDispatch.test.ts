@@ -12,6 +12,7 @@ import {
   EvalTargetObject,
   EvalTemplateType,
   JobConfigState,
+  observationEvalFilterRecordColumns,
 } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import {
@@ -23,13 +24,16 @@ import {
   setNoEvalConfigsCache,
   type OtelIngestionProcessor,
 } from "@langfuse/shared/src/server";
+import { env } from "../env";
 import { fetchEvalRules } from "../features/evaluation/fetchEvalRules";
 import { processOtelEvents } from "../features/otel-ingestion/processOtelEvents";
 import { processRustOtelEvents } from "../features/otel-ingestion/processRustOtelEvents";
+import { SESSION_EXPERIMENT_MARKER } from "../features/eventsDispatch/session/experiment";
 import {
   recordSessionActivity,
   type SessionSpanActivity,
-} from "../features/sessionDispatch/sessionRecording";
+} from "../features/eventsDispatch/session/recording";
+import { isSessionDispatchSampled } from "../features/eventsDispatch/session/sampling";
 import { ClickhouseWriter } from "../services/ClickhouseWriter";
 import type { IngestionService } from "../services/IngestionService";
 
@@ -53,7 +57,7 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@langfuse/shared/src/server")>()),
   recordIncrement: vi.fn(),
 }));
-vi.mock("../features/sessionDispatch/sessionRecording", () => ({
+vi.mock("../features/eventsDispatch/session/recording", () => ({
   recordSessionActivity: vi.fn(),
 }));
 vi.mock("../features/evaluation/fetchEvalRules", async (importOriginal) => {
@@ -115,13 +119,15 @@ const ingestTypeScript: Ingest = async (projectId) => {
   });
 };
 
-/** Native returns filter rows only when columns are requested. */
+/** Native returns filter rows only for requested columns, and session IDs only with session activity IDs. */
 const ingestRust: Ingest = async (projectId) => {
   const complete = async (
     _media: unknown,
     _lookups: unknown,
     _overflowLimit: unknown,
     filterColumns?: string[],
+    _traceActivityIds?: string[],
+    sessionActivityIds?: string[],
   ) => ({
     finalized: {
       events: spans.map((span) => ({
@@ -135,6 +141,7 @@ const ingestRust: Ingest = async (projectId) => {
         traceId: span.traceId,
         startTimeIso: span.startTimeISO,
         environment: "production",
+        sessionId: sessionActivityIds && (span.sessionId ?? undefined),
       })),
       evaluationFilterRows: filterColumns && [
         JSON.stringify(
@@ -175,6 +182,48 @@ const ingestRust: Ingest = async (projectId) => {
     },
   });
 };
+
+/** Two spans per session through the native batch; returns the mocked-out steps' arguments. */
+async function ingestNative(projectId: string, sessionIds: string[]) {
+  vi.spyOn(ClickhouseWriter, "getNativeInstance").mockReturnValue({
+    addToQueue: () => {},
+  } as unknown as ClickhouseWriter);
+  const complete = vi.spyOn(RustOtelBatch.prototype, "complete");
+  const nativeSpans = sessionIds.flatMap((sessionId, session) =>
+    ["1", "2"].map((index) => ({
+      traceId: "b".repeat(32),
+      spanId: `${session}${index}`.padStart(16, "0"),
+      name: "match",
+      attributes: [{ key: "session.id", value: { stringValue: sessionId } }],
+    })),
+  );
+  const batch = await prepareOtelJson(
+    Buffer.from(JSON.stringify([{ scopeSpans: [{ spans: nativeSpans }] }])),
+    false,
+  );
+  const process = vi.spyOn(batch, "process");
+  try {
+    await processRustOtelEvents({
+      batch,
+      context: {
+        projectId,
+        fileKey: "session-dispatch-native.json",
+        ingestionApiKey: "",
+        ingestionSdkName: "test",
+        ingestionSdkVersion: "test",
+        now: spans[0].startTimeISO,
+        isLangfuseInternal: false,
+      },
+    });
+  } finally {
+    await batch.dispose();
+  }
+  const [, , , filterColumns] = complete.mock.lastCall!;
+  return {
+    batchSessionIds: (await process.mock.results[0].value).sessionIds,
+    filterColumns,
+  };
+}
 
 async function createProjectWithSessionRule(id?: string) {
   const { projectId } = await createOrgProjectAndApiKey({ projectId: id });
@@ -223,7 +272,11 @@ describe("session recording at ingestion", () => {
   beforeAll(async () => {
     allowlisted = await createProjectWithSessionRule(allowlist.ingestion);
   });
+  const originalExperimentRate =
+    env.LANGFUSE_EVENTS_DISPATCH_SESSION_SAMPLING_RATE_EXPERIMENTAL;
   afterEach(() => {
+    env.LANGFUSE_EVENTS_DISPATCH_SESSION_SAMPLING_RATE_EXPERIMENTAL =
+      originalExperimentRate;
     vi.restoreAllMocks();
     vi.clearAllMocks();
   });
@@ -300,62 +353,105 @@ describe("session recording at ingestion", () => {
   });
 
   it("fetches session rules and filter rows and weighs spans on the Rust path only for a sampled session", async () => {
-    vi.spyOn(ClickhouseWriter, "getNativeInstance").mockReturnValue({
-      addToQueue: () => {},
-    } as unknown as ClickhouseWriter);
-    const complete = vi.spyOn(RustOtelBatch.prototype, "complete");
     const recorded = captureRecordedActivity();
     // An over-length session ID is never sampled, even at a sampling rate of 1.
     for (const [sessionId, sampled] of [
       ["s".repeat(201), false],
       ["session-native", true],
     ] as const) {
-      const spansOfOneSession = ["1", "2"].map((index) => ({
-        traceId: "b".repeat(32),
-        spanId: index.padStart(16, "0"),
-        name: "match",
-        attributes: [{ key: "session.id", value: { stringValue: sessionId } }],
-      }));
-      const batch = await prepareOtelJson(
-        Buffer.from(
-          JSON.stringify([{ scopeSpans: [{ spans: spansOfOneSession }] }]),
-        ),
-        false,
+      const { batchSessionIds, filterColumns } = await ingestNative(
+        allowlisted.projectId,
+        [sessionId],
       );
-      const process = vi.spyOn(batch, "process");
-      try {
-        await processRustOtelEvents({
-          batch,
-          context: {
-            projectId: allowlisted.projectId,
-            fileKey: "session-dispatch-native.json",
-            ingestionApiKey: "",
-            ingestionSdkName: "test",
-            ingestionSdkVersion: "test",
-            now: spans[0].startTimeISO,
-            isLangfuseInternal: false,
-          },
-        });
-      } finally {
-        await batch.dispose();
-      }
-
-      expect((await process.mock.results[0].value).sessionIds).toEqual([
-        sessionId,
-      ]);
+      expect(batchSessionIds).toEqual([sessionId]);
       expect(fetchEvalRules).toHaveBeenLastCalledWith(
         allowlisted.projectId,
         expect.objectContaining({ includeSessionTranscriptRules: sampled }),
       );
-      const [, , , evaluationFilterColumns] = complete.mock.lastCall!;
-      expect(evaluationFilterColumns !== undefined).toBe(sampled);
+      expect(filterColumns).toEqual(
+        sampled ? observationEvalFilterRecordColumns : undefined,
+      );
     }
+    // Native returns session IDs without a sampled session too, so both over-length spans count.
+    expect(
+      vi
+        .mocked(recordIncrement)
+        .mock.calls.filter(
+          ([name]) => name === "langfuse.session_dispatch.skipped_spans",
+        ),
+    ).toHaveLength(2);
     // The project samples no traces, so only the sampled session gets its spans measured.
     expect(
       recorded.flatMap(([, activity]) =>
         activity.map(({ serializedEventBytes }) => serializedEventBytes > 0),
       ),
     ).toEqual([true, true]);
+  });
+
+  it.each([
+    { processor: "typescript", ingest: ingestTypeScript },
+    { processor: "rust", ingest: ingestRust },
+  ])(
+    "at the experimental rate, records only the marker off the allowlist and real rules on it ($processor)",
+    async ({ ingest }) => {
+      env.LANGFUSE_EVENTS_DISPATCH_SESSION_SAMPLING_RATE_EXPERIMENTAL = 1;
+      const unlisted = await createProjectWithSessionRule();
+      const recorded = captureRecordedActivity();
+
+      await ingest(unlisted.projectId);
+      await ingest(allowlisted.projectId);
+
+      expect(
+        recorded.map(([projectId, activity]) => [
+          projectId,
+          activity.map(({ sessionId, ruleIds }) => ({ sessionId, ruleIds })),
+        ]),
+      ).toEqual([
+        [
+          unlisted.projectId,
+          Array(2).fill({
+            sessionId: "session-a",
+            ruleIds: [SESSION_EXPERIMENT_MARKER],
+          }),
+        ],
+        [
+          allowlisted.projectId,
+          [
+            { sessionId: "session-a", ruleIds: [allowlisted.ruleId] },
+            { sessionId: "session-a", ruleIds: [] },
+          ],
+        ],
+      ]);
+    },
+  );
+
+  it("weighs every span the experiment records on the Rust path, without copying its rows for evaluation", async () => {
+    const samplingRate = 0.5;
+    env.LANGFUSE_EVENTS_DISPATCH_SESSION_SAMPLING_RATE_EXPERIMENTAL =
+      samplingRate;
+    const unlisted = await createProjectWithSessionRule();
+    const recorded = captureRecordedActivity();
+    const sessionIds = Array.from({ length: 10 }, (_, i) => `session-${i}`);
+    const sampled = sessionIds.filter((id) =>
+      isSessionDispatchSampled(id, samplingRate),
+    );
+    expect(sampled.length).toBeGreaterThan(0);
+    expect(sampled.length).toBeLessThan(sessionIds.length);
+
+    const { filterColumns } = await ingestNative(
+      unlisted.projectId,
+      sessionIds,
+    );
+
+    // Any requested column makes native hold a full copy of every row.
+    expect(filterColumns).toBeUndefined();
+    const activity = recorded.flatMap(([, spans]) => spans);
+    expect(activity.map(({ sessionId }) => sessionId).sort()).toEqual(
+      sampled.flatMap((id) => [id, id]).sort(),
+    );
+    // A span counted as 0 bytes would bypass the dispatcher's byte limits.
+    for (const { serializedEventBytes } of activity)
+      expect(serializedEventBytes).toBeGreaterThan(0);
   });
 
   it("drops the cached gate answer when a rule change invalidates eval configs", async () => {
