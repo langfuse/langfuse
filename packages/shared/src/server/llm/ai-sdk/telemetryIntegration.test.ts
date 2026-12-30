@@ -110,6 +110,7 @@ beforeEach(() => {
         provider: "openai",
         modelId: "gpt-4o",
         doGenerate: {
+          response: { modelId: "gpt-4o-2024-08-06" },
           content: [{ type: "text", text: "Hello there" }],
           finishReason: { unified: "stop", raw: "stop" },
           usage: {
@@ -217,6 +218,7 @@ describe("AI SDK telemetry integration", () => {
       "gen_ai.operation.name": "chat",
       "gen_ai.provider.name": "openai",
       "gen_ai.request.model": "gpt-4o",
+      "gen_ai.response.model": "gpt-4o-2024-08-06",
     });
 
     // The captured spans convert through the real OTel ingestion processor —
@@ -280,7 +282,7 @@ describe("AI SDK telemetry integration", () => {
     expect(generation.type).toBe("generation-create");
     expect(generation.body).toMatchObject({
       name: "Execute evaluator: helpfulness",
-      model: "gpt-4o",
+      model: "gpt-4o-2024-08-06",
       usageDetails: { input: 3, output: 5 },
       environment: "langfuse-llm-judge",
       metadata: {
@@ -673,6 +675,7 @@ describe("AI SDK telemetry integration", () => {
     expect(
       JSON.parse(attributes["langfuse.observation.metadata"]),
     ).toMatchObject({ job_execution_id: "job-1" });
+    expect(attributes["gen_ai.response.model"]).toBe("gpt-4o");
     expect(attributes["gen_ai.usage.input_tokens"]).toBe(4);
     expect(attributes["gen_ai.usage.output_tokens"]).toBe(6);
   });
