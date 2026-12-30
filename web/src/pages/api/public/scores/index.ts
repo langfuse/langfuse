@@ -11,7 +11,9 @@ import {
 import {
   createIngestionAttribution,
   logger,
+  checkIngestionLimits,
 } from "@langfuse/shared/src/server";
+import { prepareIngestionLimitExceededResponse } from "@/src/features/ingestion-limits/server/prepareIngestionLimitExceededResponse";
 import { ScoresApiService } from "@/src/features/public-api/server/scores-api-service";
 import { SCORES_DEPRECATION } from "@/src/features/public-api/server/deprecations";
 import { randomUUID } from "crypto";
@@ -37,6 +39,11 @@ export default withMiddlewares({
         throw new ForbiddenError(
           "Ingestion suspended: Usage threshold exceeded. Please upgrade your plan.",
         );
+      }
+
+      const limitCheck = await checkIngestionLimits(auth.scope.ingestionLimits);
+      if (!limitCheck.allowed) {
+        return prepareIngestionLimitExceededResponse(res, limitCheck);
       }
 
       const scoresApiService = new ScoresApiService("v1");

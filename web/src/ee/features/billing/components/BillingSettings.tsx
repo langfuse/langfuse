@@ -23,6 +23,7 @@ import { useIsCloudBillingAvailable } from "@/src/ee/features/billing/utils/isCl
 import { SpendAlertsSection } from "./SpendAlerts/SpendAlertsSection";
 import { useBillingInformation } from "./useBillingInformation";
 import { useOpenBillingSupport } from "./useOpenBillingSupport";
+import { useIngestionLimitsEnabled } from "@/src/features/ingestion-limits/hooks/useIngestionLimitsEnabled";
 import { api } from "@/src/utils/api";
 import { OrganizationUsageBreakdown } from "@/src/features/organization-usage/components/OrganizationUsageBreakdown";
 import { MAX_EVENTS_FREE_PLAN } from "@/src/ee/features/billing/constants";
@@ -69,6 +70,15 @@ export const BillingSettings = () => {
           skipBatch: true,
         },
       },
+    },
+  );
+  const ingestionLimitsEnabled = useIngestionLimitsEnabled(organization?.id);
+  const ingestionLimits = api.ingestionLimits.listByOrg.useQuery(
+    { orgId: organization?.id ?? "" },
+    {
+      enabled: ingestionLimitsEnabled && hasAccess,
+      // The limits only annotate the usage card, which works without them.
+      meta: { silentAllErrors: true },
     },
   );
   // A promotion code would change the subscription a scheduled move ends.
@@ -144,6 +154,16 @@ export const BillingSettings = () => {
                   MAX_EVENTS_FREE_PLAN)
             }
             plan={organization?.plan ?? "cloud:hobby"}
+            ingestionLimits={
+              organization && !ingestionLimits.isPending
+                ? {
+                    settingsHref: `/organization/${organization.id}/settings/ingestion-limits`,
+                    orgLimits: ingestionLimits.data?.orgLimits ?? [],
+                    hasProjectLimits:
+                      (ingestionLimits.data?.projectLimits.length ?? 0) > 0,
+                  }
+                : undefined
+            }
           />
         )}
         {organization && <OrganizationUsageBreakdown orgId={organization.id} />}

@@ -879,6 +879,17 @@ const EnvSchema = z.object({
   LANGFUSE_IN_APP_AGENT_AWS_PROFILE: z.string().optional(),
   LANGFUSE_AI_VERTEX_LOCATION: z.string().optional(),
   LANGFUSE_IN_APP_AGENT_ENABLED: z.enum(["true", "false"]).optional(),
+  // Comma-separated organization ids that can use ingestion limits. For all other
+  // organizations the settings are hidden and no limit is counted or enforced.
+  LANGFUSE_INGESTION_LIMITS_ORGANIZATION_ID_ALLOWLIST: z
+    .string()
+    .default("")
+    .transform((value) =>
+      value
+        .split(",")
+        .map((organizationId) => organizationId.trim())
+        .filter(Boolean),
+    ),
   LANGFUSE_EVALUATOR_MEDIA_TRANSPORT: z
     .enum(["url", "inline", "disabled"])
     .optional(),

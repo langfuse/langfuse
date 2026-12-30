@@ -50,6 +50,8 @@ import { useExternalMediaStorage } from "@/src/ee/features/external-media-storag
 import { ExternalMediaStorageIntegrationCard } from "@/src/ee/features/external-media-storage/components/ExternalMediaStorageIntegrationCard/ExternalMediaStorageIntegrationCard";
 import { useSlackIntegration } from "@/src/features/slack/hooks/useSlackIntegration";
 import { ProjectGroupsSettings } from "@/src/features/groups/components/ProjectGroupsSettings";
+import { useIngestionLimitsEnabled } from "@/src/features/ingestion-limits/hooks/useIngestionLimitsEnabled";
+import { ProjectIngestionLimitsCard } from "@/src/features/ingestion-limits/components/ProjectIngestionLimitsCard";
 
 type ProjectSettingsPageEntry = {
   title: string;
@@ -82,6 +84,7 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
     scope: "projectGroups:read",
   });
   const showGroups = canReadGroups;
+  const showIngestionLimits = useIngestionLimitsEnabled(organization?.id);
   if (!project || !organization || !router.query.projectId) {
     return [];
   }
@@ -97,6 +100,7 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
     showScoreConfigSettings,
     showV4Migration,
     showGroups,
+    showIngestionLimits,
   });
 }
 
@@ -111,6 +115,7 @@ const getProjectSettingsPages = ({
   showScoreConfigSettings,
   showV4Migration,
   showGroups,
+  showIngestionLimits,
 }: {
   project: { id: string; name: string; metadata: Record<string, unknown> };
   organization: { id: string; name: string; metadata: Record<string, unknown> };
@@ -122,6 +127,7 @@ const getProjectSettingsPages = ({
   showScoreConfigSettings: boolean;
   showV4Migration: boolean;
   showGroups: boolean;
+  showIngestionLimits: boolean;
 }): ProjectSettingsPageEntry[] => [
   {
     title: "General",
@@ -132,6 +138,9 @@ const getProjectSettingsPages = ({
         <HostNameProject />
         <RenameProject />
         {showRetentionSettings && <ConfigureRetention />}
+        {showIngestionLimits && (
+          <ProjectIngestionLimitsCard projectId={project.id} />
+        )}
         <div>
           <Header title="Debug Information" />
           <Card className="mb-4 p-3">

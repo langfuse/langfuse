@@ -38,6 +38,8 @@ import { api } from "@/src/utils/api";
 import { ConnectedLLMApiKeySettingsTable } from "@/src/features/public-api/components/LLMApiKeySettingsTable/ConnectedLLMApiKeySettingsTable";
 import { OrganizationModelsSettings } from "@/src/features/models/components/OrganizationModelsSettings";
 import { OrganizationTopicsSettings } from "@/src/features/organizations/components/OrganizationTopicsSettings";
+import { useIngestionLimitsEnabled } from "@/src/features/ingestion-limits/hooks/useIngestionLimitsEnabled";
+import { OrgIngestionLimitsSettings } from "@/src/features/ingestion-limits/components/OrgIngestionLimitsSettings";
 
 type OrganizationSettingsPage = {
   title: string;
@@ -96,6 +98,7 @@ export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
     (hasAdminApiEntitlement || isLangfuseCloud) && hasOrgApiKeyAccess;
   const isCloudBillingAvailable = useIsCloudBillingAvailable();
   const showV4Migration = useV4UpgradeUiFlag();
+  const ingestionLimitsEnabled = useIngestionLimitsEnabled(organization?.id);
 
   if (!organization) return [];
 
@@ -108,6 +111,7 @@ export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
     // The billing page embeds the usage breakdown, so the usage page only
     // covers deployments without one (self-hosted).
     showUsageSettings: canReadUsage && !showBillingPage,
+    showIngestionLimits: ingestionLimitsEnabled && canReadUsage,
     showOrgApiKeySettings,
     showGroups,
     showAuditLogs:
@@ -132,6 +136,7 @@ const getOrganizationSettingsPages = ({
   organization,
   showBillingSettings,
   showUsageSettings,
+  showIngestionLimits,
   showOrgApiKeySettings,
   showGroups,
   showAuditLogs,
@@ -159,6 +164,7 @@ const getOrganizationSettingsPages = ({
   };
   showBillingSettings: boolean;
   showUsageSettings: boolean;
+  showIngestionLimits: boolean;
   showOrgApiKeySettings: boolean;
   showGroups: boolean;
   showAuditLogs: boolean;
@@ -356,6 +362,14 @@ const getOrganizationSettingsPages = ({
       </div>
     ),
     show: showUsageSettings,
+  },
+  {
+    title: "Ingestion limits",
+    slug: "ingestion-limits",
+    section: "Organization",
+    cmdKKeywords: ["ingestion", "limits", "caps", "quota", "billable", "units"],
+    content: <OrgIngestionLimitsSettings orgId={organization.id} />,
+    show: showIngestionLimits,
   },
   {
     title: "Billing",

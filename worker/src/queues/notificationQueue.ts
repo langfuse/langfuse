@@ -9,6 +9,7 @@ import {
 import { handleCommentMentionNotification } from "../features/notifications/commentMentionHandler";
 import { handleGatewayInvitationNotification } from "../features/notifications/gatewayInvitationHandler";
 import { handleGatewaySpendLimitNotification } from "../features/notifications/gatewaySpendLimitHandler";
+import { handleIngestionLimitReachedNotification } from "../features/notifications/ingestionLimitReachedHandler";
 
 function notificationScope(payload: NotificationEventType) {
   return "projectId" in payload
@@ -38,6 +39,9 @@ export const notificationQueueProcessor = async (
       case "AI_GATEWAY_SPEND_LIMIT_REACHED":
       case "AI_GATEWAY_SPEND_LIMIT_ALERT":
         await handleGatewaySpendLimitNotification(payload);
+        break;
+      case "INGESTION_LIMIT_REACHED":
+        await handleIngestionLimitReachedNotification(payload);
         break;
       // Future notification types can be added here
       default:

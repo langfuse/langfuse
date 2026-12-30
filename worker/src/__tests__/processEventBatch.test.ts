@@ -8,21 +8,26 @@ import {
   UNKNOWN_INGESTION_SDK_VALUE,
 } from "../../../packages/shared/src/server/ingestion/ingestionAttribution";
 
-const { getQueueInstanceMock, queueAddMock, uploadJsonMock } = vi.hoisted(
-  () => ({
+const { getQueueInstanceMock, incrbyMock, queueAddMock, uploadJsonMock } =
+  vi.hoisted(() => ({
+    incrbyMock: vi.fn(),
     getQueueInstanceMock: vi.fn(),
     queueAddMock: vi.fn(),
     uploadJsonMock: vi.fn(),
-  }),
-);
+  }));
 
 vi.mock("../../../packages/shared/src/server/redis/redis", () => ({
-  redis: {},
+  redis: {
+    pipeline: () => ({ incrby: incrbyMock, expireat: vi.fn(), exec: vi.fn() }),
+  },
 }));
 
 vi.mock("../../../packages/shared/src/env", () => ({
   env: {
-    LANGFUSE_INGESTION_PROCESSING_SAMPLED_PROJECTS: new Map(),
+    LANGFUSE_INGESTION_PROCESSING_SAMPLED_PROJECTS: new Map([
+      ["sampled-out", 0],
+    ]),
+    LANGFUSE_INGESTION_LIMITS_ORGANIZATION_ID_ALLOWLIST: ["org-id"],
     LANGFUSE_INGESTION_QUEUE_DELAY_MS: 5000,
     LANGFUSE_S3_EVENT_UPLOAD_BUCKET: "event-upload",
     LANGFUSE_S3_EVENT_UPLOAD_PREFIX: "",
@@ -127,6 +132,44 @@ describe("processEventBatch", () => {
       ingestionSdkName: "python",
       ingestionSdkVersion: "3.4.0",
     });
+  });
+
+  it("counts only queued scores towards ingestion limits", async () => {
+    for (const projectId of ["sampled-out", "project-id"]) {
+      const authCheck = {
+        validKey: true as const,
+        scope: {
+          projectId,
+          ingestionLimits: [
+            {
+              id: "limit-id",
+              orgId: "org-id",
+              projectId: null,
+              interval: "DAILY" as const,
+              limitValue: 10,
+              enforcedByOrg: false,
+            },
+          ],
+        },
+      };
+      const score = {
+        id: "score-event-id",
+        timestamp: "2024-10-12T12:13:14.123Z",
+        type: eventTypes.SCORE_CREATE,
+        body: {
+          id: "score-id",
+          traceId: "trace-id",
+          name: "accuracy",
+          value: 1,
+          environment: "default",
+        },
+      };
+      await processEventBatch([createTraceCreateEvent(), score], authCheck, {
+        attribution: createUnknownSdkIngestionAttribution({ authCheck }),
+      });
+    }
+
+    expect(incrbyMock.mock.calls.map(([, units]) => units)).toEqual([1]);
   });
 
   it("enqueues scores without delay while other api events keep it", async () => {

@@ -168,6 +168,11 @@ export async function verifyGatewayIngestionAuthorization(
           id: true,
           cloudConfig: true,
           accessAuditLogEnabled: true,
+          ingestionLimits: {
+            where: {
+              OR: [{ projectId: null }, { projectId: claims.project_id }],
+            },
+          },
         },
       },
     },
@@ -199,6 +204,16 @@ export async function verifyGatewayIngestionAuthorization(
       isIngestionSuspended: false,
       isInAppAgentKey: false,
       accessAuditLogEnabled: project.organization.accessAuditLogEnabled,
+      ingestionLimits: (project.organization.ingestionLimits ?? []).map(
+        (l) => ({
+          id: l.id,
+          orgId: l.orgId,
+          projectId: l.projectId,
+          interval: l.interval,
+          limitValue: Number(l.limitValue),
+          enforcedByOrg: l.enforcedByOrg,
+        }),
+      ),
     },
   };
 }

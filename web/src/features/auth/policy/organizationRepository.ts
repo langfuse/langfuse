@@ -1,4 +1,5 @@
 import {
+  type IngestionLimit,
   type Organization,
   type PrismaClient,
   prisma as defaultPrisma,
@@ -22,6 +23,7 @@ export class OrganizationRepository {
         where: { id: orgId },
         include: {
           projects: { where: { deletedAt: null }, select: { id: true } },
+          ingestionLimits: true,
         },
       });
       return { success: true, organization };
@@ -37,6 +39,11 @@ export class OrganizationRepository {
     try {
       const organization = await this.prisma.organization.findFirst({
         where: { projects: { some: { id: projectId, deletedAt: null } } },
+        include: {
+          ingestionLimits: {
+            where: { OR: [{ projectId: null }, { projectId }] },
+          },
+        },
       });
       return {
         success: true,
@@ -76,6 +83,7 @@ export class OrganizationRepository {
 /** OrganizationWithProjects is the raw org row plus its live project ids. */
 export type OrganizationWithProjects = Organization & {
   projects: { id: string }[];
+  ingestionLimits?: IngestionLimit[];
 };
 
 /** GetOrganizationResult is the loaded org or a null miss, or an infra failure. */

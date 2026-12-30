@@ -318,6 +318,19 @@ export const NotificationEventSchema = z.discriminatedUnion("type", [
     projectId: z.string(),
     mentionedUserIds: z.array(z.string()),
   }),
+  /** An ingestion limit rejected its first request in the current window. */
+  z.object({
+    type: z.literal("INGESTION_LIMIT_REACHED"),
+    orgId: z.string(),
+    /** Absent when the limit covers all projects of the organization. */
+    projectId: z.string().optional(),
+    /** Whether a project limit was set in organization settings. */
+    enforcedByOrg: z.boolean(),
+    interval: z.enum(["DAILY", "WEEKLY", "MONTHLY"]),
+    limitValue: z.number(),
+    /** ISO timestamp of the next window. */
+    resetsAt: z.string(),
+  }),
   /** One AI Gateway invitation or announcement email, rendered as-is by the worker. */
   z.object({
     type: z.literal("AI_GATEWAY_INVITATION"),

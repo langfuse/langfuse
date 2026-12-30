@@ -2,6 +2,7 @@ import z from "zod";
 import { Plan } from "../../features/entitlements/plans";
 import { CloudConfigRateLimit } from "../../interfaces/rate-limits";
 import { MakeOptional } from "../../";
+import type { ActiveIngestionLimit } from "../ingestionLimits/types";
 
 export type AuthHeaderValidVerificationResult = {
   validKey: true;
@@ -30,6 +31,7 @@ type ApiAccessScopeMetadata = {
   // a read needs no extra query. Null for credentials that carry no org, such
   // as the self-hosted admin key; read it from the org instead.
   accessAuditLogEnabled: boolean | null;
+  ingestionLimits?: ActiveIngestionLimit[];
 };
 
 export type ApiAccessScopeIngestion = BaseApiAccessScope &

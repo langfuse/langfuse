@@ -40,6 +40,7 @@ type AuditableResource =
   | "annotationQueueItem"
   | "annotationQueueAssignment"
   | "organization"
+  | "ingestionLimit"
   | "orgMembership"
   | "projectMembership"
   | "membershipInvitation"

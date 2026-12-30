@@ -155,6 +155,15 @@ export class ProjectService {
         where: { id: projectId, orgId: organizationId },
         data: { orgId: targetOrganizationId },
       });
+      // Limits set by the source organization end with its ownership. Limits
+      // set in the project move with it.
+      await tx.ingestionLimit.deleteMany({
+        where: { projectId, enforcedByOrg: true },
+      });
+      await tx.ingestionLimit.updateMany({
+        where: { projectId },
+        data: { orgId: targetOrganizationId },
+      });
       await deleteProjectMemberships(tx, { projectId });
       await revokeGroupRoles(tx, { ownerId: ProjectId(projectId) });
       await transferApiKeyRoles(tx, {

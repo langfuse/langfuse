@@ -179,6 +179,7 @@ model Organization {
 
   deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentOrganization") @ignore
   blobStorageIntegration    BlobStorageIntegration?
+  ingestionLimits           IngestionLimit[]
 
   @@map("organizations")
 }
@@ -261,6 +262,7 @@ model Project {
   InAppAgentPendingToolApproval     InAppAgentPendingToolApproval[]
   topicClusteringRuns               TopicClusteringRun[]
   gatewayConfigs                    GatewayConfig[]                     @relation("GatewayDefaultIngestionProject")
+  ingestionLimits                   IngestionLimit[]
 
   deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentProject") @ignore
 
@@ -512,6 +514,33 @@ model GatewaySpendLimit {
   @@index([userId])
   @@index([groupId])
   @@map("gateway_spend_limits")
+}
+
+enum IngestionLimitInterval {
+  DAILY
+  WEEKLY
+  MONTHLY
+
+  @@map("ingestion_limit_interval")
+}
+
+model IngestionLimit {
+  id              String                 @id @default(cuid())
+  orgId           String                 @map("org_id")
+  projectId       String?                @map("project_id")
+  interval        IngestionLimitInterval
+  limitValue      BigInt                 @map("limit_value")
+  enforcedByOrg   Boolean                @default(false) @map("enforced_by_org")
+  createdAt       DateTime               @default(now()) @map("created_at")
+  updatedAt       DateTime               @default(now()) @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  project      Project?     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, projectId, interval])
+  @@index([orgId])
+  @@index([projectId])
+  @@map("ingestion_limits")
 }
 
 enum GatewaySpendLimitAlertType {

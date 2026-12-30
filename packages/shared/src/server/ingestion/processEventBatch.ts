@@ -42,6 +42,7 @@ import {
   isS3SlowDownError,
   markProjectS3Slowdown,
 } from "../redis/s3SlowdownTracking";
+import { incrementIngestionLimits } from "../ingestionLimits/service";
 import { markProjectIngestFailure } from "../redis/ingestionFailureTracking";
 import { maxJsonStringLength } from "../utils/stringifyWithSizeHint";
 
@@ -337,6 +338,7 @@ export const processEventBatch = async (
   const projectIdsToSkipS3List =
     env.LANGFUSE_SKIP_S3_LIST_FOR_OBSERVATIONS_PROJECT_IDS?.split(",") ?? [];
 
+  let queuedScoreCount = 0;
   await Promise.all(
     Object.keys(sortedBatchByEventBodyId).map(async (id) => {
       const eventData = sortedBatchByEventBodyId[id];
@@ -374,6 +376,9 @@ export const processEventBatch = async (
           sampling_decision: "in",
         });
       }
+      if (eventData.entityType === "score") {
+        queuedScoreCount += eventData.data.length;
+      }
 
       return queue
         ? queue.add(
@@ -407,6 +412,14 @@ export const processEventBatch = async (
         : Promise.reject("Failed to instantiate ingestion queue");
     }),
   );
+
+  // Every public score write ends up here. The OTel route counts its own
+  // exports, and legacy trace and observation writes are not counted.
+  await incrementIngestionLimits(authCheck.scope.ingestionLimits, {
+    projectId: authCheck.scope.projectId,
+    units: queuedScoreCount,
+    traceIds: [],
+  });
 
   return aggregateBatchResult(
     validationErrors,

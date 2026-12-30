@@ -28,9 +28,11 @@ vi.mock("@langfuse/shared/src/server", () => ({
   ClickHouseClientManager: {
     getInstance: () => ({ closeAllConnections: vi.fn() }),
   },
+  checkIngestionLimits: vi.fn(async () => ({ allowed: true })),
   createIngestionAttribution: vi.fn(),
   getCurrentSpan: vi.fn(),
   getLangfuseHeaderValue: vi.fn(),
+  incrementIngestionLimits: vi.fn(async () => {}),
   logger: { ...routeMocks.logger, debug: vi.fn() },
   markProjectAsOtelUser: routeMocks.markProjectAsOtelUser,
   markProjectIngestFailure: vi.fn(),
