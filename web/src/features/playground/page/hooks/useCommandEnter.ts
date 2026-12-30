@@ -12,6 +12,13 @@ export default function useCommandEnter(
       const hasRunAllModifier = isMac ? event.metaKey : event.ctrlKey;
 
       if (isEnabled && hasRunAllModifier && event.key === "Enter") {
+        if (
+          event.target instanceof Element &&
+          event.target.closest('[role="dialog"], [role="alertdialog"]')
+        ) {
+          return;
+        }
+
         event.preventDefault();
         event.stopPropagation();
         if (event.repeat) return;
