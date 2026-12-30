@@ -6,6 +6,7 @@ import { default as useIsFeatureEnabled } from "@/src/features/feature-flags/hoo
 import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { useIsCloudBillingAvailable } from "@/src/ee/features/billing/utils/isCloudBilling";
+import { useIngestionLimitsEnabled } from "@/src/features/ingestion-limits/hooks/useIngestionLimitsEnabled";
 import { useV4UpgradeUiFlag } from "@/src/features/v4-migration/useV4UpgradeUiEnabled";
 import { useOrganizationSettingsPages } from "@/src/features/organizations/OrganizationSettingsPage";
 import { isCloudPlan } from "@langfuse/shared";
@@ -130,6 +131,11 @@ vi.mock("@/src/features/feature-flags/hooks/useIsFeatureEnabled", () => ({
   default: vi.fn(),
 }));
 
+vi.mock(
+  "@/src/features/ingestion-limits/hooks/useIngestionLimitsEnabled",
+  () => ({ useIngestionLimitsEnabled: vi.fn() }),
+);
+
 vi.mock("next-auth/react", () => ({ useSession: vi.fn() }));
 
 const organization = {
@@ -154,6 +160,7 @@ describe("useOrganizationSettingsPages", () => {
     vi.mocked(useIsCloudBillingAvailable).mockReturnValue(false);
     vi.mocked(useV4UpgradeUiFlag).mockReturnValue(false);
     vi.mocked(useIsFeatureEnabled).mockReturnValue(false);
+    vi.mocked(useIngestionLimitsEnabled).mockReturnValue(false);
     vi.mocked(useSession).mockReturnValue({
       data: null,
       status: "unauthenticated",
@@ -236,6 +243,16 @@ describe("useOrganizationSettingsPages", () => {
     expect(
       enabled.current.find((page) => page.slug === "v4-migration")?.show,
     ).toBe(true);
+  });
+
+  it("shows ingestion limits only when the organization has the feature", () => {
+    vi.mocked(useHasOrganizationAccess).mockReturnValue(true);
+
+    expect(visibleSlugs()).not.toContain("ingestion-limits");
+
+    vi.mocked(useIngestionLimitsEnabled).mockReturnValue(true);
+
+    expect(visibleSlugs()).toContain("ingestion-limits");
   });
 
   it("shows the usage page instead of the billing page without cloud billing", () => {
