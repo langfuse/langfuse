@@ -1,0 +1,39 @@
+diff --git a/lib/index.es.js b/lib/index.es.js
+index aae9799c1a8798d5899ffed6deda4c98b7007b48..54870d285524a98162df90c13634791876b9f498 100644
+--- a/lib/index.es.js
++++ b/lib/index.es.js
+@@ -1603,7 +1603,7 @@ function fetch(url, opts) {
+ 							size: request.size
+ 						};
+ 
+-						if (!isDomainOrSubdomain(request.url, locationURL) || !isSameProtocol(request.url, locationURL)) {
++						if (new URL$1(request.url).origin !== new URL$1(locationURL).origin) {
+ 							for (const name of ['authorization', 'www-authenticate', 'cookie', 'cookie2']) {
+ 								requestOpts.headers.delete(name);
+ 							}
+diff --git a/lib/index.js b/lib/index.js
+index 567ff5da58e83683bec0ea9e86221041ddf9435f..0c55fb1010c7362a0ea45dbd979613dc26aa9431 100644
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -1607,7 +1607,7 @@ function fetch(url, opts) {
+ 							size: request.size
+ 						};
+ 
+-						if (!isDomainOrSubdomain(request.url, locationURL) || !isSameProtocol(request.url, locationURL)) {
++						if (new URL$1(request.url).origin !== new URL$1(locationURL).origin) {
+ 							for (const name of ['authorization', 'www-authenticate', 'cookie', 'cookie2']) {
+ 								requestOpts.headers.delete(name);
+ 							}
+diff --git a/lib/index.mjs b/lib/index.mjs
+index 2863dd9c318754a77c6bfb57ec5e7db8759abd8b..76f95678156ce88dbd5e478bce2f0e98e0a863d3 100644
+--- a/lib/index.mjs
++++ b/lib/index.mjs
+@@ -1601,7 +1601,7 @@ function fetch(url, opts) {
+ 							size: request.size
+ 						};
+ 
+-						if (!isDomainOrSubdomain(request.url, locationURL) || !isSameProtocol(request.url, locationURL)) {
++						if (new URL$1(request.url).origin !== new URL$1(locationURL).origin) {
+ 							for (const name of ['authorization', 'www-authenticate', 'cookie', 'cookie2']) {
+ 								requestOpts.headers.delete(name);
+ 							}
