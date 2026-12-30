@@ -143,6 +143,46 @@ describe("listApiKeys", () => {
     expect(last.totalCount).toBe(5);
   });
 
+  it("filters and searches within the keys the caller may see and counts only matches", async () => {
+    const org = await createOrgWithKeys();
+    const nameContains = (value: string) => [
+      {
+        column: "name",
+        type: "string" as const,
+        operator: "contains" as const,
+        value,
+      },
+    ];
+
+    const admin = await listApiKeys({
+      ctx: asUser(org.alice.id, org, { orgRole: "OWNER" }),
+      input: {
+        orgId: org.id,
+        scopes: [...allScopes],
+        searchQuery: "alpha",
+      },
+    });
+    const projectAdmin = await listApiKeys({
+      ctx: asUser(org.bob.id, org, {
+        orgRole: "NONE",
+        projectRoles: { alpha: "ADMIN" },
+      }),
+      input: {
+        orgId: org.id,
+        scopes: [...allScopes],
+        filter: nameContains("-"),
+      },
+    });
+
+    expect(admin.apiKeys.map((key) => key.id)).toEqual([org.keys.alpha]);
+    expect(admin.totalCount).toBe(1);
+    expect(projectAdmin.apiKeys.map((key) => key.id)).toEqual([
+      org.keys.alpha,
+      org.keys.bob,
+    ]);
+    expect(projectAdmin.totalCount).toBe(2);
+  });
+
   it("sorts by a requested column before the default order", async () => {
     const org = await createOrgWithKeys();
     const ctx = asUser(org.alice.id, org, { orgRole: "OWNER" });
@@ -223,6 +263,33 @@ describe("apiKeys.list", () => {
       org.keys.org,
       org.keys.alpha,
     ]);
+  });
+
+  it("rejects a secret key in the search text or a filter value", async () => {
+    const org = await createOrgWithKeys();
+    const caller = callerFor(org.alice.id, org, { orgRole: "OWNER" });
+
+    await expect(
+      caller.apiKeys.list({
+        orgId: org.id,
+        scopes: ["ORGANIZATION"],
+        searchQuery: "sk-lf-1234",
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(
+      caller.apiKeys.list({
+        orgId: org.id,
+        scopes: ["ORGANIZATION"],
+        filter: [
+          {
+            column: "name",
+            type: "string",
+            operator: "contains",
+            value: "sk-lf-1234",
+          },
+        ],
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 
   it("rejects a caller outside the organization", async () => {
