@@ -142,7 +142,6 @@ export default withMiddlewares({
           sdkVersion: attribution.ingestionSdkVersion,
           rejectionSdkName: req.headers["x-langfuse-sdk-name"],
           ingestionVersion,
-          collectTraceIds: (auth.scope.ingestionLimits?.length ?? 0) > 0,
         },
       });
       if (result.kind === "http") {

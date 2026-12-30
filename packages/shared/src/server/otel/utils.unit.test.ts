@@ -362,9 +362,7 @@ describe("validateOtelSpanIds", () => {
       { traceId: "abcd", spanId: "s4" },
       { traceId: "invalid-ignored", spanId: null },
     ]);
-    const result = validateOtelSpanIds(resourceSpans, {
-      collectTraceIds: true,
-    });
+    const result = validateOtelSpanIds(resourceSpans);
     expect(result.totalSpanCount).toBe(5);
     expect(result.invalidSpanCount).toBe(1);
     expect(result.uniqueTraceIds).toEqual(["01020304", "abcd"]);
