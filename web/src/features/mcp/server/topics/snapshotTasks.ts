@@ -13,9 +13,9 @@ export const topicSnapshotTaskKind: McpTaskKind = {
   action: "topics:read",
   ttlMs: 7 * 24 * 60 * 60 * 1_000,
   pollIntervalMs: 10_000,
-  get: async ({ projectId, orgId, apiKeyId, plan }, mapId) =>
+  get: async ({ projectId, orgId, apiKeyId, plan, auth }, mapId) =>
     toTaskState(
-      await getTopicMap({ projectId, orgId, apiKeyId, plan }, { mapId }),
+      await getTopicMap({ projectId, orgId, apiKeyId, plan, auth }, { mapId }),
     ),
   cancel: async () => {
     throw new InvalidRequestError("A Topics snapshot cannot be stopped.");

@@ -41,11 +41,11 @@ export default withMiddlewares({
     // rows, which are no longer written in events_only mode; delete the
     // underlying traces via DELETE /api/public/traces instead.
     rejectInEventsOnlyMode: true,
-    fn: async ({ query, auth }) =>
+    fn: async ({ query, auth, ctx }) =>
       await deleteDatasetRunForApi({
         projectId: auth.scope.projectId,
         orgId: auth.scope.orgId,
-        apiKeyId: auth.scope.apiKeyId,
+        auth: ctx,
         name: query.name,
         runName: query.runName,
       }),

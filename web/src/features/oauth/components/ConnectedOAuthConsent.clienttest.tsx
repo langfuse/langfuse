@@ -192,14 +192,14 @@ describe("OAuth consent page", () => {
     renderConsent();
     await authorizeButton();
 
-    const readWrite = screen.getByRole("button", { name: "Read and write" });
+    const readWrite = screen.getByRole("radio", { name: "Read and write" });
     fireEvent.click(readWrite);
-    expect(readWrite).toHaveAttribute("aria-pressed", "true");
+    expect(readWrite).toBeChecked();
     pickLevel(
       screen.getByRole("tablist", { name: "Observability access" }),
       "None",
     );
-    expect(readWrite).toHaveAttribute("aria-pressed", "false");
+    expect(readWrite).not.toBeChecked();
     fireEvent.click(await authorizeButton());
 
     await waitFor(() => expect(decisions).toHaveLength(1));

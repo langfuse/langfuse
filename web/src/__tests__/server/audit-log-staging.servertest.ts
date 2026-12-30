@@ -39,6 +39,7 @@ import {
 import { createApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+import { mockAuthContext } from "@/src/__tests__/server/mcp-auth-fixtures";
 import tracesHandler from "@/src/pages/api/public/traces";
 import {
   createDatasetItemForApi,
@@ -399,7 +400,11 @@ describe("audit log staging", () => {
         expectedOutput: { answer: "output" },
         metadata: { source: "test" },
       };
-      const auditScope = { orgId, projectId, apiKeyId };
+      const auditScope = {
+        orgId,
+        projectId,
+        auth: mockAuthContext({ orgId, projectId, actions: [], apiKeyId }),
+      };
       const created = await createDatasetItemForApi({
         projectId,
         auditScope,

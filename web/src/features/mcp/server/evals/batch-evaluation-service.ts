@@ -7,13 +7,15 @@ import type { ServerContext } from "../../types";
 export function createMcpBatchEvaluationService(context: ServerContext) {
   return new BatchEvaluationService(prisma, (batchAction) =>
     auditLog({
-      action: ActionId.ObservationBatchEvaluation,
-      resourceType: "batchAction",
-      resourceId: batchAction.id,
-      projectId: context.projectId,
-      orgId: context.orgId,
-      apiKeyId: context.apiKeyId,
-      after: batchAction,
+      ctx: context.auth,
+      input: {
+        action: ActionId.ObservationBatchEvaluation,
+        resourceType: "batchAction",
+        resourceId: batchAction.id,
+        projectId: context.projectId,
+        orgId: context.orgId,
+        after: batchAction,
+      },
     }),
   );
 }

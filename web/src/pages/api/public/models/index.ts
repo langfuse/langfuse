@@ -34,11 +34,11 @@ export default withMiddlewares({
     isAdminApiKeyAuthAllowed: true,
     bodySchema: PostModelsV1Body,
     responseSchema: PostModelsV1Response,
-    fn: async ({ body, auth }) => {
+    fn: async ({ body, auth, ctx }) => {
       return await createModelForApi({
         projectId: auth.scope.projectId,
         input: body,
-        auditScope: auth.scope,
+        auditScope: { ...auth.scope, auth: ctx },
       });
     },
   }),

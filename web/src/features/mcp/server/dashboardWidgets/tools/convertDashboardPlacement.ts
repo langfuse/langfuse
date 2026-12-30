@@ -144,14 +144,16 @@ export const [convertDashboardPlacementTool, handleConvertDashboardPlacement] =
             context.projectId,
           );
           await auditLog({
-            action: "update",
-            resourceType: "dashboard",
-            resourceId: dashboard.id,
-            projectId: context.projectId,
-            orgId: context.orgId,
-            apiKeyId: context.apiKeyId,
-            before: dashboard,
-            after: { dashboard: updated, widgets: result.widgets },
+            ctx: context.auth,
+            input: {
+              action: "update",
+              resourceType: "dashboard",
+              resourceId: dashboard.id,
+              projectId: context.projectId,
+              orgId: context.orgId,
+              before: dashboard,
+              after: { dashboard: updated, widgets: result.widgets },
+            },
           });
           return {
             widgets: result.widgets.map(toMcpWidget),

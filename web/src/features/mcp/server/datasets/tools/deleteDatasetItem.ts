@@ -23,7 +23,7 @@ export const [deleteDatasetItemTool, handleDeleteDatasetItem] = defineTool({
           datasetItemId: input.datasetItemId,
           projectId: context.projectId,
           orgId: context.orgId,
-          apiKeyId: context.apiKeyId,
+          auth: context.auth,
         });
 
         return DeleteDatasetItemV1Response.parse(result);

@@ -255,8 +255,8 @@ describe("Topics execution store application contract", () => {
     const user = await createTopicExecution(input, undefined, "key-a");
     expect(user.id).not.toBe(snapshot.id);
     expect(state.batches.get(user.id)?.userId).toBe("key-a");
-    const halo = (apiKeyId: string, haloUserId: string) =>
-      createTopicExecution(input, undefined, { apiKeyId, haloUserId });
+    const halo = (apiKeyId: string, userId: string) =>
+      createTopicExecution(input, undefined, { apiKeyId, userId });
     const first = await halo("key-a", "user-a");
     expect(state.batches.get(first.id)?.userId).toBe("user-a");
     expect((await halo("key-b", "user-a")).id).toBe(first.id);

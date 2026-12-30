@@ -18,6 +18,7 @@ import {
 } from "@langfuse/shared/src/server";
 import { createPromptForApi } from "@/src/features/prompts/server/prompt-api-service";
 import handler from "@/src/pages/api/public/prompts";
+import { mockAuthContext } from "@/src/__tests__/server/mcp-auth-fixtures";
 
 type PromptWithIsActive = Prompt & { isActive: boolean };
 
@@ -112,6 +113,7 @@ describe("/api/public/prompts API Endpoint", () => {
             orgId: "test-org",
             apiKeyId: "test-api-key",
           },
+          ctx: mockAuthContext({ orgId: "test-org", projectId, actions: [] }),
           input: {
             name: "concurrent-prompt",
             prompt: "test",

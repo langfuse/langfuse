@@ -4,9 +4,8 @@ import {
   InvalidRequestError,
 } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
-import type { ApiAccessScope } from "@langfuse/shared/src/server";
 import { env } from "@/src/env.mjs";
-import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { auditLog, type AuditScope } from "@/src/features/audit-logs/auditLog";
 import { JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE } from "@/src/features/evals/server/audit-log-resource-types";
 import { RuleService } from "@/src/features/evals/v2/server/rules/ruleService";
 import {
@@ -28,17 +27,19 @@ import {
   toRuleTargetObjects,
 } from "./evaluationAdapters";
 
-function ruleService(auditScope: ApiAccessScope) {
+function ruleService(auditScope: AuditScope) {
   return new RuleService(
     prisma,
     ({ action, ruleId, projectId }) =>
       auditLog({
-        action,
-        resourceType: JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE,
-        resourceId: ruleId,
-        projectId,
-        orgId: auditScope.orgId,
-        apiKeyId: auditScope.apiKeyId,
+        ctx: auditScope.auth,
+        input: {
+          action,
+          resourceType: JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE,
+          resourceId: ruleId,
+          projectId,
+          orgId: auditScope.orgId,
+        },
       }),
     PUBLIC_API_RULE_VISIBILITY,
   );
@@ -49,7 +50,7 @@ export async function listEvaluationRulesForPublicApi(params: {
   limit: number;
   cursor?: ResourceCursorType;
   target?: PublicEvaluationRuleTargetType;
-  auditScope: ApiAccessScope;
+  auditScope: AuditScope;
 }) {
   const result = await ruleService(params.auditScope).listCursor({
     projectId: params.projectId,
@@ -84,7 +85,7 @@ export async function listEvaluationRulesForPublicApi(params: {
 export async function getEvaluationRuleForPublicApi(params: {
   projectId: string;
   evaluationRuleId: string;
-  auditScope: ApiAccessScope;
+  auditScope: AuditScope;
 }) {
   return toPublicRule(
     await ruleService(params.auditScope).get(
@@ -153,7 +154,7 @@ function createRuleForTarget(
 export async function createEvaluationRuleForPublicApi(params: {
   projectId: string;
   input: CreateEvaluationRuleBodyType;
-  auditScope: ApiAccessScope;
+  auditScope: AuditScope;
 }) {
   if (params.input.target === "trace") {
     assertTraceRuleCreatable(params.input);
@@ -172,7 +173,7 @@ export async function updateEvaluationRuleForPublicApi(params: {
   projectId: string;
   evaluationRuleId: string;
   input: UpdateEvaluationRuleBodyType;
-  auditScope: ApiAccessScope;
+  auditScope: AuditScope;
 }) {
   const service = ruleService(params.auditScope);
   const current = await service.get(params.projectId, params.evaluationRuleId);
@@ -203,7 +204,7 @@ export async function updateEvaluationRuleForPublicApi(params: {
 export async function deleteEvaluationRuleForPublicApi(params: {
   projectId: string;
   evaluationRuleId: string;
-  auditScope: ApiAccessScope;
+  auditScope: AuditScope;
 }) {
   await ruleService(params.auditScope).delete(
     params.projectId,

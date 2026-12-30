@@ -8,14 +8,13 @@ import {
   resolveDashboardWidgetMinVersion,
   type WidgetDomain,
   type WidgetReadDomain,
-  type ApiAccessScope,
 } from "@langfuse/shared/src/server";
 import {
   getValidAggregationsForMeasureType,
   getViewDeclaration,
   type ViewVersion,
 } from "@langfuse/shared/query";
-import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { auditLog, type AuditScope } from "@/src/features/audit-logs/auditLog";
 import { createStructuredPublicApiError } from "@/src/features/public-api/types/structuredPublicApiError";
 import {
   PostUnstableDashboardWidgetResponse,
@@ -306,7 +305,7 @@ function toApiDashboardWidgetRead(widget: WidgetReadDomain) {
 export async function createPublicDashboardWidget(params: {
   projectId: string;
   input: PostUnstableDashboardWidgetBodyType;
-  auditScope: Pick<ApiAccessScope, "orgId" | "apiKeyId">;
+  auditScope: AuditScope;
 }) {
   const input = normalizePublicDashboardWidgetInput(params.input);
   validatePublicDashboardWidgetInput(input);
@@ -317,13 +316,15 @@ export async function createPublicDashboardWidget(params: {
   });
 
   await auditLog({
-    action: "create",
-    resourceType: "dashboardWidget",
-    resourceId: widget.id,
-    projectId: params.projectId,
-    orgId: params.auditScope.orgId,
-    apiKeyId: params.auditScope.apiKeyId,
-    after: toApiDashboardWidget(widget),
+    ctx: params.auditScope.auth,
+    input: {
+      action: "create",
+      resourceType: "dashboardWidget",
+      resourceId: widget.id,
+      projectId: params.projectId,
+      orgId: params.auditScope.orgId,
+      after: toApiDashboardWidget(widget),
+    },
   });
 
   return toApiDashboardWidget(widget);
@@ -393,7 +394,7 @@ export async function updatePublicDashboardWidget(params: {
   projectId: string;
   widgetId: string;
   input: Partial<PostUnstableDashboardWidgetBodyType>;
-  auditScope: Pick<ApiAccessScope, "orgId" | "apiKeyId">;
+  auditScope: AuditScope;
 }) {
   const current = await getProjectWidgetOrThrow(
     params.projectId,
@@ -441,14 +442,16 @@ export async function updatePublicDashboardWidget(params: {
   );
   const result = toApiDashboardWidget(updated);
   await auditLog({
-    action: "update",
-    resourceType: "dashboardWidget",
-    resourceId: updated.id,
-    projectId: params.projectId,
-    orgId: params.auditScope.orgId,
-    apiKeyId: params.auditScope.apiKeyId,
-    before: toApiDashboardWidget(current),
-    after: result,
+    ctx: params.auditScope.auth,
+    input: {
+      action: "update",
+      resourceType: "dashboardWidget",
+      resourceId: updated.id,
+      projectId: params.projectId,
+      orgId: params.auditScope.orgId,
+      before: toApiDashboardWidget(current),
+      after: result,
+    },
   });
   return result;
 }
@@ -456,7 +459,7 @@ export async function updatePublicDashboardWidget(params: {
 export async function deletePublicDashboardWidget(params: {
   projectId: string;
   widgetId: string;
-  auditScope: Pick<ApiAccessScope, "orgId" | "apiKeyId">;
+  auditScope: AuditScope;
 }) {
   const current = await getProjectWidgetOrThrow(
     params.projectId,
@@ -464,12 +467,14 @@ export async function deletePublicDashboardWidget(params: {
   );
   await DashboardService.deleteWidget(params.widgetId, params.projectId);
   await auditLog({
-    action: "delete",
-    resourceType: "dashboardWidget",
-    resourceId: current.id,
-    projectId: params.projectId,
-    orgId: params.auditScope.orgId,
-    apiKeyId: params.auditScope.apiKeyId,
-    before: toApiDashboardWidgetRead(current),
+    ctx: params.auditScope.auth,
+    input: {
+      action: "delete",
+      resourceType: "dashboardWidget",
+      resourceId: current.id,
+      projectId: params.projectId,
+      orgId: params.auditScope.orgId,
+      before: toApiDashboardWidgetRead(current),
+    },
   });
 }

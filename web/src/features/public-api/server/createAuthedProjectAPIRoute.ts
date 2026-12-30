@@ -107,6 +107,7 @@ export type AuthedProjectAPIRouteConfig<
   TQuery extends ZodType<any>,
   TBody extends ZodType<any>,
   TResponse extends ZodType<any>,
+  TGatewayToken extends boolean = false,
 > = {
   name: string;
   /**
@@ -142,7 +143,7 @@ export type AuthedProjectAPIRouteConfig<
    * Whether a signed AI-gateway ingestion token may authorize this route ahead
    * of the API-key pipeline. Defaults to false.
    */
-  allowGatewayIngestionToken?: boolean;
+  allowGatewayIngestionToken?: TGatewayToken;
   /**
    * When true, this route returns 404 if LANGFUSE_MIGRATION_V4_WRITE_MODE is
    * "events_only". Set this on routes that read from the legacy traces,
@@ -174,9 +175,12 @@ export type AuthedProjectAPIRouteConfig<
       scope: { projectId: string };
     };
     /**
-     * Policy context from the auth pipeline. Absent on gateway-token auth.
+     * The caller the auth pipeline authorized. Only a gateway ingestion token,
+     * on routes that accept one, leaves it unset.
      */
-    ctx?: AuthorizationContext;
+    ctx: TGatewayToken extends true
+      ? AuthorizationContext | undefined
+      : AuthorizationContext;
   }) => Promise<z.infer<TResponse>>;
 };
 
@@ -184,8 +188,14 @@ export const createAuthedProjectAPIRoute = <
   TQuery extends ZodType<any>,
   TBody extends ZodType<any>,
   TResponse extends ZodType<any>,
+  TGatewayToken extends boolean = false,
 >(
-  routeConfig: AuthedProjectAPIRouteConfig<TQuery, TBody, TResponse>,
+  routeConfig: AuthedProjectAPIRouteConfig<
+    TQuery,
+    TBody,
+    TResponse,
+    TGatewayToken
+  >,
 ): RouteHandler => {
   const handler = async (req: NextApiRequest, res: NextApiResponse) => {
     // Cloud-only: the sunset date binds Cloud, not self-hosted deployments.
@@ -409,7 +419,8 @@ export const createAuthedProjectAPIRoute = <
         req,
         res,
         auth: routeAuth,
-        ctx: authzCtx,
+        // Only the gateway-token path leaves authzCtx unset.
+        ctx: authzCtx as Parameters<typeof routeConfig.fn>[0]["ctx"],
       });
 
       if (env.NODE_ENV === "development" && routeConfig.responseSchema) {
@@ -428,14 +439,17 @@ export const createAuthedProjectAPIRoute = <
 
       if (routeConfig.audit && statusCode < 300) {
         const { audit } = routeConfig;
-        await recordPublicApiAccess({ scope: routeAuth.scope, req }, () => ({
-          route: audit.route,
-          resourceType: audit.resourceType,
-          action: audit.action,
-          resourceRefs: audit.refs(response).filter(namesPossibleId),
-          params: query,
-          resultCount: audit.resultCount?.(response),
-        }));
+        await recordPublicApiAccess(
+          { scope: routeAuth.scope, req, auth: authzCtx },
+          () => ({
+            route: audit.route,
+            resourceType: audit.resourceType,
+            action: audit.action,
+            resourceRefs: audit.refs(response).filter(namesPossibleId),
+            params: query,
+            resultCount: audit.resultCount?.(response),
+          }),
+        );
       }
 
       if (statusCode === 204) {

@@ -8,7 +8,6 @@ import {
   type AuditRequestContext,
 } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
-import { SystemRoleId } from "@langfuse/shared/rbac";
 import {
   type ApiAccessScope,
   getOrganizationPlanServerSide,
@@ -22,11 +21,11 @@ import {
 } from "@/src/features/audit-logs/isAccessAuditLogEnabled";
 import { getAuditRequestContext } from "@/src/features/audit-logs/server/getAuditRequestContext";
 import {
-  oauthConnectionMember,
   toApiKeyActor,
+  toCallerActor,
   toUserActor,
-  userActor,
 } from "@/src/features/audit-logs/auditLog";
+import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import { type AuthorizedServerContext } from "@/src/features/mcp/types";
 
 /** What a route returned: the resource it read, typed refs to every resource in the response, and the validated request input. */
@@ -105,24 +104,21 @@ async function recordUserAccess(
   });
 }
 
-/** The API key a public API or MCP read is made with, and its org's opt-in. */
+/** The API key a public API or MCP read is made with, the caller the route authorized if it passes one, and its org's opt-in. */
 type ApiKeyReader = Pick<
   ApiAccessScope,
   "orgId" | "apiKeyId" | "plan" | "accessAuditLogEnabled" | "isInAppAgentKey"
-> & { projectId: string | undefined };
+> & { projectId: string | undefined; auth?: AuthorizationContext };
 
 /**
- * The key as actor. An in-app agent key acts for the user who started the run,
- * and is deleted when the run ends, so the event names that user. An OAuth
- * connection reads as its user.
+ * The key as actor, unless the caller acts for a user, as an OAuth access
+ * token does. An in-app agent key acts for the user who started the run, and
+ * is deleted when the run ends, so the event names that user.
  */
 async function toApiKeyReaderActor(reader: ApiKeyReader) {
-  const connection = await oauthConnectionMember(prisma, reader.apiKeyId);
-  if (connection) {
-    return userActor(connection.user, {
-      orgRole: SystemRoleId(connection.role),
-    });
-  }
+  const caller =
+    reader.auth && toCallerActor(reader.auth, reader.orgId, reader.projectId);
+  if (caller) return caller;
   if (reader.isInAppAgentKey !== true) {
     return toApiKeyActor(reader.apiKeyId, undefined, undefined);
   }
@@ -208,11 +204,19 @@ export async function recordInternalApiAccess(
  * function to collect its refs only for orgs that record access events.
  */
 export async function recordPublicApiAccess(
-  { scope, req }: { scope: ApiAccessScope; req: NextApiRequest },
+  {
+    scope,
+    req,
+    auth,
+  }: {
+    scope: ApiAccessScope;
+    req: NextApiRequest;
+    auth?: AuthorizationContext;
+  },
   read: AccessRead | (() => AccessRead),
 ): Promise<void> {
   await recordApiKeyAccess(
-    { ...scope, projectId: scope.projectId ?? undefined },
+    { ...scope, projectId: scope.projectId ?? undefined, auth },
     "public-api",
     () => getAuditRequestContext(req.headers, req.socket.remoteAddress),
     read,

@@ -5,8 +5,7 @@ import {
   ZodModelConfig,
 } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
-import type { ApiAccessScope } from "@langfuse/shared/src/server";
-import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { auditLog, type AuditScope } from "@/src/features/audit-logs/auditLog";
 import { EVAL_TEMPLATE_AUDIT_LOG_RESOURCE_TYPE } from "@/src/features/evals/server/audit-log-resource-types";
 import { EvaluatorService } from "@/src/features/evals/v2/server/evaluators/evaluatorService";
 import {
@@ -124,15 +123,17 @@ function variableMappingMismatch(
   }
 }
 
-function evaluatorService(auditScope: ApiAccessScope) {
+function evaluatorService(auditScope: AuditScope) {
   return new EvaluatorService(prisma, ({ action, evaluatorId, projectId }) =>
     auditLog({
-      action,
-      resourceType: EVAL_TEMPLATE_AUDIT_LOG_RESOURCE_TYPE,
-      resourceId: evaluatorId,
-      projectId,
-      orgId: auditScope.orgId,
-      apiKeyId: auditScope.apiKeyId,
+      ctx: auditScope.auth,
+      input: {
+        action,
+        resourceType: EVAL_TEMPLATE_AUDIT_LOG_RESOURCE_TYPE,
+        resourceId: evaluatorId,
+        projectId,
+        orgId: auditScope.orgId,
+      },
     }),
   );
 }
@@ -141,7 +142,7 @@ export async function listEvaluatorsForPublicApi(params: {
   projectId: string;
   limit: number;
   cursor?: ResourceCursorType;
-  auditScope: ApiAccessScope;
+  auditScope: AuditScope;
 }) {
   const result = await evaluatorService(params.auditScope).listCursor({
     projectId: params.projectId,
@@ -172,7 +173,7 @@ export async function listEvaluatorsForPublicApi(params: {
 export async function getEvaluatorForPublicApi(params: {
   projectId: string;
   evaluatorId: string;
-  auditScope: ApiAccessScope;
+  auditScope: AuditScope;
 }) {
   return toPublicEvaluator(
     await evaluatorService(params.auditScope).get(
@@ -186,7 +187,7 @@ export async function getEvaluatorForPublicApi(params: {
 export async function createEvaluatorForPublicApi(params: {
   projectId: string;
   input: CreateEvaluatorBodyType;
-  auditScope: ApiAccessScope;
+  auditScope: AuditScope;
 }) {
   return toPublicEvaluator(
     await evaluatorService(params.auditScope).create(
@@ -205,7 +206,7 @@ export async function updateEvaluatorForPublicApi(params: {
   projectId: string;
   evaluatorId: string;
   input: UpdateEvaluatorBodyType;
-  auditScope: ApiAccessScope;
+  auditScope: AuditScope;
 }) {
   const service = evaluatorService(params.auditScope);
   const current = await getPublicApiEvaluator(
@@ -240,7 +241,7 @@ export async function updateEvaluatorForPublicApi(params: {
 export async function deleteEvaluatorForPublicApi(params: {
   projectId: string;
   evaluatorId: string;
-  auditScope: ApiAccessScope;
+  auditScope: AuditScope;
 }) {
   const service = evaluatorService(params.auditScope);
   await getPublicApiEvaluator(service, params.projectId, params.evaluatorId);
@@ -253,7 +254,7 @@ export async function listEvaluatorVersionsForPublicApi(params: {
   evaluatorId: string;
   limit: number;
   cursor?: { v: 1; version: number };
-  auditScope: ApiAccessScope;
+  auditScope: AuditScope;
 }) {
   const result = await evaluatorService(params.auditScope).listVersions({
     projectId: params.projectId,

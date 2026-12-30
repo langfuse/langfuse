@@ -33,7 +33,6 @@ import {
 } from "@/src/features/auth/policy/types";
 import { type PrismaContext } from "@/src/features/context/prisma";
 import { isAuditLogEnabled } from "@/src/features/audit-logs/isAuditLogEnabled";
-import { OAUTH_GRANT_KEY_PREFIX } from "@/src/features/oauth/server/utils";
 import { rolesFor } from "@/src/features/rbac/authorize";
 
 type AuditableResource =
@@ -119,6 +118,17 @@ export type AuditLogActor =
       orgId: string;
       projectId?: string;
     };
+
+/**
+ * AuditScope is where a public API or MCP request changes something, and the
+ * caller the route authorized, whose principal names the actor: an API key, or
+ * the user an OAuth access token acts for.
+ */
+export type AuditScope = {
+  orgId: string;
+  projectId?: string;
+  auth: AuthorizationContext;
+};
 
 export type AuditLog = {
   resourceType: AuditableResource;
@@ -221,19 +231,6 @@ export async function auditLog(
   });
 
   if ("apiKeyId" in log) {
-    const connection = await oauthConnectionMember(db, log.apiKeyId);
-    if (connection) {
-      const { apiKeyId: _grant, ...change } = log;
-      return auditLog(
-        {
-          ...change,
-          userId: connection.user.id,
-          user: connection.user,
-          orgRole: connection.role,
-        },
-        db,
-      );
-    }
     // Sequential find + create, not $transaction. Interactive transactions
     // use a 5s timeout and hold a pooled connection across both awaits, so
     // an event-loop stall can 500 public API writes that only need an audit log.
@@ -380,32 +377,8 @@ export async function auditLog(
   }
 }
 
-/**
- * oauthConnectionMember is the membership an OAuth connection acts through,
- * when apiKeyId is one: OAuth callers carry their grant where an API key id is
- * expected, and their changes and reads are the user's.
- */
-export async function oauthConnectionMember(
-  db: typeof _prisma | Prisma.TransactionClient,
-  apiKeyId: string,
-) {
-  if (!apiKeyId.startsWith(OAUTH_GRANT_KEY_PREFIX)) return null;
-  const grant = await db.oAuthGrant.findUnique({
-    where: { id: apiKeyId.slice(OAUTH_GRANT_KEY_PREFIX.length) },
-    select: {
-      organizationMembership: {
-        select: {
-          role: true,
-          user: { select: { id: true, name: true, email: true } },
-        },
-      },
-    },
-  });
-  return grant?.organizationMembership ?? null;
-}
-
 /** toAuditLogActor names the principal ctx authorizes in the org and project of a change */
-function toAuditLogActor(
+export function toAuditLogActor(
   ctx: AuthorizationContext,
   { orgId, projectId }: Pick<AuditLogParams, "orgId" | "projectId">,
 ): AuditLogActor {
@@ -466,6 +439,17 @@ function formatRoles(
   return sets.join(" ") || undefined;
 }
 
+/** toCallerActor names the user ctx acts for, with the roles it holds on orgId and projectId, or null when it acts as an API key. */
+export function toCallerActor(
+  ctx: AuthorizationContext,
+  orgId: string,
+  projectId?: string,
+): StagedAuditLogActor | null {
+  const actor = toAuditLogActor(ctx, { orgId, projectId });
+  if (!("userId" in actor)) return null;
+  return userActor({ ...actor.user, id: actor.userId }, actor.access ?? {});
+}
+
 /** toUserActor names the session's user as actor, with the roles they hold on orgId and projectId. */
 export function toUserActor(
   session: UserSession,
@@ -499,7 +483,7 @@ function joinRoles(roleIds: string[]): string | undefined {
 }
 
 /** userActor names user as actor with the given access. */
-export function userActor(
+function userActor(
   user: { id: string; name?: string | null; email?: string | null },
   access: UserAccess,
 ): StagedAuditLogActor {

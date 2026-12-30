@@ -36,12 +36,12 @@ export default withMiddlewares({
     querySchema: GetModelV1Query,
     bodySchema: PostModelsV1Body,
     responseSchema: PutModelV1Response,
-    fn: async ({ query, body, auth }) => {
+    fn: async ({ query, body, auth, ctx }) => {
       return await upsertModelForApi({
         projectId: auth.scope.projectId,
         modelId: query.modelId,
         input: body,
-        auditScope: auth.scope,
+        auditScope: { ...auth.scope, auth: ctx },
       });
     },
   }),
@@ -52,11 +52,11 @@ export default withMiddlewares({
     isAdminApiKeyAuthAllowed: true,
     querySchema: DeleteModelV1Query,
     responseSchema: DeleteModelV1Response,
-    fn: async ({ query, auth }) => {
+    fn: async ({ query, auth, ctx }) => {
       return await deleteModelForApi({
         projectId: auth.scope.projectId,
         orgId: auth.scope.orgId,
-        apiKeyId: auth.scope.apiKeyId,
+        auth: ctx,
         modelId: query.modelId,
       });
     },

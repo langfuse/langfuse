@@ -31,12 +31,12 @@ export default withMiddlewares({
     bodySchema: CreateAnnotationQueueBody,
     responseSchema: CreateAnnotationQueueResponse,
     rateLimitResource: "annotation-queues",
-    fn: async ({ body, auth }) =>
+    fn: async ({ body, auth, ctx }) =>
       await createAnnotationQueueForApi({
         projectId: auth.scope.projectId,
         plan: auth.scope.plan,
         input: body,
-        auditScope: auth.scope,
+        auditScope: { ...auth.scope, auth: ctx },
       }),
   }),
 });

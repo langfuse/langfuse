@@ -19,13 +19,13 @@ export const evaluationRulesApiHandler = withStablePublicApiMiddlewares({
     action: "evaluationRule:read",
     querySchema: ListEvaluationRulesQuery,
     responseSchema: ListEvaluationRulesResponse,
-    fn: ({ query, auth }) =>
+    fn: ({ query, auth, ctx }) =>
       listEvaluationRulesForPublicApi({
         projectId: auth.scope.projectId,
         limit: query.limit,
         cursor: query.cursor,
         target: query.target,
-        auditScope: auth.scope,
+        auditScope: { ...auth.scope, auth: ctx },
       }),
   }),
   POST: createStablePublicApiRoute({
@@ -34,11 +34,11 @@ export const evaluationRulesApiHandler = withStablePublicApiMiddlewares({
     bodySchema: CreateEvaluationRuleBody,
     responseSchema: EvaluationRule,
     successStatusCode: 201,
-    fn: ({ body, auth }) =>
+    fn: ({ body, auth, ctx }) =>
       createEvaluationRuleForPublicApi({
         projectId: auth.scope.projectId,
         input: body,
-        auditScope: auth.scope,
+        auditScope: { ...auth.scope, auth: ctx },
       }),
   }),
 });
