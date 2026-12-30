@@ -78,6 +78,17 @@ export const TTL_SECONDS = {
   RefreshToken: 30 * DAY,
 };
 
+/**
+ * REFRESH_TOKEN_LEEWAY_MS is how long a rotated refresh token keeps working,
+ * as Auth0's leeway does, so a client that refreshes twice at once or retries
+ * a lost response keeps its connection. Any later reuse ends the grant.
+ */
+const REFRESH_TOKEN_LEEWAY_MS = 30 * 1000;
+
+const withinLeeway = (consumedAt: Date | null) =>
+  consumedAt !== null &&
+  Date.now() - consumedAt.getTime() < REFRESH_TOKEN_LEEWAY_MS;
+
 /** ResourceScopes are scopes per API, keyed by the API's resource indicator. */
 export type ResourceScopes = Record<string, string[]>;
 
@@ -250,11 +261,26 @@ async function deleteToken(id: string): Promise<void> {
   });
 }
 
+/** findRefreshToken reads a refresh token back, still unused while within the leeway. */
+async function findRefreshToken(
+  id: string,
+): Promise<AdapterPayload | undefined> {
+  const token = await prisma.oAuthToken.findUnique({
+    where: { id: hashOAuthCredential(id) },
+  });
+  return credentialPayload(
+    token && withinLeeway(token.consumedAt)
+      ? { ...token, consumedAt: null }
+      : token,
+    id,
+  );
+}
+
 /**
- * consumeRefreshToken marks a refresh token used, conditionally, so that two
- * requests presenting it at once cannot both use it. Any reuse is replay,
- * which ends the grant (RFC 9700 §4.14.2). Used refresh tokens stay until they
- * expire, so a reuse is caught however late.
+ * consumeRefreshToken marks a refresh token used, conditionally, the first
+ * time. Reuse after the leeway is replay, which ends the grant
+ * (RFC 9700 §4.14.2). Used refresh tokens stay until they expire, so a reuse
+ * is caught however late.
  */
 async function consumeRefreshToken(id: string): Promise<void> {
   const tokenId = hashOAuthCredential(id);
@@ -265,8 +291,9 @@ async function consumeRefreshToken(id: string): Promise<void> {
   if (count > 0) return;
   const token = await prisma.oAuthToken.findUnique({
     where: { id: tokenId },
-    select: { grantId: true },
+    select: { grantId: true, consumedAt: true },
   });
+  if (token && withinLeeway(token.consumedAt)) return;
   if (token) await revokeGrant(token.grantId);
   throw new errors.InvalidGrant("RefreshToken was already used");
 }
@@ -290,7 +317,7 @@ const refreshTokens: Adapter = {
       data: { lastUsedAt: new Date() },
     });
   },
-  find: findToken,
+  find: findRefreshToken,
   consume: consumeRefreshToken,
   destroy: deleteToken,
   revokeByGrantId: (grantId) => revokeGrant(grantId),
