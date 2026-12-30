@@ -56,6 +56,7 @@ import {
 } from "@/src/features/rbac/server/ownershipChange";
 import { userFeaturePreviewFlags } from "@/src/features/feature-flags/available-flags";
 import { setUserFeaturePreviewWithAuthorization } from "@/src/features/feature-flags/server/organizationFeatureFlags";
+import { recordEndingConnections } from "@/src/features/oauth/server/storage";
 
 function buildUserSearchFilter(searchQuery: string | undefined | null) {
   if (searchQuery === undefined || searchQuery === null || searchQuery === "") {
@@ -154,6 +155,12 @@ export const membersRouter = createTRPCRouter({
           orgId: input.orgId,
           from: await lockOrgMembershipRole(tx, orgMembership.id),
         });
+        await recordEndingConnections(
+          tx,
+          { userId: orgMembership.userId, orgId: input.orgId },
+          { userId: ctx.session.user.id },
+          "membership_removed",
+        );
         const deleted = await deleteOrgMembership(tx, {
           orgId: input.orgId,
           userId: orgMembership.userId,

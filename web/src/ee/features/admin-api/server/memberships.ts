@@ -19,6 +19,7 @@ import { prisma } from "@langfuse/shared/src/db";
 import { withTransaction } from "@/src/features/context/withTransaction";
 import { deleteApiKeys } from "@/src/features/apiKeys/server/fns/deleteApiKeys";
 import { withPrisma } from "@/src/features/context/withPrisma";
+import { recordEndingConnections } from "@/src/features/oauth/server/storage";
 import { userEmailQuerySchema } from "@/src/ee/features/admin-api/server/userEmailQuery";
 
 // Schema for request body validation
@@ -186,6 +187,12 @@ export async function handleDeleteMembership(
       orgId,
       from: before.role,
     });
+    await recordEndingConnections(
+      tx,
+      { userId: before.userId, orgId },
+      { apiKeyId },
+      "membership_removed",
+    );
     await deleteOrgMembership(tx, { orgId, userId: before.userId });
     await auditLog(
       {
