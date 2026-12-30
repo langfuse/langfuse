@@ -1,7 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { type Role } from "@langfuse/shared/src/db";
 
-const { projectApiKeys, mockSession } = vi.hoisted(() => ({
+const { projectApiKeys, mockSession, createProjectKey } = vi.hoisted(() => ({
   projectApiKeys: [
     {
       id: "key-1",
@@ -16,6 +16,7 @@ const { projectApiKeys, mockSession } = vi.hoisted(() => ({
     },
   ],
   mockSession: { data: null as unknown },
+  createProjectKey: vi.fn(),
 }));
 
 vi.mock("next-auth/react", () => ({
@@ -38,7 +39,14 @@ vi.mock("@/src/utils/api", () => {
           ): { data?: typeof projectApiKeys } =>
             options?.enabled ? { data: projectApiKeys } : {},
         },
-        create: { useMutation: noopMutation },
+        // isPending stays false, as it does until React hears about the mutation
+        create: {
+          useMutation: () => ({
+            mutate: vi.fn(),
+            mutateAsync: createProjectKey,
+            isPending: false,
+          }),
+        },
         updateName: { useMutation: noopMutation },
         delete: { useMutation: noopMutation },
       },
@@ -108,6 +116,45 @@ describe("ApiKeyList project access gating", () => {
     expect(
       screen.getByRole("button", { name: /create new api keys/i }),
     ).toBeInTheDocument();
+  });
+
+  it("starts one create when Enter is pressed twice before the dialog re-renders", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    try {
+      let failFirstCreate: (error: Error) => void = () => {};
+      createProjectKey.mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          failFirstCreate = reject;
+        }),
+      );
+      renderAsProjectRole("ADMIN");
+
+      fireEvent.click(
+        screen.getByRole("button", { name: /create new api keys/i }),
+      );
+      const name = screen.getByLabelText("Name");
+      fireEvent.change(name, { target: { value: "prod" } });
+      fireEvent.keyDown(name, { key: "Enter" });
+      fireEvent.keyDown(name, { key: "Enter" });
+
+      expect(createProjectKey).toHaveBeenCalledTimes(1);
+
+      // Once the first create fails, Enter can retry
+      createProjectKey.mockReturnValueOnce(new Promise(() => {}));
+      await act(async () => failFirstCreate(new Error("network")));
+      fireEvent.keyDown(name, { key: "Enter" });
+
+      expect(createProjectKey).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("uses the project id as the public key in the .env example", () => {
