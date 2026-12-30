@@ -1,4 +1,5 @@
 import { SquareArrowOutUpRight, Trash } from "@langfuse/icons";
+import upperFirst from "lodash/upperFirst";
 import { createContext, use } from "react";
 
 import Header from "@/src/components/layouts/header";
@@ -103,7 +104,7 @@ function PermissionsDialog({ application }: { application: Application }) {
           sections={sections.map((section) => ({
             label: section.name,
             rows: section.resources.map((resource) => ({
-              title: resource.label,
+              title: upperFirst(resource.label),
               actions: resource.access.map((access) => ACCESS_LABELS[access]),
             })),
           }))}

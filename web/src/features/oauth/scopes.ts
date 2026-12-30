@@ -230,28 +230,31 @@ const SECTIONS = {
   "AI gateway": "Use models through the AI gateway",
 };
 
-/** RESOURCES name what the scopes are about and place each in a section; grouped by section, their order is the display order. */
+/**
+ * RESOURCES name what the scopes are about, as they read within a sentence, and
+ * place each in a section; grouped by section, their order is the display order.
+ */
 const RESOURCES: Record<
   ResourceOf<ApiScope>,
   { label: string; section: keyof typeof SECTIONS }
 > = {
-  project: { label: "Project", section: "Observability" },
-  traces: { label: "Traces and sessions", section: "Observability" },
-  media: { label: "Media", section: "Observability" },
-  metrics: { label: "Metrics", section: "Observability" },
-  topics: { label: "Topics", section: "Observability" },
-  comments: { label: "Comments", section: "Observability" },
-  prompts: { label: "Prompts", section: "Prompt management" },
-  skills: { label: "Skills", section: "Prompt management" },
-  models: { label: "Models", section: "Prompt management" },
+  project: { label: "project", section: "Observability" },
+  traces: { label: "traces and sessions", section: "Observability" },
+  media: { label: "media", section: "Observability" },
+  metrics: { label: "metrics", section: "Observability" },
+  topics: { label: "topics", section: "Observability" },
+  comments: { label: "comments", section: "Observability" },
+  prompts: { label: "prompts", section: "Prompt management" },
+  skills: { label: "skills", section: "Prompt management" },
+  models: { label: "models", section: "Prompt management" },
   llm_connections: { label: "LLM connections", section: "Prompt management" },
-  datasets: { label: "Datasets", section: "Evaluation" },
-  experiments: { label: "Experiments", section: "Evaluation" },
-  scores: { label: "Scores", section: "Evaluation" },
-  evaluators: { label: "Evaluators", section: "Evaluation" },
-  annotation_queues: { label: "Annotation queues", section: "Evaluation" },
-  dashboards: { label: "Dashboards", section: "Dashboards and alerts" },
-  alerts: { label: "Alerts", section: "Dashboards and alerts" },
+  datasets: { label: "datasets", section: "Evaluation" },
+  experiments: { label: "experiments", section: "Evaluation" },
+  scores: { label: "scores", section: "Evaluation" },
+  evaluators: { label: "evaluators", section: "Evaluation" },
+  annotation_queues: { label: "annotation queues", section: "Evaluation" },
+  dashboards: { label: "dashboards", section: "Dashboards and alerts" },
+  alerts: { label: "alerts", section: "Dashboards and alerts" },
   gateway: { label: "AI gateway", section: "AI gateway" },
 };
 

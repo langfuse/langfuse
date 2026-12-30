@@ -1,3 +1,5 @@
+import upperFirst from "lodash/upperFirst";
+
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import {
@@ -110,7 +112,9 @@ function PermissionRow({
 }
 
 function resourceSummary(section: ScopeSection) {
-  const all = section.resources.map((resource) => resource.label).join(", ");
+  const all = upperFirst(
+    section.resources.map((resource) => resource.label).join(", "),
+  );
   const writable = section.resources
     .filter((resource) => resource.access.includes("write"))
     .map((resource) => resource.label);
