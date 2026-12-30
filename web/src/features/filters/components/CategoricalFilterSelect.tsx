@@ -69,7 +69,12 @@ export function CategoricalFilterSelect({
   const visibleOptionValues = Array.from(
     new Set([...options, ...value.filter((option) => option.length > 0)]),
   );
-  const hasMoreOptions = visibleOptionValues.length > MAX_VISIBLE_OPTIONS;
+  const showSearch =
+    visibleOptionValues.length > MAX_VISIBLE_OPTIONS || searchQuery !== "";
+  const handleSearchChange = (query: string) => {
+    setSearchQuery(query);
+    setFocusedOptions(null);
+  };
 
   // Filter options by search query (raw value and display label), ranked the
   // way the search bar ranks its completions: prefix matches before
@@ -252,16 +257,15 @@ export function CategoricalFilterSelect({
       )}
       {!loading && visibleOptionValues.length > 0 && (
         <>
-          {/* Search box for many options */}
-          {hasMoreOptions && (
+          {showSearch && (
             <div className={cn("mb-2", compact && "px-2")}>
               <SearchInput
                 ref={searchRef}
                 placeholder="Filter values"
                 aria-label="Filter values"
                 value={searchQuery}
-                onChange={setSearchQuery}
-                onSubmit={setSearchQuery}
+                onChange={handleSearchChange}
+                onSubmit={handleSearchChange}
               />
             </div>
           )}

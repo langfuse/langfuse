@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   act,
   fireEvent,
@@ -405,6 +406,44 @@ describe("CategoricalFacet", () => {
 
     expect(screen.getByText("AGENT")).toBeInTheDocument();
     expect(screen.queryByText("No options found")).not.toBeInTheDocument();
+  });
+
+  it("keeps an active search clearable after removing the last extra value", () => {
+    const options = Array.from({ length: 12 }, (_, i) => `trace-${i}`);
+    function Facet() {
+      const [value, setValue] = useState(["archived"]);
+      return (
+        <AccordionPrimitive.Root type="multiple" value={["name"]}>
+          <CategoricalFacet
+            label="Name"
+            filterKey="name"
+            expanded
+            loading={false}
+            options={options}
+            counts={new Map()}
+            value={value}
+            onChange={setValue}
+            isActive={value.length > 0}
+            isDisabled={false}
+            onReset={() => setValue([])}
+          />
+        </AccordionPrimitive.Root>
+      );
+    }
+    render(<Facet />, { wrapper: LayerProvider });
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Filter values" }), {
+      target: { value: "archived" },
+    });
+    const archived = screen.getByRole("checkbox", { name: "archived" });
+    fireEvent.focus(archived);
+    fireEvent.click(archived);
+
+    expect(screen.getByText("No matches found")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(screen.getAllByRole("checkbox")).toHaveLength(options.length);
+    expect(screen.queryByText("archived")).not.toBeInTheDocument();
+    expect(screen.getByText("trace-11")).toBeInTheDocument();
   });
 
   it("hides the Select/Text tabs on an empty facet, but keeps them for an applied text filter", () => {
