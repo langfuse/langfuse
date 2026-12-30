@@ -6,7 +6,7 @@ import {
   InvalidRequestError,
   StringNoHTML,
 } from "@langfuse/shared";
-import { type SystemRole } from "@langfuse/shared/src/db";
+import { type ApiKeyScope, type SystemRole } from "@langfuse/shared/src/db";
 import * as apiKeyRepository from "@langfuse/shared/src/server/auth/apiKeys";
 import {
   ApiKeyId,
@@ -32,55 +32,37 @@ const adminApiNotEntitled =
   "Unauthorized, user does not have access to entitlement: admin-api";
 const orgOwnershipAction: OrganizationAction = "organization:manageOwnership";
 
-const settings = {
-  name: StringNoHTML,
-  expiresAt: z
-    .date()
-    .nullable()
-    .refine((date) => date === null || date.getTime() > Date.now(), {
-      message: "Expiration date must be in the future",
+/** CreateApiKeyInputSchema names the project, organization, or user a new api key belongs to, its role, and its settings */
+export const CreateApiKeyInputSchema = z
+  .discriminatedUnion("scope", [
+    z.object({
+      scope: z.literal("PROJECT"),
+      orgId: z.string(),
+      projectId: z.string(),
     }),
-};
-
-const projectRole = z.enum(apiKeyRolesOfferedForScope("project"));
-const organizationRole = z.enum(apiKeyRolesOfferedForScope("organization"));
-const userRole = z.enum(apiKeyRolesOfferedForScope("user"));
-
-const projectOwner = z.object({
-  scope: z.literal("PROJECT"),
-  orgId: z.string(),
-  projectId: z.string(),
-});
-const organizationOwner = z.object({
-  scope: z.literal("ORGANIZATION"),
-  orgId: z.string(),
-});
-const userOwner = z.object({
-  scope: z.literal("USER"),
-  orgId: z.string(),
-  userId: z.string(),
-});
-
-/** CreateApiKeySchema names the project, organization, or user a new api key belongs to, its role, and its settings */
-export const CreateApiKeySchema = z.discriminatedUnion("scope", [
-  projectOwner.extend({ role: projectRole, ...settings }),
-  organizationOwner.extend({ role: organizationRole, ...settings }),
-  userOwner.extend({ role: userRole, ...settings }),
-]);
-
-/** CreateApiKeyInputSchema widens CreateApiKeySchema with the legacy roles, optional settings, and predefined keys the public REST routes send */
-const CreateApiKeyInputSchema = z
-  .discriminatedUnion("scope", [projectOwner, organizationOwner, userOwner])
+    z.object({ scope: z.literal("ORGANIZATION"), orgId: z.string() }),
+    z.object({
+      scope: z.literal("USER"),
+      orgId: z.string(),
+      userId: z.string(),
+    }),
+  ])
   .and(
     z.object({
-      name: z.string().optional(),
-      expiresAt: z.date().nullish(),
+      name: StringNoHTML.optional(),
       role: z.enum(getSystemRoles({ principal: "apiKey" })),
-      predefinedKeys: z
-        .object({ publicKey: z.string(), secretKey: z.string() })
-        .optional(),
+      expiresAt: z
+        .date()
+        .nullish()
+        .refine((date) => date == null || date.getTime() > Date.now(), {
+          message: "Expiration date must be in the future",
+        }),
     }),
-  );
+  )
+  .refine((input) => isOfferedRole(input.scope, input.role), {
+    message: "Role is not offered for this API key scope",
+    path: ["role"],
+  });
 
 /** createApiKey creates one api key of the project, organization, or user it claims, once the caller may, and audits it as the caller */
 export async function createApiKey({
@@ -88,7 +70,7 @@ export async function createApiKey({
   input,
 }: {
   ctx: ServerContext;
-  input: CreateApiKeyInput;
+  input: CreateApiKeyInput & { predefinedKeys?: PredefinedKeys };
 }) {
   assertRoleOfferedForScope(input);
   assertCreateAccess(ctx, input);
@@ -117,6 +99,12 @@ export async function createApiKey({
     });
     return created;
   });
+}
+
+/** isOfferedRole reports whether the settings page offers the role for an api key of the scope */
+function isOfferedRole(scope: ApiKeyScope, role: SystemRole): boolean {
+  const owner = scope.toLowerCase() as Lowercase<ApiKeyScope>;
+  return apiKeyRolesOfferedForScope(owner).includes(role);
 }
 
 /** assertRoleOfferedForScope throws a 400 for a role an api key of the input's scope cannot hold */
@@ -218,5 +206,10 @@ function projectIdOf(input: CreateApiKeyInput): string | undefined {
   return undefined;
 }
 
-/** CreateApiKeyInput names the resource a new api key belongs to and its settings, as tRPC and the public REST routes send them */
+/** CreateApiKeyInput names the resource a new api key belongs to, its role, and its settings */
 export type CreateApiKeyInput = z.infer<typeof CreateApiKeyInputSchema>;
+
+/** PredefinedKeys is the key pair the public REST routes may supply instead of generating one */
+type PredefinedKeys = Parameters<
+  typeof apiKeyRepository.createApiKey
+>[1]["predefinedKeys"];
