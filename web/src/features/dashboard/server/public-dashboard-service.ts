@@ -8,7 +8,7 @@ import {
   LangfuseConflictError,
   LangfuseNotFoundError,
 } from "@langfuse/shared";
-import { auditLog } from "@/src/features/audit-logs/server";
+import { auditLog } from "@/src/features/audit-logs/auditLog";
 import {
   DashboardSchema,
   type DashboardPlacementSchema,
@@ -16,7 +16,8 @@ import {
   type PatchUnstableDashboardBody,
   type PostDashboardPlacementBody,
   type PostUnstableDashboardBody,
-} from "@/src/features/public-api/server";
+} from "@/src/features/public-api/types/unstable-dashboards";
+
 import type { z } from "zod";
 import { randomUUID } from "crypto";
 
@@ -75,7 +76,7 @@ const toInternalPlacement = (placement: PublicPlacement): InternalPlacement =>
         y_size: placement.height,
       };
 
-const toApiDashboard = (dashboard: DashboardDomain) =>
+export const toApiDashboard = (dashboard: DashboardDomain) =>
   DashboardSchema.parse({
     id: dashboard.id,
     createdAt: dashboard.createdAt,
@@ -86,6 +87,7 @@ const toApiDashboard = (dashboard: DashboardDomain) =>
       widgets: dashboard.definition.widgets.map(toPublicPlacement),
     },
     filters: dashboard.filters,
+    defaultDateRange: dashboard.defaultDateRange,
   });
 
 async function getProjectDashboardOrThrow(
@@ -117,8 +119,6 @@ async function assertPlacementReferences(params: {
         }
         return;
       }
-      // getWidget resolves project-owned and Langfuse-managed (projectId
-      // null) widgets; both are placeable, matching the UI.
       const widget = await DashboardService.getWidget(
         placement.widgetId,
         params.projectId,
@@ -182,6 +182,7 @@ export async function createPublicDashboard(params: {
     undefined,
     definition,
     params.input.filters,
+    params.input.defaultDateRange,
   );
   const result = toApiDashboard(dashboard);
   await auditLog({
@@ -238,6 +239,12 @@ export async function updatePublicDashboard(params: {
       dashboard.id,
       params.projectId,
       params.input.filters,
+    );
+  if (params.input.defaultDateRange !== undefined)
+    dashboard = await DashboardService.updateDashboardDefaultDateRange(
+      dashboard.id,
+      params.projectId,
+      params.input.defaultDateRange,
     );
   const result = toApiDashboard(dashboard);
   await auditLog({

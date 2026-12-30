@@ -1,7 +1,7 @@
 import type { ChangeEvent } from "react";
 
-import { Input } from "@/src/components/design-system/Input/Input";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import type {
   GatewayIngestionSettings,
   GatewayProject,
@@ -13,7 +13,10 @@ export type IngestionProjectRowProps = {
   onChange: (settings: GatewayIngestionSettings) => void;
 };
 
-/** Reads as one sentence: "Record in a [new] project named [ai-gateway]". */
+/**
+ * Reads as one sentence: "Record in a [new] project named [ai-gateway]" or
+ * "Record in the [existing] project [langfuse-docs]".
+ */
 export function IngestionProjectRow({
   settings,
   projects,
@@ -51,7 +54,7 @@ export function IngestionProjectRow({
 
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
-      <span>{isNewProject ? "Record in a" : "Record in an"}</span>
+      <span>{isNewProject ? "Record in a" : "Record in the"}</span>
       <div className="w-fit">
         <SelectInput
           aria-label="New or existing project"
@@ -73,11 +76,13 @@ export function IngestionProjectRow({
           />
         </div>
       ) : (
-        <div className="ph-no-capture w-fit">
+        <div className="ph-no-capture w-fit max-w-full min-w-0">
           <SelectInput
             aria-label="Ingestion project"
             placeholder="Select a project"
             search={{ placeholder: "Search projects" }}
+            dropdownWidth="wide"
+            noCapture
             value={settings.existingProjectId ?? ""}
             options={projectOptions}
             onValueChange={handleProjectChange}

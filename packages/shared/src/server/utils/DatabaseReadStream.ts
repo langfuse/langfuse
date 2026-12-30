@@ -56,7 +56,12 @@ export class DatabaseReadStream<EntityType> extends Readable {
       const rows = await this.queryDelegate(this.pageSize, this.offset);
 
       if (rows.length > 0) {
-        rows.forEach((row) => this.push(row));
+        // Every page is requested in full, since some delegates derive a page
+        // number from offset / pageSize; the last one is cut to maxRecords.
+        const remaining = this.maxRecords
+          ? this.maxRecords - this.offset
+          : rows.length;
+        rows.slice(0, remaining).forEach((row) => this.push(row));
         this.offset += this.pageSize;
       } else {
         this.hasNextPage = false;

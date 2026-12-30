@@ -1,14 +1,9 @@
 {
   "entries": {
-    "docker/login-action@v4.6.0": {
-      "repo": "docker/login-action",
-      "version": "v4.6.0",
-      "sha": "dbcb813823bdd20940b903addbd779551569679f"
-    },
-    "github/gh-aw-actions/setup@v0.86.2": {
+    "github/gh-aw-actions/setup@v1.4.8": {
       "repo": "github/gh-aw-actions/setup",
-      "version": "v0.86.2",
-      "sha": "6aab9e5b5c91c615506061f09bedd81a23babe3c"
+      "version": "v1.4.8",
+      "sha": "77d9990c6365a3aec005be071518ac236abafce5"
     },
     "pnpm/setup@v2.1.0": {
       "repo": "pnpm/setup",

@@ -5,7 +5,7 @@ import * as React from "react";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 
 import { cn } from "@/src/utils/tailwind";
-import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
 
 const Popover = PopoverPrimitive.Root;
@@ -73,6 +73,17 @@ PopoverContent.displayName = PopoverPrimitive.Content.displayName;
  * Use the supplied Trigger to preserve Radix behavior.
  */
 type PopoverControllerProps = {
+  contentId?: string;
+  ariaLabel?: string;
+  onOpenAutoFocus?: React.ComponentProps<
+    typeof PopoverContent
+  >["onOpenAutoFocus"];
+  onCloseAutoFocus?: React.ComponentProps<
+    typeof PopoverContent
+  >["onCloseAutoFocus"];
+  onEscapeKeyDown?: React.ComponentProps<
+    typeof PopoverContent
+  >["onEscapeKeyDown"];
   align: React.ComponentProps<typeof PopoverContent>["align"];
   children: (control: {
     disabled: boolean;
@@ -86,23 +97,31 @@ type PopoverControllerProps = {
   modal: boolean;
   /** Keep nested overlays inside a modal's accessible subtree when needed. */
   portalContainer?: HTMLElement | null;
+  onBeforeClose?: () => boolean;
   onOpenChange?: (isOpen: boolean) => void;
   renderContent: (control: { closePopover: () => void }) => React.ReactNode;
 };
 
 const PopoverController = ({
+  contentId,
+  ariaLabel,
+  onOpenAutoFocus,
+  onCloseAutoFocus,
+  onEscapeKeyDown,
   align,
   children,
   contentClassName,
   disabled,
   modal,
   portalContainer,
+  onBeforeClose,
   onOpenChange,
   renderContent,
 }: PopoverControllerProps) => {
   const [isOpen, setIsOpen] = React.useState(false);
   const handleOpenChange = (nextIsOpen: boolean) => {
     if (nextIsOpen && disabled) return;
+    if (!nextIsOpen && onBeforeClose?.() === false) return;
 
     setIsOpen(nextIsOpen);
     onOpenChange?.(nextIsOpen);
@@ -118,6 +137,22 @@ const PopoverController = ({
         Trigger: PopoverTrigger,
       })}
       <PopoverContent
+        id={contentId}
+        aria-label={ariaLabel}
+        onOpenAutoFocus={onOpenAutoFocus}
+        onCloseAutoFocus={onCloseAutoFocus}
+        onEscapeKeyDown={(event) => {
+          if (onBeforeClose?.() === false) {
+            event.preventDefault();
+            return;
+          }
+          onEscapeKeyDown?.(event);
+        }}
+        onInteractOutside={(event) => {
+          if (onBeforeClose?.() === false) {
+            event.preventDefault();
+          }
+        }}
         align={align}
         className={contentClassName}
         portalContainer={portalContainer}

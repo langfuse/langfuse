@@ -3,11 +3,14 @@ import pLimit from "p-limit";
 
 import { prisma } from "@langfuse/shared/src/db";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
   convertDateToClickhouseDateTime,
   logger,
   parseClickhouseUTCDateTimeFormat,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseStream,
   recordGauge,
   recordIncrement,
@@ -15,19 +18,23 @@ import {
 } from "@langfuse/shared/src/server";
 import { isEnterpriseLicenseAvailable } from "@langfuse/shared/src/server/ee/licenseCheck";
 import { env } from "../../env";
-import { getRetentionCutoffDate } from "../utils";
+import { getRetentionCutoffDate } from "../utils/utilities";
 import {
   PeriodicExclusiveRunner,
   PeriodicExclusiveRunnerLeaseLostError,
 } from "../../utils/PeriodicExclusiveRunner";
 
-// Tables for batch data retention cleaning (ClickHouse only; also no dataset_run_items)
+// Tables for batch data retention cleaning (ClickHouse only; also no dataset_run_items).
+// Topic definitions are reused across runs, so `topics` does not expire by age.
 export const BATCH_DATA_RETENTION_TABLES = [
   "traces",
   "observations",
   "scores",
   "events_full",
   "events_core",
+  "topic_facet_summaries",
+  "topic_assignments",
+  "topic_assignments_by_trace",
 ] as const;
 
 export type BatchDataRetentionTable =
@@ -39,13 +46,23 @@ const METRIC_PREFIX = `langfuse.${RUNNER_NAME}`;
 const BATCH_DATA_RETENTION_CLEANER_LOCK_PREFIX =
   "langfuse:batch-data-retention-cleaner";
 
+/** @internal */
 export const TIMESTAMP_COLUMN_MAP: Record<BatchDataRetentionTable, string> = {
   traces: "timestamp",
   observations: "start_time",
   scores: "timestamp",
   events_full: "start_time",
   events_core: "start_time",
+  topic_facet_summaries: "unit_start_time",
+  topic_assignments: "unit_start_time",
+  topic_assignments_by_trace: "unit_start_time",
 };
+
+// Topic tables store `unit_start_time` as DateTime64(3, 'UTC'); the others are zone-less.
+const cutoffParamType = (timestampColumn: string) =>
+  timestampColumn === "unit_start_time"
+    ? "DateTime64(3, 'UTC')"
+    : "DateTime64(3)";
 
 interface ProjectRetention {
   projectId: string;
@@ -124,7 +141,7 @@ function buildRetentionConditions(
   const conditions = projects
     .map((p) => {
       const key = projectToKey.get(p.projectId)!;
-      return `(project_id = {pid_${key}: String} AND ${timestampColumn} < {cutoff_${key}: DateTime64(3)})`;
+      return `(project_id = {pid_${key}: String} AND ${timestampColumn} < {cutoff_${key}: ${cutoffParamType(timestampColumn)}})`;
     })
     .join(" OR ");
 
@@ -142,7 +159,7 @@ function buildRetentionConditions(
  * BatchDataRetentionCleaner handles bulk deletion of ClickHouse data based on
  * project retention settings.
  *
- * Each instance processes one table (traces, observations, scores, events_full, events_core).
+ * Each instance processes one table from BATCH_DATA_RETENTION_TABLES.
  * Multiple workers coordinate via Redis distributed locking to ensure only one
  * worker deletes from a given table at a time.
  *
@@ -513,7 +530,7 @@ export class BatchDataRetentionCleaner extends PeriodicExclusiveRunner {
       SELECT DISTINCT project_id
       FROM ${this.tableName}
       PREWHERE project_id IN ({discoveryProjectIds: Array(String)})
-        AND ${timestampColumn} < {discoveryCutoff: DateTime64(3)}
+        AND ${timestampColumn} < {discoveryCutoff: ${cutoffParamType(timestampColumn)}}
       LIMIT {candidateLimit: UInt32}
     `;
 
@@ -633,7 +650,7 @@ export class BatchDataRetentionCleaner extends PeriodicExclusiveRunner {
             row.oldest_timestamp,
           );
           if (Number.isNaN(oldestTimestamp.getTime())) {
-            throw new Error(
+            throw new TypeError(
               `Invalid oldest timestamp for project ${row.project_id}`,
             );
           }

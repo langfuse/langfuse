@@ -34,6 +34,9 @@ const URL_EXTENSION_TO_MIME: Record<string, string> = {
 
 // data: URIs are only surfaced for genuinely-previewable top-level types.
 const PREVIEWABLE_TOP_LEVEL = new Set(["image", "audio", "video"]);
+// SVG is a scriptable document rather than a raster image, so an untrusted
+// data: SVG is never offered as a preview or an "open in new tab" link.
+const SVG_CONTENT_TYPE = "image/svg+xml";
 
 // Guards the per-value hot path: bail before parsing a URL out of long strings.
 const MAX_URL_LENGTH = 2048;
@@ -91,6 +94,7 @@ export function classifyMediaValue(value: unknown) {
     const contentType = match?.[1];
     if (!contentType) return null;
     if (!PREVIEWABLE_TOP_LEVEL.has(contentType.split("/")[0]!)) return null;
+    if (contentType.toLowerCase() === SVG_CONTENT_TYPE) return null;
     return { kind: "dataUri" as const, contentType, src: value };
   }
 

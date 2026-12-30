@@ -1,20 +1,18 @@
+import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
 import { expect, fn, within } from "storybook/test";
 import preview from "../../../../../../../.storybook/preview";
 import { ActivationConfirmationDialog } from "./ActivationConfirmationDialog";
 
 const sharedArgs = {
-  onOpenChange: fn(),
   onSamplingChange: fn(),
   onConfirm: fn(),
 };
 
 const confirmation = {
-  open: true,
   isConfirming: false,
   title: "Activate evaluation rule?",
   description: "Estimate details",
   confirmLabel: "Activate rule",
-  pendingAction: fn().mockResolvedValue(undefined),
 };
 
 const unavailableEstimate = {
@@ -58,7 +56,11 @@ const estimatedCost = {
   matchingObservations: 715,
 };
 
-const meta = preview.meta({ component: ActivationConfirmationDialog });
+const meta = preview.meta({
+  decorators: [withOpenOverlay],
+  component: ActivationConfirmationDialog,
+  render: (args) => <ActivationConfirmationDialog {...args} />,
+});
 
 export const CostWarning = meta.story({
   args: {

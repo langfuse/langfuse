@@ -126,6 +126,10 @@ export function useTokenContexts() {
 
 export type PageId = "color" | "typography" | "layout" | "charts";
 
+/** `@theme inline` keys that wire a Tailwind utility to a token. */
+export const isTailwindMapping = (name: string): boolean =>
+  /^--(?:color-|border-color-)/.test(name) || name === "--default-border-width";
+
 const rootNames = new Set(rootEntries.map((entry) => entry.name));
 
 const PAGE_TOKEN_MATCHERS: Array<{
@@ -145,7 +149,7 @@ const PAGE_TOKEN_MATCHERS: Array<{
   },
   // Color is the default home: every remaining runtime (:root/.dark) token
   // plus the Tailwind color-utility mappings (including disabled built-ins).
-  { page: "color", test: (n) => rootNames.has(n) || n.startsWith("--color-") },
+  { page: "color", test: (n) => rootNames.has(n) || isTailwindMapping(n) },
 ];
 
 /** Every distinct token name the parser extracted from globals.css. */

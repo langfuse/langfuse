@@ -1,23 +1,16 @@
 import { JobConfigState, prisma, type Prisma } from "../../db";
+import { EvalTargetObject } from "../../features/evals/types";
 import {
-  EvalTargetObject,
-  TopicsTargetObject,
-} from "../../features/evals/types";
-import { logger } from "../logger";
-import { redis } from "../redis/redis";
-import { isTopicsProjectEnabled } from "./config";
+  createProcessingGate,
+  maxRuleSampling,
+} from "../evals/createProcessingGate";
+import { getProjectTopicsPolicy } from "./organization-settings";
 
-// Saves and pauses delete the key; the TTL bounds a missed delete or a fill
-// that read Postgres before a concurrent save committed.
-const CACHE_TTL_SECONDS = 300;
-// Ingestion awaits this lookup, so a slow or unreachable Postgres must not hold it.
-const LOOKUP_TIMEOUT_MS = 2_000;
-// After a failed lookup the allowlist answer is cached briefly, so an outage
-// costs one slow lookup per project per window instead of one per batch.
-const FAILURE_TTL_SECONDS = 30;
-const CACHE_KEY_PREFIX = "langfuse:topics:processing-active";
-
-const cacheKey = (projectId: string) => `${CACHE_KEY_PREFIX}:${projectId}`;
+const gate = createProcessingGate({
+  label: "Topics",
+  cacheKeyPrefix: "langfuse:topics:processing-active",
+  lookupSampling: lookupProcessingSampling,
+});
 
 /** The project's Topics rule: a transcript rule whose evaluators are all facets. */
 export function topicRuleWhere(
@@ -25,7 +18,7 @@ export function topicRuleWhere(
 ): Prisma.EvaluationRuleWhereInput {
   return {
     projectId,
-    targetObject: { in: [EvalTargetObject.TRACE, TopicsTargetObject] },
+    targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
     assignments: {
       some: {},
       every: { projectId, evaluator: { projectId, type: "FACET" } },
@@ -34,84 +27,68 @@ export function topicRuleWhere(
 }
 
 /**
- * Whether new traces of the project enter trace-batch processing for Topics:
- * the project is allowlisted, Topics is on with all three models configured,
- * and an active rule runs at least one facet that is not blocked. Both answers
- * are cached in Redis. A failed or timed-out lookup caches the allowlist answer
- * briefly and propagates.
+ * The share of the project's new traces that enter trace dispatch for
+ * Topics. A project with automatic processing on and all three models configured
+ * uses the largest sampling rate among active rules with an unblocked facet.
+ * Other projects return 0. Redis caches the result. A failed or timed-out
+ * lookup returns the last known rate; without one it briefly caches 0 and
+ * propagates.
  */
+export function getTopicsProcessingSampling(
+  projectId: string,
+): Promise<number> {
+  return gate.getSampling(projectId);
+}
+
+/** Whether any new traces of the project enter trace dispatch for Topics. */
 export async function isTopicsProcessingActive(
   projectId: string,
 ): Promise<boolean> {
-  if (!isTopicsProjectEnabled(projectId)) return false;
-  const cached = await readCache(projectId);
-  if (cached !== null) return cached;
-  let active: boolean;
-  try {
-    active = await withTimeout(lookupProcessingActive(projectId));
-  } catch (error) {
-    await writeCache(projectId, true, FAILURE_TTL_SECONDS);
-    throw error;
-  }
-  await writeCache(projectId, active, CACHE_TTL_SECONDS);
-  return active;
+  return (await getTopicsProcessingSampling(projectId)) > 0;
 }
 
 /** Call after a committed change to the project's Topics config or rule. */
-export async function invalidateTopicsProcessingActive(
+export function invalidateTopicsProcessingActive(
   projectId: string,
 ): Promise<void> {
-  try {
-    await redis?.del(cacheKey(projectId));
-  } catch (error) {
-    logger.warn("Failed to invalidate Topics processing state", {
-      projectId,
-      error,
-    });
-  }
+  return gate.invalidate(projectId);
 }
 
-async function readCache(projectId: string): Promise<boolean | null> {
-  try {
-    const cached = await redis?.get(cacheKey(projectId));
-    if (cached === "1") return true;
-    if (cached === "0") return false;
-    return null;
-  } catch (error) {
-    logger.warn("Failed to read cached Topics processing state", {
-      projectId,
-      error,
-    });
-    return null;
-  }
-}
-
-async function lookupProcessingActive(projectId: string): Promise<boolean> {
-  const [config, rule] = await Promise.all([
+async function lookupProcessingSampling(projectId: string): Promise<number> {
+  const [config, rules] = await Promise.all([
     findActiveTopicsConfig(projectId),
-    findActiveTopicRule(projectId),
+    findActiveTopicRules(projectId),
   ]);
-  return Boolean(config && rule);
+  if (!config || rules.length === 0) return 0;
+  const policy = await getProjectTopicsPolicy(projectId);
+  const modelsAvailable = policy.managedByOrganization
+    ? policy.modelsAvailable
+    : config.summaryLlmApiKeyId &&
+      config.summaryModel &&
+      config.embeddingLlmApiKeyId &&
+      config.embeddingModel &&
+      config.clusteringLlmApiKeyId &&
+      config.clusteringModel;
+  if (!modelsAvailable) return 0;
+  return Math.min(policy.maxSamplingRate ?? 1, maxRuleSampling(rules));
 }
 
 function findActiveTopicsConfig(projectId: string) {
   return prisma.topicConfig.findFirst({
-    where: {
-      projectId,
-      enabled: true,
-      summaryLlmApiKeyId: { not: null },
-      summaryModel: { not: null },
-      embeddingLlmApiKeyId: { not: null },
-      embeddingModel: { not: null },
-      clusteringLlmApiKeyId: { not: null },
-      clusteringModel: { not: null },
+    where: { projectId, enabled: true, blockedAt: null },
+    select: {
+      summaryLlmApiKeyId: true,
+      summaryModel: true,
+      embeddingLlmApiKeyId: true,
+      embeddingModel: true,
+      clusteringLlmApiKeyId: true,
+      clusteringModel: true,
     },
-    select: { id: true },
   });
 }
 
-function findActiveTopicRule(projectId: string) {
-  return prisma.evaluationRule.findFirst({
+function findActiveTopicRules(projectId: string) {
+  return prisma.evaluationRule.findMany({
     where: {
       AND: [
         topicRuleWhere(projectId),
@@ -123,36 +100,6 @@ function findActiveTopicRule(projectId: string) {
         },
       ],
     },
-    select: { id: true },
+    select: { id: true, sampling: true },
   });
-}
-
-async function withTimeout<T>(lookup: Promise<T>): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error("Topics processing state lookup timed out")),
-      LOOKUP_TIMEOUT_MS,
-    );
-  });
-  try {
-    return await Promise.race([lookup, deadline]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function writeCache(
-  projectId: string,
-  active: boolean,
-  ttlSeconds: number,
-): Promise<void> {
-  try {
-    await redis?.set(cacheKey(projectId), active ? "1" : "0", "EX", ttlSeconds);
-  } catch (error) {
-    logger.warn("Failed to cache Topics processing state", {
-      projectId,
-      error,
-    });
-  }
 }

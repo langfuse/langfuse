@@ -1,19 +1,20 @@
 import safeRegex from "safe-regex2";
 import { z } from "zod";
 
+const MAX_REGEX_PATTERN_LENGTH = 200;
+const UNICODE_PROPERTY_ESCAPE_REGEX = /(?:^|[^\\])(?:\\\\)*\\[pP]\{/;
+
 /**
  * Shared validation for pricing tier regex patterns and conditions
  * Used by both Public API and tRPC routes
  */
 
-/**
- * Validates a regex pattern for safety and correctness
- * @throws Error with descriptive message if pattern is invalid
- */
-export function validateRegexPattern(pattern: string): void {
+function validateBaseRegexPattern(pattern: string): RegExp {
   // Length check
-  if (pattern.length > 200) {
-    throw new Error("Pattern exceeds maximum length of 200 characters");
+  if (pattern.length > MAX_REGEX_PATTERN_LENGTH) {
+    throw new Error(
+      `Pattern exceeds maximum length of ${MAX_REGEX_PATTERN_LENGTH} characters`,
+    );
   }
 
   // Check for empty pattern
@@ -22,8 +23,10 @@ export function validateRegexPattern(pattern: string): void {
   }
 
   // Syntax check
+  let compiled: RegExp;
   try {
-    new RegExp(pattern);
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+    compiled = new RegExp(pattern);
   } catch (e) {
     throw new Error(
       `Invalid regex syntax: ${e instanceof Error ? e.message : String(e)}`,
@@ -36,33 +39,73 @@ export function validateRegexPattern(pattern: string): void {
       "Pattern may cause catastrophic backtracking. Please simplify your regex.",
     );
   }
+
+  return compiled;
 }
 
-const UsageDetailPatternSchema = z
-  .string()
-  .min(1, "Pattern cannot be empty")
-  .max(200, "Pattern exceeds maximum length of 200 characters")
-  .refine(
-    (pattern) => {
-      try {
-        validateRegexPattern(pattern);
-        return true;
-      } catch {
-        return false;
+/**
+ * Validates a regex pattern for safety and correctness on writes.
+ * Aligned with the server-side Rust WASM validator (rejects empty-string
+ * matches and Unicode property escapes; NFA size is enforced on the server).
+ * @throws Error with descriptive message if pattern is invalid
+ */
+export function validateRegexPattern(pattern: string): void {
+  const compiled = validateBaseRegexPattern(pattern);
+
+  if (compiled.test("")) {
+    throw new Error("Pattern must not match the empty string");
+  }
+
+  if (UNICODE_PROPERTY_ESCAPE_REGEX.test(pattern)) {
+    throw new Error("Unicode character classes (\\p{..}) are not supported");
+  }
+}
+
+function createUsageDetailPatternSchema(validate: (pattern: string) => void) {
+  return z
+    .string()
+    .min(1, "Pattern cannot be empty")
+    .max(
+      MAX_REGEX_PATTERN_LENGTH,
+      `Pattern exceeds maximum length of ${MAX_REGEX_PATTERN_LENGTH} characters`,
+    )
+    .superRefine((pattern, ctx) => {
+      if (pattern.length === 0 || pattern.length > MAX_REGEX_PATTERN_LENGTH) {
+        return;
       }
-    },
-    {
-      message:
-        "Invalid regex pattern: must be valid regex and not cause catastrophic backtracking",
-    },
-  );
+
+      try {
+        validate(pattern);
+      } catch (error) {
+        ctx.addIssue({
+          code: "custom",
+          message: `Invalid regex pattern: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        });
+      }
+    });
+}
+
+// Read-side schema keeps legacy stored rows readable; write schemas enforce
+// stricter rules aligned with the server-side Rust WASM validator.
+const UsageDetailPatternReadSchema = createUsageDetailPatternSchema(
+  validateBaseRegexPattern,
+);
+const UsageDetailPatternWriteSchema =
+  createUsageDetailPatternSchema(validateRegexPattern);
 
 export const PricingTierUsageConditionSchema = z.object({
-  usageDetailPattern: UsageDetailPatternSchema,
+  usageDetailPattern: UsageDetailPatternReadSchema,
   operator: z.enum(["gt", "gte", "lt", "lte", "eq", "neq"]),
   value: z.number().nonnegative(),
   caseSensitive: z.boolean().default(false),
 });
+
+const PricingTierUsageConditionInputSchema =
+  PricingTierUsageConditionSchema.extend({
+    usageDetailPattern: UsageDetailPatternWriteSchema,
+  });
 
 export const PricingTierAttributeConditionSchema = z.object({
   source: z.enum(["model_parameters", "metadata"]),
@@ -77,6 +120,11 @@ export const PricingTierAttributeConditionSchema = z.object({
  */
 export const PricingTierConditionSchema = z.union([
   PricingTierUsageConditionSchema,
+  PricingTierAttributeConditionSchema,
+]);
+
+export const PricingTierConditionInputSchema = z.union([
+  PricingTierUsageConditionInputSchema,
   PricingTierAttributeConditionSchema,
 ]);
 
@@ -100,7 +148,7 @@ export const PricingTierInputSchema = z.object({
     .int("Priority must be an integer")
     .min(0, "Priority must be non-negative")
     .max(999, "Priority cannot exceed 999"),
-  conditions: z.array(PricingTierConditionSchema),
+  conditions: z.array(PricingTierConditionInputSchema),
   prices: z.record(
     z.string(),
     z.number().nonnegative("Price must be non-negative"),

@@ -1,12 +1,14 @@
 import {
   dashboardColumnDefinitions,
-  createFilterFromFilterState,
-  FilterList,
-  orderByToClickhouseSql,
   orderByToPrismaSql,
   scoresTableUiColumnDefinitions,
   tracesTableUiColumnDefinitions,
 } from "@langfuse/shared/src/server";
+import {
+  createFilterFromFilterState,
+  FilterList,
+  orderByToClickhouseSql,
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import {
   InvalidRequestError,
   normalizeOrderByForTable,

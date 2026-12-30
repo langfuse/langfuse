@@ -4,6 +4,9 @@ import {
   type SuccessNotificationProps,
 } from "@/src/features/notifications/SuccessNotification";
 
+/**
+ * @deprecated Prefer inline UI feedback (a visible state update or micro-confirmation such as `CopyIconButton`); see `error-feedback.md`. Only use for off-screen or destructive-exit actions where no inline surface exists.
+ */
 export const showSuccessToast = ({
   duration = 5000,
   ...params

@@ -10,6 +10,7 @@ const MastraSuspendEventSchema = z.object({
   toolName: z.string().min(1),
   args: z.unknown().optional(),
   runId: z.string().min(1),
+  modelObservationId: z.string().min(1).optional(),
 });
 
 /** Parses the durable interrupt event shape in browser and server runtimes. */

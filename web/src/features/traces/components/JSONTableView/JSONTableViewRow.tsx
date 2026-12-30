@@ -7,7 +7,7 @@
 import { memo } from "react";
 import { ChevronRight, ChevronDown } from "@langfuse/icons";
 import { cn } from "@/src/utils/tailwind";
-import { getPlainTextFromReactNode } from "@/src/utils/react-node-plain-text";
+import { getPlainTextFromReactNode } from "@/src/utils/react-node-plain-text.pure";
 import { useClickWithoutSelection } from "@/src/hooks/useClickWithoutSelection";
 import { type JSONTableViewRowProps } from "./json-table-view-types";
 

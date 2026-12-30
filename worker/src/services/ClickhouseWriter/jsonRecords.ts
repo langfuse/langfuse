@@ -9,6 +9,27 @@ const DECIMAL_64_12_LIMIT = new Decimal("1e6");
 const DECIMAL_64_12_MAX_NUM = 999_999.999_999;
 const DECIMAL_64_12_MIN_NUM = -DECIMAL_64_12_MAX_NUM;
 
+/** Identifies a dropped row in logs. Topics rows have no `id` column. */
+export function recordIdentity(record: RecordInsertType<TableName>): {
+  project_id: string;
+  trace_id: string | null | undefined;
+  id: string;
+} {
+  if ("id" in record) {
+    return {
+      project_id: record.project_id,
+      trace_id:
+        ("trace_id" in record ? record.trace_id : undefined) ?? record.id,
+      id: record.id,
+    };
+  }
+  return {
+    project_id: record.project_id,
+    trace_id: record.trace_id || null,
+    id: `${record.facet_id}:${record.facet_version}:${record.trace_id || record.session_id}`,
+  };
+}
+
 export function truncateOversizedRecord<
   Row extends RecordInsertType<TableName>,
 >(tableName: TableName, record: Row): Row {
@@ -19,9 +40,12 @@ export function truncateOversizedRecord<
   const truncateField = (value: string | null | undefined): string | null => {
     if (!value) return value || null;
     if (value.length > maxFieldSize) {
+      let end = 500 * 1024;
+      const lastUnit = value.charCodeAt(end - 1);
+      if (lastUnit >= 0xd800 && lastUnit <= 0xdbff) end -= 1;
       return (
         // Keep the first 500KB and append a truncation message
-        value.substring(0, 500 * 1024) + truncationMessage
+        value.substring(0, end) + truncationMessage
       );
     }
     return value;
@@ -53,15 +77,19 @@ export function truncateOversizedRecord<
     );
   }
 
-  // Truncate metadata field if present
-  if ("metadata" in record && record.metadata) {
+  // Truncate map metadata; JSON-string metadata (Topics) can't be cut without breaking it
+  if (
+    "metadata" in record &&
+    record.metadata &&
+    typeof record.metadata === "object"
+  ) {
     const metadata = record.metadata;
     const truncatedMetadata: Record<string, string> = {};
     for (const [key, value] of Object.entries(metadata)) {
       if (value && value.length > maxFieldSize) {
         truncatedMetadata[key] = truncateField(value) || "";
         logger.info(
-          `Truncated oversized metadata for record ${record.id} of type ${tableName} and key ${key}`,
+          `Truncated oversized metadata for record ${recordIdentity(record).id} of type ${tableName} and key ${key}`,
           {
             projectId: record.project_id,
           },
@@ -76,6 +104,7 @@ export function truncateOversizedRecord<
   return record;
 }
 
+/** @internal */
 export function clampDecimal64Value(value: number): [number, boolean] {
   if (!Number.isFinite(value)) return [0, true];
   if (new Decimal(value).abs().gte(DECIMAL_64_12_LIMIT)) {
@@ -90,6 +119,7 @@ type CostMapContext = {
   fieldName: string;
 };
 
+/** @internal */
 export function clampDecimal64Map(
   map: Record<string, number>,
   context: CostMapContext,
@@ -127,12 +157,16 @@ export function clampDecimal64Fields<Row extends RecordInsertType<TableName>>(
   tableName: TableName,
   record: Row,
 ): Row {
-  const ctx = { recordId: record.id, projectId: record.project_id };
+  const ctx = {
+    recordId: recordIdentity(record).id,
+    projectId: record.project_id,
+  };
 
   switch (tableName) {
     case TableName.Observations:
     case TableName.ObservationsBatchStaging:
-    case TableName.EventsFull: {
+    case TableName.EventsFull:
+    case TableName.TopicFacetSummaries: {
       if ("provided_cost_details" in record) {
         record.provided_cost_details = clampDecimal64Map(
           record.provided_cost_details,

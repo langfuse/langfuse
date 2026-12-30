@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
+import { cn } from "@/src/utils/tailwind";
 
 export function SectionHeader({
   title,
@@ -8,12 +9,15 @@ export function SectionHeader({
   description,
   tooltip,
   trailing,
+  trailingLayout = "inline",
 }: {
   title: string;
   meta: ReactNode;
   description: string | null;
-  tooltip: string;
+  tooltip?: string;
   trailing: ReactNode;
+  /** "wrap" moves the trailing control below the description when space is tight. */
+  trailingLayout?: "inline" | "wrap";
 }) {
   return (
     <div className="flex flex-col gap-y-1">
@@ -22,12 +26,24 @@ export function SectionHeader({
           {title}
         </h3>
         {meta}
-        <InfoTooltip label={`About ${title}`}>{tooltip}</InfoTooltip>
+        {tooltip ? (
+          <InfoHint label={`About ${title}`} content={tooltip} />
+        ) : null}
       </div>
       {description || trailing ? (
-        <div className="flex items-center gap-2">
+        <div
+          className={cn(
+            "flex items-center gap-2",
+            trailingLayout === "wrap" && "flex-wrap",
+          )}
+        >
           {description ? (
-            <p className="text-muted-foreground min-w-0 flex-1 text-sm">
+            <p
+              className={cn(
+                "text-muted-foreground min-w-0 flex-1 text-sm",
+                trailingLayout === "wrap" && "basis-56",
+              )}
+            >
               {description}
             </p>
           ) : null}

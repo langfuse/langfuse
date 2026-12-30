@@ -1,9 +1,9 @@
+import { expect, within } from "storybook/test";
+
 import preview from "../../../../../.storybook/preview";
 
-import {
-  DataTable,
-  type AsyncTableData,
-} from "@/src/components/table/data-table";
+import { DataTable } from "@/src/components/table/data-table";
+import type { AsyncTableData } from "@/src/components/table/types";
 import { createUserTableColumn } from "./createUserTableColumn";
 
 type Row = {
@@ -20,8 +20,6 @@ const avatarColumns = [
     accessorKey: "user",
     header: "User",
     variant: "avatar",
-    emptyValue: "Unknown",
-    nullValue: "—",
     getUser: (user, { row }) => {
       if (row.original.isUserLoading) return { type: "loading" };
       if (!user) return undefined;
@@ -147,5 +145,26 @@ export const Loading = meta.story({
       isLoading: true,
       isError: false,
     },
+  },
+});
+
+export const DefaultPlaceholders = meta.story({
+  name: "(Test) Default Placeholders",
+  args: {
+    variant: "avatar",
+    data: {
+      isLoading: false,
+      isError: false,
+      data: [{ user: null }, { user: {} }],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const [absentRow, unknownRow] = canvas.getAllByRole("row").slice(1);
+
+    await expect(within(absentRow).getByText("No value")).toBeInTheDocument();
+    await expect(
+      within(unknownRow).getByTitle("Unknown user"),
+    ).toBeInTheDocument();
   },
 });

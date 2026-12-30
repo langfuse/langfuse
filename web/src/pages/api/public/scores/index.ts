@@ -15,12 +15,12 @@ import {
 import { ScoresApiService } from "@/src/features/public-api/server/scores-api-service";
 import { SCORES_DEPRECATION } from "@/src/features/public-api/server/deprecations";
 import { randomUUID } from "crypto";
-import { clampToDataAccessDays } from "@/src/features/entitlements/server";
+import { clampToDataAccessDays } from "@/src/features/entitlements/server/hasEntitlementLimit";
 
 export const config = {
   api: {
     bodyParser: {
-      sizeLimit: "4.5mb",
+      sizeLimit: 4_718_592, // 4.5 MiB
     },
   },
 };
@@ -31,7 +31,6 @@ export default withMiddlewares({
     action: "scores:save",
     bodySchema: PostScoresBodyV1,
     responseSchema: PostScoresResponseV1,
-    allowedAccessLevels: ["project", "scores"],
     rateLimitResource: "ingestion",
     fn: async ({ body, auth, req, res }) => {
       if (auth.scope.isIngestionSuspended) {
@@ -61,6 +60,7 @@ export default withMiddlewares({
         });
         const { result } = await scoresApiService.createScores({
           bodies: conformedBodies,
+          maxInputBytes: config.api.bodyParser.sizeLimit,
           auth,
           attribution,
         });
@@ -88,6 +88,7 @@ export default withMiddlewares({
 
       const { id, result } = await scoresApiService.createScore({
         body: conformedBody,
+        maxInputBytes: config.api.bodyParser.sizeLimit,
         auth,
         attribution,
       });
@@ -169,7 +170,9 @@ export default withMiddlewares({
       return {
         // As these are traces scores, we expect all scores to have a traceId set
         // For type consistency, we validate the scores against the v1 schema which requires a traceId
-        data: filterAndValidateLegacyV1GetScoreList(items),
+        data: filterAndValidateLegacyV1GetScoreList(items, (error) =>
+          logger.warn("Invalid score omitted from response", { error }),
+        ),
         meta: {
           page: query.page,
           limit: query.limit,

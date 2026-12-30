@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
-import { showErrorToast, showSuccessToast } from "@/src/features/notifications";
+import { showErrorToast } from "@/src/features/notifications/showErrorToast";
+import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { api } from "@/src/utils/api";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 
@@ -19,6 +20,7 @@ export function DeleteSsoConfigDialogController({
   const deleteMutation = api.ssoConfig.delete.useMutation({
     onSuccess: () => {
       utils.ssoConfig.get.invalidate({ orgId });
+      // oxlint-disable-next-line typescript/no-deprecated -- Legacy SSO disable confirmation toast.
       showSuccessToast({
         operation: "sso.disable",
         title: "SSO disabled",

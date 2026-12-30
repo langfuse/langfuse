@@ -1,15 +1,18 @@
 import { type NextApiRequest, type NextApiResponse } from "next";
-import { logger } from "@langfuse/shared/src/server";
-import { isBaseError } from "@langfuse/shared";
-import { AdminApiAuthService } from "@/src/ee/features/admin-api/server";
+import {
+  logger,
+  getSelfHostedInstancePlanServerSide,
+} from "@langfuse/shared/src/server";
+import { isBaseError, hasEntitlementBasedOnPlan } from "@langfuse/shared";
+import { AdminApiAuthService } from "@/src/ee/features/admin-api/server/adminApiAuth";
 import {
   validateQueryAndExtractId,
   handleGetApiKeys,
   handleCreateApiKey,
 } from "@/src/ee/features/admin-api/server/organizations/apiKeys";
 import { prisma } from "@langfuse/shared/src/db";
-import { hasEntitlementBasedOnPlan } from "@/src/features/entitlements/server";
-import { getSelfHostedInstancePlanServerSide } from "@/src/features/entitlements/server/getPlan";
+import { adminContext } from "@/src/features/auth/policy/contextResolver";
+import { withPrisma } from "@/src/features/context/withPrisma";
 
 export default async function handler(
   req: NextApiRequest,
@@ -54,7 +57,11 @@ export default async function handler(
     // Handle different HTTP methods
     switch (req.method) {
       case "GET":
-        return await handleGetApiKeys(req, res, organizationId);
+        return await handleGetApiKeys(
+          res,
+          withPrisma(adminContext()),
+          organizationId,
+        );
       case "POST":
         return await handleCreateApiKey(req, res, organizationId);
       default:

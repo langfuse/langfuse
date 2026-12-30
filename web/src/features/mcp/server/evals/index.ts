@@ -1,5 +1,6 @@
 import { env } from "@/src/env.mjs";
-import type { McpFeatureModule } from "../registry";
+import type { McpFeatureModule } from "../tools";
+import { batchEvaluationTaskKind } from "./batchEvaluationTasks";
 import {
   listEvaluatorsTool,
   handleListEvaluators,
@@ -49,14 +50,23 @@ import {
 } from "./tools/manageEvaluationRuleEvaluators";
 import { handleTestEvaluator, testEvaluatorTool } from "./tools/testEvaluator";
 import {
+  deleteDefaultEvaluationModelTool,
+  getDefaultEvaluationModelTool,
+  handleDeleteDefaultEvaluationModel,
+  handleGetDefaultEvaluationModel,
+  handleSetDefaultEvaluationModel,
+  setDefaultEvaluationModelTool,
+} from "./tools/defaultEvaluationModel";
+import {
   handleRunBatchEvaluation,
   runBatchEvaluationTool,
 } from "./tools/runBatchEvaluation";
 
 export const evalsFeature = {
   name: "evals",
+  toolset: "evaluators",
   description:
-    "Manage evaluators and evaluation rules in the current Langfuse project",
+    "Manage evaluators, evaluation rules, and the default evaluation model in the current Langfuse project",
   tools: [
     {
       definition: listManagedEvaluatorTemplatesTool,
@@ -108,11 +118,24 @@ export const evalsFeature = {
       definition: deleteEvaluationRuleTool,
       handler: handleDeleteEvaluationRule,
     },
+    {
+      definition: getDefaultEvaluationModelTool,
+      handler: handleGetDefaultEvaluationModel,
+    },
+    {
+      definition: setDefaultEvaluationModelTool,
+      handler: handleSetDefaultEvaluationModel,
+    },
+    {
+      definition: deleteDefaultEvaluationModelTool,
+      handler: handleDeleteDefaultEvaluationModel,
+    },
   ],
 } as const satisfies McpFeatureModule;
 
 export const batchEvaluationsFeature = {
   name: "batchEvaluations",
+  toolset: "evaluators",
   description:
     "Run evaluators over existing observations in the current Langfuse project",
   tools: [
@@ -123,4 +146,5 @@ export const batchEvaluationsFeature = {
   ],
   isEnabled: async () =>
     env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true",
+  taskKinds: [batchEvaluationTaskKind],
 } as const satisfies McpFeatureModule;

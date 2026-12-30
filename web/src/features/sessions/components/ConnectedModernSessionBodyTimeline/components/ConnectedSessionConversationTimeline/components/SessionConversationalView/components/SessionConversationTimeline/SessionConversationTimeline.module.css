@@ -1,5 +1,6 @@
 .timeline {
   --session-navigation-highlight: hsl(var(--muted));
+  scroll-behavior: auto;
 }
 
 .timeline [data-session-message-bubble] {

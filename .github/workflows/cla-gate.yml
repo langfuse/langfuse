@@ -6,10 +6,15 @@ on: # zizmor: ignore[dangerous-triggers] Metadata-only API calls; never checks o
   merge_group:
   status:
 permissions: {}
+# Cancel superseded PR runs; keep other events independent with a unique group per run.
+concurrency:
+  group: ${{ github.workflow }}-${{ (github.event_name == 'pull_request' || github.event_name == 'pull_request_target') && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'pull_request_target' }}
+
 jobs:
   evaluate:
     if: github.event_name != 'status' || github.event.context == 'license/cla'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 3
     permissions:
       contents: read
@@ -33,7 +38,7 @@ jobs:
             await publish("failure", "CLA verification incomplete. Edit PR title/body to retry.");
             /** Fork author attribution does not prove who can push to the branch. */
             let exempt = current.every(pr => pr.head.repo?.full_name === `${owner}/${repo}`);
-            const checked = new Set([49699333, 41898282, 206951365, 199161495]); // Dependabot, Actions, Cursor.
+            const checked = new Set([49699333, 41898282, 206951365, 199161495, 363903016]); // Dependabot, Actions, Cursor, PR automation.
             for (const pr of current) {
               if (!exempt) break;
               const { repository: { pullRequest: live } } = await github.graphql(`

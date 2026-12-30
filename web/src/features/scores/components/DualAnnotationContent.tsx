@@ -4,7 +4,6 @@ import {
   AnnotationFormContent,
   usePreparedAnnotationFormTarget,
 } from "@/src/features/scores/components/AnnotationForm";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { prepareCombinedAnnotationTargets } from "@/src/features/scores/lib/prepareAnnotationFormData";
 import { type AnnotationRefreshHandle } from "../types";
 
@@ -50,7 +49,7 @@ export function DualAnnotationContent({
   return (
     <div className="flex max-h-[95vh] flex-col overflow-y-auto">
       {observation.isLoading || trace.isLoading ? (
-        <Skeleton className="h-full w-full" />
+        <div className="bg-skeleton h-full w-full rounded-md" />
       ) : (
         <AnnotationFormContent
           key={JSON.stringify([observation.target.key, trace.target.key])}

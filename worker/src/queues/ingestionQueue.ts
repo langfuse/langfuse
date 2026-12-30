@@ -1,5 +1,7 @@
 import { Job, Processor, UnrecoverableError } from "bullmq";
+import { isDecryptionError } from "@langfuse/shared/src/server/ee/encryption/errors";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   clickhouseClient,
   getClickhouseEntityType,
   getCurrentSpan,
@@ -358,6 +360,15 @@ export const ingestionQueueProcessorBuilder = (
           source: "ingestion_queue",
           reason: "processing_error",
         });
+      }
+
+      if (isDecryptionError(e)) {
+        // Wrong key, or a modified or moved object: every attempt fails alike.
+        logger.error(
+          `Failed to decrypt ingestion event file for ${job.data.payload.authCheck.scope.projectId}; not retrying`,
+          { error: e.message },
+        );
+        throw new UnrecoverableError(e.message);
       }
 
       logRetryableJobFailure({

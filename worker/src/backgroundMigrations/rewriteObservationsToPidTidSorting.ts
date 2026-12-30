@@ -1,3 +1,4 @@
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { commandClickhouse, logger } from "@langfuse/shared/src/server";
 import { env } from "../env";
 import {

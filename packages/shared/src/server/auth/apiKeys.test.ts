@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import { type Prisma } from "@prisma/client";
-import { InvalidRequestError } from "../../errors";
 
 // Give createApiKey a SALT without depending on the ambient env.
 vi.mock("../../env", () => ({ env: { SALT: "test-salt" } }));
@@ -9,6 +8,7 @@ import {
   createApiKey,
   createShaHash,
   formatSubmittedPublicKeyForLog,
+  redactApiKey,
   redactLangfuseSecretKeys,
   verifySecretKey,
 } from "./apiKeys";
@@ -23,11 +23,16 @@ import {
 const SECRET_KEY = "sk-lf-0f2a4c6e-8b1d-4e3f-9a7c-5d6e7f8a9b0c";
 const PUBLIC_KEY = "pk-lf-1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 
-describe("redactLangfuseSecretKeys", () => {
-  it("masks a bare secret key to its display form", () => {
-    expect(redactLangfuseSecretKeys(SECRET_KEY)).toBe("sk-lf-...9b0c");
+describe("redactApiKey", () => {
+  it("keeps only a Langfuse prefix and the last four characters", () => {
+    expect(redactApiKey(SECRET_KEY)).toBe("sk-lf-...9b0c");
+    expect(redactApiKey("sk-proj-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")).toBe(
+      "...6789",
+    );
   });
+});
 
+describe("redactLangfuseSecretKeys", () => {
   it("masks every secret key embedded in a larger string", () => {
     const input = JSON.stringify([
       SECRET_KEY,
@@ -58,7 +63,7 @@ describe("formatSubmittedPublicKeyForLog", () => {
 
   it("masks non-Langfuse secrets without revealing their middle", () => {
     const openAiStyle = "sk-proj-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-    expect(formatSubmittedPublicKeyForLog(openAiStyle)).toBe('"sk-pro...6789"');
+    expect(formatSubmittedPublicKeyForLog(openAiStyle)).toBe('"...6789"');
   });
 
   it("does not echo short values whose head and tail would overlap", () => {
@@ -108,6 +113,7 @@ describe("createApiKey assignment rows", () => {
       roleId: string;
       projectId: string | null;
       systemRole: string;
+      tags: string[];
     }> = [];
     let apiKeyData: Record<string, unknown> = {};
     const tx = {
@@ -159,6 +165,7 @@ describe("createApiKey assignment rows", () => {
         roleId: SystemRoleId("VIEWER"),
         projectId: "proj_1",
         systemRole: "VIEWER",
+        tags: [],
       },
     ]);
     const data = getApiKeyData();
@@ -189,6 +196,7 @@ describe("createApiKey assignment rows", () => {
         roleId: SystemRoleId("LEGACY_ORGANIZATION_API_KEY"),
         projectId: null,
         systemRole: "LEGACY_ORGANIZATION_API_KEY",
+        tags: [],
       },
     ]);
     const data = getApiKeyData();
@@ -198,7 +206,7 @@ describe("createApiKey assignment rows", () => {
     expect(data.createdByUserId).toBeUndefined();
   });
 
-  it("binds a USER-scoped key to the user as an organization key in its tenant", async () => {
+  it("binds a USER-scoped key to the user in its tenant", async () => {
     const { tx, assignments, getApiKeyData } = makeTx();
 
     await createApiKey(asTx(tx), {
@@ -217,13 +225,14 @@ describe("createApiKey assignment rows", () => {
         roleId: SystemRoleId("AI_GATEWAY"),
         projectId: null,
         systemRole: "AI_GATEWAY",
+        tags: [],
       },
     ]);
     const data = getApiKeyData();
     expect(data).toMatchObject({
       orgId: ORG_ID,
       userId: "user_1",
-      scope: "ORGANIZATION",
+      scope: "USER",
     });
     expect(data.projectId).toBeUndefined();
   });
@@ -239,6 +248,36 @@ describe("createApiKey assignment rows", () => {
     });
 
     expect(getApiKeyData().userId).toBeUndefined();
+  });
+
+  it("rejects a predefined public key without the pk-lf- prefix before writing", async () => {
+    const { tx } = makeTx();
+
+    await expect(
+      createApiKey(asTx(tx), {
+        tenant: OrganizationId(ORG_ID),
+        scope: ProjectId("proj_1"),
+        role: SystemRoleId("VIEWER"),
+        createdBy: UserId("user_1"),
+        predefinedKeys: { publicKey: "pk-1234567890", secretKey: SECRET_KEY },
+      }),
+    ).rejects.toThrow("Public keys must start with 'pk-lf-'");
+    expect(tx.apiKey.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects a predefined secret key without the sk-lf- prefix before writing", async () => {
+    const { tx } = makeTx();
+
+    await expect(
+      createApiKey(asTx(tx), {
+        tenant: OrganizationId(ORG_ID),
+        scope: ProjectId("proj_1"),
+        role: SystemRoleId("VIEWER"),
+        createdBy: UserId("user_1"),
+        predefinedKeys: { publicKey: PUBLIC_KEY, secretKey: "sk-1234567890" },
+      }),
+    ).rejects.toThrow("Secret keys must start with 'sk-lf-'");
+    expect(tx.apiKey.create).not.toHaveBeenCalled();
   });
 
   it("stores the secret only as a fast hash, with a placeholder no bcrypt check accepts", async () => {
@@ -260,46 +299,4 @@ describe("createApiKey assignment rows", () => {
       await verifySecretKey(result.secretKey, data.hashedSecretKey as string),
     ).toBe(false);
   });
-
-  it.each(["legacy name", ""])(
-    "accepts the deprecated note alias %j",
-    async (note) => {
-      const { tx, getApiKeyData } = makeTx();
-
-      const result = await createApiKey(asTx(tx), {
-        tenant: OrganizationId(ORG_ID),
-        scope: OrganizationId(ORG_ID),
-        role: SystemRoleId("LEGACY_ORGANIZATION_API_KEY"),
-        createdBy: "system",
-        note,
-      });
-
-      expect(getApiKeyData().note).toBe(note);
-      expect(result.note).toBe(note);
-    },
-  );
-
-  it.each([
-    { name: "same", note: "same" },
-    { name: "", note: "" },
-    { name: "", note: "alias" },
-    { name: "name", note: "" },
-  ])(
-    "rejects conflicting name and note inputs %j before writing",
-    async (input) => {
-      const { tx } = makeTx();
-
-      await expect(
-        createApiKey(asTx(tx), {
-          tenant: OrganizationId(ORG_ID),
-          scope: OrganizationId(ORG_ID),
-          role: SystemRoleId("LEGACY_ORGANIZATION_API_KEY"),
-          createdBy: "system",
-          ...input,
-        }),
-      ).rejects.toThrow(InvalidRequestError);
-      expect(tx.apiKey.create).not.toHaveBeenCalled();
-      expect(tx.roleAssignment.create).not.toHaveBeenCalled();
-    },
-  );
 });

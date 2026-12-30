@@ -44,7 +44,41 @@ const rolePresentation = {
   }
 >;
 
-export function SessionTimelineContentMessage({
+export function SessionTimelineContentMessage(
+  props:
+    | {
+        variant: "loading";
+        role: "user" | "assistant";
+      }
+    | {
+        variant?: "session" | "single-trace";
+        role: Exclude<NormalizedMessage["role"], "system">;
+        parts: NormalizedMessage["parts"];
+        senderName?: NormalizedMessage["senderName"];
+        timestamp?: Date | null;
+        onOpenObservation?: () => void;
+        expandRequestId?: number;
+      },
+) {
+  if (props.variant === "loading") {
+    const presentation = rolePresentation[props.role];
+    return (
+      <div className={cn("flex w-full", presentation.wrapper)}>
+        <div
+          data-session-message-bubble=""
+          data-session-message-role={props.role}
+          className={cn(
+            "bg-skeleton max-w-[min(85%,48rem)] rounded-2xl",
+            props.role === "user" ? "h-20 w-3/5" : "h-24 w-4/5",
+          )}
+        />
+      </div>
+    );
+  }
+  return <ReadySessionTimelineContentMessage {...props} />;
+}
+
+function ReadySessionTimelineContentMessage({
   role,
   parts,
   senderName,
@@ -56,7 +90,7 @@ export function SessionTimelineContentMessage({
   variant?: "session" | "single-trace";
   role: Exclude<NormalizedMessage["role"], "system">;
   parts: NormalizedMessage["parts"];
-  senderName: NormalizedMessage["senderName"];
+  senderName?: NormalizedMessage["senderName"];
   timestamp?: Date | null;
   onOpenObservation?: () => void;
   expandRequestId?: number;
@@ -115,7 +149,7 @@ export function SessionTimelineContentMessage({
                     onOpenObservation && (
                       <button
                         type="button"
-                        className="text-muted-foreground hover:text-foreground invisible shrink-0 font-mono text-xs group-hover/collapsible-row:visible group-has-[:focus-visible]/collapsible-row:visible hover:underline"
+                        className="text-muted-foreground hover:text-foreground invisible shrink-0 font-mono text-xs group-hover/collapsible-row:visible group-has-[:focus-visible]/collapsible-row:visible hover:underline pointer-coarse:visible"
                         onClick={onOpenObservation}
                       >
                         Open generation
@@ -220,7 +254,7 @@ export function SessionTimelineContentMessage({
                       <button
                         type="button"
                         className={cn(
-                          "hover:text-foreground decoration-muted-foreground/40 hover:decoration-foreground/40 invisible underline underline-offset-2 group-hover/bubble:visible group-has-[:focus-visible]/bubble:visible",
+                          "hover:text-foreground decoration-muted-foreground/40 hover:decoration-foreground/40 invisible underline underline-offset-2 group-hover/bubble:visible group-has-[:focus-visible]/bubble:visible pointer-coarse:visible",
                           role !== "user" && "order-1",
                         )}
                         onClick={onOpenObservation}

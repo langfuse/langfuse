@@ -6,6 +6,7 @@ import {
   createTrace,
   getTracesTable,
   getTracesTableCount,
+  getTracesTableMetrics,
   type TracesTableUiReturnType,
   type ObservationRecordInsertType,
   type TraceRecordInsertType,
@@ -106,6 +107,40 @@ describe("Traces table API test", () => {
     expect(tableRows[0].userId).toEqual(trace.user_id);
     expect(tableRows[0].sessionId).toEqual(trace.session_id);
     expect(tableRows[0].public).toEqual(trace.public);
+  });
+
+  it("accepts a timestamp filter in the first seconds after the Unix epoch", async () => {
+    const project_id = v4();
+    const trace = createTrace({ project_id });
+    await createTracesCh([trace]);
+    await createObservationsCh([
+      createObservation({ trace_id: trace.id, project_id }),
+    ]);
+
+    const filter: FilterState = [
+      {
+        column: "timestamp",
+        type: "datetime",
+        operator: ">=",
+        value: new Date(1),
+      },
+    ];
+
+    const [rows, count, metrics] = await Promise.all([
+      getTracesTable({ projectId: project_id, filter, limit: 10, page: 0 }),
+      getTracesTableCount({ projectId: project_id, filter, searchType: [] }),
+      getTracesTableMetrics({
+        projectId: project_id,
+        filter,
+        limit: 10,
+        page: 0,
+      }),
+    ]);
+
+    expect(rows.map((row) => row.id)).toEqual([trace.id]);
+    expect(count).toBe(1);
+    expect(metrics.map((row) => row.id)).toEqual([trace.id]);
+    expect(metrics[0].observationCount).toBe(BigInt(1));
   });
 
   type TestCase = {

@@ -1,14 +1,19 @@
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { prisma } from "@langfuse/shared/src/db";
 import { logger } from "@langfuse/shared/src/server";
-import { auditLog } from "@/src/features/audit-logs/server";
+import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { z } from "zod";
-import { createApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
+import {
+  createApiKey,
+  orgBoundApiKeyScopes,
+} from "@langfuse/shared/src/server/auth/apiKeys";
 import { OrganizationId, SystemRoleId } from "@langfuse/shared/rbac";
 import {
   organizationApiKeyCreationSchema,
   apiKeyToResponse,
 } from "@/src/ee/features/admin-api/server/apiKeys";
+import { listApiKeys } from "@/src/features/apiKeys/server/listApiKeys";
+import { type ServerContext } from "@/src/features/context/server";
 
 export const validateQueryAndExtractId = (query: unknown): string | null => {
   const inputQuerySchema = z.object({
@@ -21,29 +26,19 @@ export const validateQueryAndExtractId = (query: unknown): string | null => {
   return validation.data.organizationId;
 };
 
+/** handleGetApiKeys responds with the organization's own and user keys the caller may see */
 export async function handleGetApiKeys(
-  req: NextApiRequest,
   res: NextApiResponse,
+  ctx: ServerContext,
   organizationId: string,
 ) {
-  const apiKeys = await prisma.apiKey.findMany({
-    where: {
+  const { apiKeys } = await listApiKeys({
+    ctx,
+    input: {
       orgId: organizationId,
-      scope: "ORGANIZATION",
-      isInAppAgentKey: false,
-    },
-    select: {
-      id: true,
-      createdAt: true,
-      expiresAt: true,
-      lastUsedAt: true,
-      note: true,
-      publicKey: true,
-      displaySecretKey: true,
-      roleAssignments: { select: { systemRole: true } },
-    },
-    orderBy: {
-      createdAt: "asc",
+      scopes: orgBoundApiKeyScopes,
+      includeGatewayKeys: true,
+      orderBy: { column: "createdAt", order: "ASC" },
     },
   });
 
@@ -65,7 +60,7 @@ export async function handleCreateApiKey(
     });
   }
 
-  const { name, note, expiresAt, role } = validationResult.data;
+  const { name, expiresAt, role } = validationResult.data;
 
   const apiKeyMeta = await createApiKey(prisma, {
     tenant: OrganizationId(organizationId),
@@ -73,7 +68,6 @@ export async function handleCreateApiKey(
     role: SystemRoleId(role),
     createdBy: "system",
     name,
-    note,
     expiresAt,
   });
 

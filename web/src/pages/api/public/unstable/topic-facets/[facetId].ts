@@ -6,7 +6,12 @@ import {
   GetUnstableTopicFacetResponse,
   TopicFacetIdQuery,
 } from "@/src/features/public-api/types/unstable-topics";
-import { getPublicTopicFacet } from "@/src/features/topics/server/publicApi";
+import { UpdateTopicFacetBody } from "@/src/features/public-api/types/unstable-topic-management";
+import {
+  getTopicFacet,
+  updateTopicFacet,
+} from "@/src/features/topics/server/management";
+import { topicsActor } from "@/src/features/topics/server/publicActor";
 
 export default withUnstablePublicApiMiddlewares({
   GET: createUnstablePublicApiRoute({
@@ -14,7 +19,18 @@ export default withUnstablePublicApiMiddlewares({
     action: "topics:read",
     querySchema: TopicFacetIdQuery,
     responseSchema: GetUnstableTopicFacetResponse,
-    fn: ({ query, auth }) =>
-      getPublicTopicFacet({ projectId: auth.scope.projectId, ...query }),
+    fn: (params) => getTopicFacet(topicsActor(params), params.query),
+  }),
+  PATCH: createUnstablePublicApiRoute({
+    name: "Update Unstable Topic Facet",
+    action: "topics:CUD",
+    querySchema: TopicFacetIdQuery,
+    bodySchema: UpdateTopicFacetBody,
+    responseSchema: GetUnstableTopicFacetResponse,
+    fn: (params) =>
+      updateTopicFacet(topicsActor(params), {
+        ...params.body,
+        ...params.query,
+      }),
   }),
 });

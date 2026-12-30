@@ -1,21 +1,27 @@
-/* eslint-disable no-nested-ternary, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
+/* eslint-disable no-nested-ternary */
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { useFieldArray, useForm } from "react-hook-form";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   type BedrockApiKey,
   type BedrockAccessKeys,
   type BedrockConfig,
+  type BedrockIamRole,
   type OpenAIConfig,
   type VertexAIConfig,
   LLMAdapter,
   BEDROCK_USE_DEFAULT_CREDENTIALS,
+  getLlmBaseUrlFormatError,
   TYPESAFE_UPSTREAMS,
   VERTEXAI_USE_DEFAULT_CREDENTIALS,
   resolveTypeSafeUpstream,
+  STORAGE_ROLE_ARN_INVALID_MESSAGE,
+  STORAGE_ROLE_ARN_REGEX,
   type TypeSafeUpstream,
 } from "@langfuse/shared";
-import { ChevronDown, PlusIcon, TrashIcon } from "@langfuse/icons";
+import { ChevronDown, Lock, PlusIcon, TrashIcon } from "@langfuse/icons";
+import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
 import { Button } from "@/src/components/ui/button";
 import {
@@ -28,7 +34,13 @@ import {
   FormMessage,
 } from "@/src/components/ui/form";
 import { Input } from "@/src/components/ui/input";
-import { PasswordInput } from "@/src/components/design-system/PasswordInput/PasswordInput";
+import { BaseUrlPicker } from "@/src/components/BaseUrlPicker/BaseUrlPicker";
+import {
+  OPENAI_DATA_RESIDENCY_HINT,
+  openAiBaseUrlPresets,
+} from "@/src/constants/openAiBaseUrlPresets";
+import { Input as DesignSystemInput } from "@/src/components/design-system/fields/Input/Input";
+import { PasswordInput } from "@/src/components/design-system/fields/PasswordInput/PasswordInput";
 import {
   Select,
   SelectContent,
@@ -38,21 +50,32 @@ import {
 } from "@/src/components/ui/select";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { TypeSafeUpstreamCards } from "@/src/features/llm-api-key/components/TypeSafeUpstreamCards/TypeSafeUpstreamCards";
+import { AnthropicModelFamilyCheckbox } from "@/src/features/llm-api-key/components/AnthropicModelFamilyCheckbox/AnthropicModelFamilyCheckbox";
+import { ModelNameSelect } from "@/src/features/llm-api-key/components/ModelNameSelect/ModelNameSelect";
+import { canDiscoverModels } from "@/src/features/llm-api-key/availableModels";
+import { useDiscoveredModels } from "@/src/features/llm-api-key/useDiscoveredModels";
+import { BedrockRoleSetupInstructions } from "@/src/features/llm-api-key/components/BedrockRoleSetupInstructions/BedrockRoleSetupInstructions";
+import { useBedrockIamRoleAuth } from "@/src/features/llm-api-key/useBedrockIamRoleAuth";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import {
   api,
   reportTrpcErrorWithoutToast,
   type RouterOutputs,
 } from "@/src/utils/api";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
-import { type useUiCustomization } from "@/src/ee/features/ui-customization";
-import { DialogFooter, DialogBody } from "@/src/components/ui/dialog";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import type { useUiCustomization } from "@/src/ee/features/ui-customization/useUiCustomization";
+import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { env } from "@/src/env.mjs";
+import {
+  getBaseURLFieldPlacement,
+  getLlmConnectionSaveErrorTarget,
+} from "@/src/features/public-api/fns/getLlmConnectionSaveErrorTarget";
 import {
   AuthMethod,
   BedrockAuthMethodSchema,
   type BedrockAuthMethod,
-} from "@/src/features/llm-api-key";
+} from "@/src/features/llm-api-key/types";
+
 const isLangfuseCloud = Boolean(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION);
 
 /**
@@ -87,6 +110,8 @@ const isMatchingBedrockAuthMethod = (
 ): boolean =>
   (newAuthMethod === AuthMethod.ApiKey &&
     existingAuthMethod === AuthMethod.ApiKey) ||
+  (newAuthMethod === AuthMethod.IamRole &&
+    existingAuthMethod === AuthMethod.IamRole) ||
   (newAuthMethod === AuthMethod.AccessKeys &&
     (existingAuthMethod === AuthMethod.AccessKeys ||
       existingAuthMethod === AuthMethod.DefaultCredentials));
@@ -100,8 +125,9 @@ const getInitialBedrockAuthMethod = (params: {
   existingAuthMethod?: BedrockAuthMethod;
 }): BedrockAuthMethod => {
   if (params.mode === "update") {
-    return params.existingAuthMethod === AuthMethod.ApiKey
-      ? AuthMethod.ApiKey
+    return params.existingAuthMethod === AuthMethod.ApiKey ||
+      params.existingAuthMethod === AuthMethod.IamRole
+      ? params.existingAuthMethod
       : AuthMethod.AccessKeys;
   }
 
@@ -111,6 +137,7 @@ const getInitialBedrockAuthMethod = (params: {
 const createFormSchema = (params: {
   mode: "create" | "update";
   existingAuthMethod?: BedrockAuthMethod;
+  existingBaseURL?: string | null;
 }) =>
   z
     .object({
@@ -123,17 +150,29 @@ const createFormSchema = (params: {
           "Provider name cannot contain colons. Use a format like 'OpenRouter_Mistral' instead.",
         ),
       adapter: z.enum(LLMAdapter),
-      baseURL: z.union([z.literal(""), z.url()]),
+      baseURL: z.string().superRefine((baseURL, ctx) => {
+        // The server skips an unchanged base URL on update, so a URL saved
+        // under older rules must not block other edits.
+        if (baseURL === "" || baseURL === params.existingBaseURL) return;
+        const message = getLlmBaseUrlFormatError(baseURL, isLangfuseCloud);
+        if (message) ctx.addIssue({ code: "custom", message });
+      }),
       typeSafeUpstream: z.enum(
         TYPESAFE_UPSTREAMS.map(
           (upstream): TypeSafeUpstream["id"] => upstream.id,
         ),
       ),
       withDefaultModels: z.boolean(),
-      customModels: z.array(z.object({ value: z.string().min(1) })),
+      customModels: z.array(
+        z.object({
+          value: z.string().min(1),
+          anthropicModelFamily: z.boolean(),
+        }),
+      ),
       awsAccessKeyId: z.string().optional(),
       awsSecretAccessKey: z.string().optional(),
       bedrockApiKey: z.string().optional(),
+      bedrockRoleArn: z.string().optional(),
       authMethod: BedrockAuthMethodSchema,
       awsRegion: z.string().optional(),
       vertexAILocation: z.string().optional(),
@@ -191,6 +230,24 @@ const createFormSchema = (params: {
             code: "custom",
             message: "AWS Secret Access Key is required.",
             path: ["awsSecretAccessKey"],
+          });
+        }
+        return;
+      }
+
+      if (authMethod === AuthMethod.IamRole) {
+        const roleArn = data.bedrockRoleArn?.trim() ?? "";
+        if (!roleArn) {
+          ctx.addIssue({
+            code: "custom",
+            message: "Role ARN is required.",
+            path: ["bedrockRoleArn"],
+          });
+        } else if (!STORAGE_ROLE_ARN_REGEX.test(roleArn)) {
+          ctx.addIssue({
+            code: "custom",
+            message: STORAGE_ROLE_ARN_INVALID_MESSAGE,
+            path: ["bedrockRoleArn"],
           });
         }
         return;
@@ -292,12 +349,23 @@ export type LlmConnectionFormOwner =
 // React Query default that would show the same error in a toast.
 const suppressSaveErrorToast = () => undefined;
 
+/**
+ * Prefill for a new connection, e.g. from a link. Limited to fields that do
+ * not decide where the API key is sent: a link must never set the base URL
+ * or headers.
+ */
+export type NewLlmConnectionPrefill = {
+  provider?: string;
+  adapter?: LLMAdapter;
+};
+
 interface CreateLLMApiKeyFormProps {
   owner: LlmConnectionFormOwner;
   onSuccess: () => void;
   customization: ReturnType<typeof useUiCustomization>;
   mode?: "create" | "update";
   existingKey?: LlmApiKeyListItem;
+  prefill?: NewLlmConnectionPrefill;
 }
 
 export function CreateLLMApiKeyForm({
@@ -306,12 +374,17 @@ export function CreateLLMApiKeyForm({
   customization,
   mode = "create",
   existingKey,
+  prefill,
 }: CreateLLMApiKeyFormProps) {
   const [showAdvancedSettings, setShowAdvancedSettings] = useState(false);
   // When the "Other model" option is selected we hide the form fields and show
   // guidance instead. This is purely UI state and never reaches the form value.
   const [showOtherModelInfo, setShowOtherModelInfo] = useState(false);
   const [adapterSelectOpen, setAdapterSelectOpen] = useState(false);
+  // The server derives a Bedrock IAM role external ID from it, so the form can
+  // show the ID before the connection exists.
+  const [bedrockExternalIdNonce] = useState(() => uuidv4());
+  const formId = useId();
   const utils = api.useUtils();
   const capture = usePostHogClientCapture();
 
@@ -372,9 +445,11 @@ export function CreateLLMApiKeyForm({
   const mutTestUpdateOrganizationLlmApiKey =
     api.organizationLlmApiKey.testUpdate.useMutation();
 
-  const defaultAdapter: LLMAdapter = customization?.defaultModelAdapter
-    ? LLMAdapter[customization.defaultModelAdapter]
-    : LLMAdapter.OpenAI;
+  const defaultAdapter: LLMAdapter =
+    prefill?.adapter ??
+    (customization?.defaultModelAdapter
+      ? LLMAdapter[customization.defaultModelAdapter]
+      : LLMAdapter.OpenAI);
 
   const getCustomizedBaseURL = (adapter: LLMAdapter) => {
     switch (adapter) {
@@ -392,7 +467,13 @@ export function CreateLLMApiKeyForm({
   const formSchema = createFormSchema({
     mode,
     existingAuthMethod: existingKey?.authMethod,
+    existingBaseURL: existingKey?.baseURL,
   });
+
+  const existingCustomModelConfig =
+    existingKey?.adapter === LLMAdapter.Bedrock
+      ? (existingKey.config as BedrockConfig | null)?.customModelConfig
+      : undefined;
 
   const form = useForm({
     resolver: zodResolver(formSchema),
@@ -411,7 +492,11 @@ export function CreateLLMApiKeyForm({
               getCustomizedBaseURL(existingKey.adapter as LLMAdapter),
             typeSafeUpstream: resolveTypeSafeUpstream(existingKey.baseURL).id,
             withDefaultModels: existingKey.withDefaultModels,
-            customModels: existingKey.customModels.map((value) => ({ value })),
+            customModels: existingKey.customModels.map((value) => ({
+              value,
+              anthropicModelFamily:
+                existingCustomModelConfig?.[value]?.modelFamily === "anthropic",
+            })),
             extraHeaders:
               existingKey.extraHeaderKeys?.map((key) => ({ key, value: "" })) ??
               [],
@@ -431,6 +516,10 @@ export function CreateLLMApiKeyForm({
             awsAccessKeyId: "",
             awsSecretAccessKey: "",
             bedrockApiKey: "",
+            bedrockRoleArn:
+              existingKey.authMethod === AuthMethod.IamRole
+                ? existingKey.displaySecretKey
+                : "",
             authMethod: getInitialBedrockAuthMethod({
               mode,
               existingAuthMethod: existingKey.authMethod,
@@ -438,7 +527,7 @@ export function CreateLLMApiKeyForm({
           }
         : {
             adapter: defaultAdapter,
-            provider: "",
+            provider: prefill?.provider ?? "",
             secretKey: "",
             baseURL: getCustomizedBaseURL(defaultAdapter),
             typeSafeUpstream: TYPESAFE_UPSTREAMS[0].id,
@@ -451,6 +540,7 @@ export function CreateLLMApiKeyForm({
             awsAccessKeyId: "",
             awsSecretAccessKey: "",
             bedrockApiKey: "",
+            bedrockRoleArn: "",
             authMethod: getInitialBedrockAuthMethod({
               mode,
             }),
@@ -469,6 +559,17 @@ export function CreateLLMApiKeyForm({
     mode === "update" &&
     currentAdapter === LLMAdapter.Bedrock &&
     isMatchingBedrockAuthMethod(currentAuthMethod, existingKey?.authMethod);
+  const bedrockIamRoleAuth = useBedrockIamRoleAuth({
+    owner,
+    enabled: currentAdapter === LLMAdapter.Bedrock,
+  });
+  // A connection that already uses a role keeps it selectable, so a downgraded
+  // organization can still edit it or switch to another method.
+  const usesIamRole = existingKey?.authMethod === AuthMethod.IamRole;
+  const isIamRoleDisabled = !bedrockIamRoleAuth.isAvailable && !usesIamRole;
+  const iamRoleDisabledReason = isIamRoleDisabled
+    ? bedrockIamRoleAuth.unavailableReason
+    : null;
   const isUsingDefaultAwsCredentialsForCurrentAuthMethod =
     currentAuthMethod === AuthMethod.AccessKeys &&
     existingKey?.authMethod === AuthMethod.DefaultCredentials;
@@ -479,7 +580,6 @@ export function CreateLLMApiKeyForm({
     adapter === LLMAdapter.VertexAI ||
     adapter === LLMAdapter.GoogleAIStudio ||
     adapter === LLMAdapter.TypeSafe;
-
   const { fields, append, remove } = useFieldArray({
     control: form.control,
     name: "customModels",
@@ -493,6 +593,34 @@ export function CreateLLMApiKeyForm({
     control: form.control,
     name: "extraHeaders",
   });
+
+  // Suggests the saved connection's listed models once a model name field is
+  // opened. They are listed for the saved base URL, key and extra headers, so
+  // changing any of them returns the fields to plain text inputs.
+  const [wantsModelSuggestions, setWantsModelSuggestions] = useState(false);
+  const headerPairs = (
+    headers: ({ key?: string; value?: string } | undefined)[] = [],
+  ) =>
+    JSON.stringify(headers.map((header) => [header?.key, header?.value ?? ""]));
+  const usesSavedEndpoint =
+    form.watch("baseURL") === form.formState.defaultValues?.baseURL &&
+    form.watch("secretKey") === form.formState.defaultValues?.secretKey &&
+    headerPairs(form.watch("extraHeaders")) ===
+      headerPairs(form.formState.defaultValues?.extraHeaders);
+  const canSuggestModels =
+    mode === "update" &&
+    existingKey !== undefined &&
+    existingKey.adapter === currentAdapter &&
+    canDiscoverModels(existingKey) &&
+    usesSavedEndpoint;
+  const discoveredModels = useDiscoveredModels({
+    owner,
+    connectionId: existingKey?.id,
+    enabled: wantsModelSuggestions && canSuggestModels,
+  });
+  const customModelValues = form
+    .watch("customModels")
+    .map((model) => model.value);
 
   const renderCustomModelsField = () => (
     <FormField
@@ -522,10 +650,47 @@ export function CreateLLMApiKeyForm({
 
           {fields.map((customModel, index) => (
             <span key={customModel.id} className="flex flex-row space-x-2">
-              <Input
-                {...form.register(`customModels.${index}.value`)}
-                placeholder={`Custom model name ${index + 1}`}
-              />
+              {canSuggestModels ? (
+                <FormField
+                  control={form.control}
+                  name={`customModels.${index}.value`}
+                  render={({ field }) => (
+                    <ModelNameSelect
+                      ref={field.ref}
+                      value={field.value}
+                      onChange={field.onChange}
+                      onBlur={field.onBlur}
+                      onOpen={() => setWantsModelSuggestions(true)}
+                      placeholder={`Custom model name ${index + 1}`}
+                      isLoadingSuggestions={discoveredModels.isLoading}
+                      suggestions={discoveredModels.models.filter(
+                        (model) =>
+                          !customModelValues.some(
+                            (value, valueIndex) =>
+                              valueIndex !== index && value === model,
+                          ),
+                      )}
+                    />
+                  )}
+                />
+              ) : (
+                <Input
+                  {...form.register(`customModels.${index}.value`)}
+                  placeholder={`Custom model name ${index + 1}`}
+                />
+              )}
+              {currentAdapter === LLMAdapter.Bedrock && (
+                <FormField
+                  control={form.control}
+                  name={`customModels.${index}.anthropicModelFamily`}
+                  render={({ field }) => (
+                    <AnthropicModelFamilyCheckbox
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                    />
+                  )}
+                />
+              )}
               <Button
                 type="button"
                 variant="ghost"
@@ -538,7 +703,7 @@ export function CreateLLMApiKeyForm({
           <Button
             type="button"
             variant="ghost"
-            onClick={() => append({ value: "" })}
+            onClick={() => append({ value: "", anthropicModelFamily: false })}
             className="w-full"
           >
             <PlusIcon
@@ -618,6 +783,30 @@ export function CreateLLMApiKeyForm({
     return ["provider", "adapter"].includes(fieldName);
   };
 
+  const showSaveError = (message: string) => {
+    const target = getLlmConnectionSaveErrorTarget({
+      message,
+      adapter: currentAdapter,
+      typeSafeUpstreamId: currentTypeSafeUpstream.id,
+    });
+    if (target.field === "root") {
+      form.setError("root", { type: "manual", message: target.message });
+      return;
+    }
+    form.setError("baseURL", { type: "server", message: target.message });
+    if (target.opensAdvancedSettings) setShowAdvancedSettings(true);
+  };
+
+  const handleInvalidSubmit = (errors: typeof form.formState.errors) => {
+    const placement = getBaseURLFieldPlacement(
+      currentAdapter,
+      currentTypeSafeUpstream.id,
+    );
+    if (errors.baseURL && placement === "advanced") {
+      setShowAdvancedSettings(true);
+    }
+  };
+
   async function onSubmit(values: z.infer<typeof formSchema>) {
     if (mode === "create") {
       if (existingKeys?.map((key) => key.provider).includes(values.provider)) {
@@ -626,21 +815,6 @@ export function CreateLLMApiKeyForm({
           message: "There already exists an API key for this provider.",
         });
         return;
-      }
-      if (owner.scope === "project") {
-        capture("project_settings:llm_api_key_create", {
-          provider: values.provider,
-        });
-      } else {
-        capture("organization_settings:llm_api_key_create");
-      }
-    } else {
-      if (owner.scope === "project") {
-        capture("project_settings:llm_api_key_update", {
-          provider: values.provider,
-        });
-      } else {
-        capture("organization_settings:llm_api_key_update");
       }
     }
 
@@ -673,10 +847,32 @@ export function CreateLLMApiKeyForm({
             } satisfies BedrockAccessKeys);
           }
           break;
+        case AuthMethod.IamRole: {
+          const roleArn = values.bedrockRoleArn!.trim();
+          // Resending an unchanged role would re-check the plan on every edit.
+          secretKey =
+            shouldPreserveExistingBedrockCredentials &&
+            roleArn === existingKey?.displaySecretKey
+              ? undefined
+              : JSON.stringify({ roleArn } satisfies BedrockIamRole);
+          break;
+        }
       }
 
+      const customModelConfig: NonNullable<BedrockConfig["customModelConfig"]> =
+        Object.fromEntries(
+          values.customModels
+            .filter((model) => model.anthropicModelFamily && model.value.trim())
+            .map((model) => [
+              model.value.trim(),
+              { modelFamily: "anthropic" as const },
+            ]),
+        );
       config = {
         region: values.awsRegion ?? "",
+        ...(Object.keys(customModelConfig).length > 0
+          ? { customModelConfig }
+          : {}),
       };
     } else if (currentAdapter === LLMAdapter.VertexAI) {
       // Handle Vertex AI credentials
@@ -727,7 +923,9 @@ export function CreateLLMApiKeyForm({
       adapter: values.adapter,
       baseURL:
         values.baseURL ||
-        (mode === "update" && currentAdapter === LLMAdapter.TypeSafe
+        (mode === "update" &&
+        (currentAdapter === LLMAdapter.TypeSafe ||
+          currentAdapter === LLMAdapter.OpenAI)
           ? null
           : undefined),
       withDefaultModels: isCustomModelsRequired(currentAdapter)
@@ -743,13 +941,21 @@ export function CreateLLMApiKeyForm({
     try {
       let testResult;
       if (owner.scope === "project") {
-        const input = { ...connectionInput, projectId: owner.projectId };
+        const input = {
+          ...connectionInput,
+          projectId: owner.projectId,
+          bedrockExternalIdNonce,
+        };
         testResult =
           mode === "create"
             ? await mutTestLLMApiKey.mutateAsync(input)
             : await mutTestUpdateLLMApiKey.mutateAsync(input);
       } else {
-        const input = { ...connectionInput, orgId: owner.organizationId };
+        const input = {
+          ...connectionInput,
+          orgId: owner.organizationId,
+          bedrockExternalIdNonce,
+        };
         testResult =
           mode === "create"
             ? await mutTestOrganizationLlmApiKey.mutateAsync(input)
@@ -758,26 +964,31 @@ export function CreateLLMApiKeyForm({
 
       if (!testResult.success) throw new Error(testResult.error);
     } catch (error) {
-      form.setError("root", {
-        type: "manual",
-        message:
-          error instanceof Error
-            ? error.message
-            : "Could not verify the API key.",
-      });
-
+      showSaveError(
+        error instanceof Error
+          ? error.message
+          : "Could not verify the API key.",
+      );
       return;
     }
 
     let mutation;
     if (owner.scope === "project") {
-      const input = { ...connectionInput, projectId: owner.projectId };
+      const input = {
+        ...connectionInput,
+        projectId: owner.projectId,
+        bedrockExternalIdNonce,
+      };
       mutation =
         mode === "create"
           ? mutCreateLlmApiKey.mutateAsync(input)
           : mutUpdateLlmApiKey.mutateAsync(input);
     } else {
-      const input = { ...connectionInput, orgId: owner.organizationId };
+      const input = {
+        ...connectionInput,
+        orgId: owner.organizationId,
+        bedrockExternalIdNonce,
+      };
       mutation =
         mode === "create"
           ? mutCreateOrganizationLlmApiKey.mutateAsync(input)
@@ -786,201 +997,206 @@ export function CreateLLMApiKeyForm({
 
     return mutation
       .then(() => {
+        const eventProps = { adapter: values.adapter };
+        if (owner.scope === "project") {
+          capture(
+            mode === "create"
+              ? "project_settings:llm_api_key_create"
+              : "project_settings:llm_api_key_update",
+            eventProps,
+          );
+        } else {
+          capture(
+            mode === "create"
+              ? "organization_settings:llm_api_key_create"
+              : "organization_settings:llm_api_key_update",
+            eventProps,
+          );
+        }
         form.reset();
         onSuccess();
       })
       .catch((error) => {
         reportTrpcErrorWithoutToast(error, "llm-api-keys");
-        form.setError("root", {
-          type: "manual",
-          message:
-            error instanceof Error
-              ? error.message
-              : "Could not save the connection.",
-        });
+        showSaveError(
+          error instanceof Error
+            ? error.message
+            : "Could not save the connection.",
+        );
       });
   }
 
-  return (
-    <Form {...form}>
-      <form
-        className="flex flex-col gap-4 overflow-auto"
-        onSubmit={(e) => {
-          e.stopPropagation(); // Prevent event bubbling to parent forms
-          form.handleSubmit(onSubmit)(e);
-        }}
-      >
-        <DialogBody>
-          {/* LLM adapter */}
-          <FormField
-            control={form.control}
-            name="adapter"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>LLM adapter</FormLabel>
-                <FormDescription>
-                  Schema that is accepted at that provider endpoint.
-                </FormDescription>
-                <Select
-                  open={adapterSelectOpen}
-                  onOpenChange={setAdapterSelectOpen}
-                  value={showOtherModelInfo ? OTHER_MODEL_OPTION : field.value}
-                  onValueChange={(value) => {
-                    if (value === OTHER_MODEL_OPTION) {
-                      setShowOtherModelInfo(true);
-                      return;
-                    }
-                    setShowOtherModelInfo(false);
-                    // Only reset the base URL when the adapter actually
-                    // changes. Bouncing through the "other model" sentinel and
-                    // back to the same adapter looks like a value change to
-                    // Radix, but must not wipe a custom base URL the user
-                    // already entered.
-                    if (value !== field.value) {
-                      form.setValue(
-                        "baseURL",
-                        getCustomizedBaseURL(value as LLMAdapter),
-                      );
-                      form.setValue(
-                        "typeSafeUpstream",
-                        TYPESAFE_UPSTREAMS[0].id,
-                      );
-                      customTypeSafeBaseURLDraft.current = "";
-                    }
-                    field.onChange(value as LLMAdapter);
-                  }}
-                  disabled={isFieldDisabled("adapter")}
-                >
-                  <FormControl>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select a LLM provider" />
-                    </SelectTrigger>
-                  </FormControl>
-                  <SelectContent>
-                    {adapterOptions.map((provider) => (
-                      <SelectItem value={provider} key={provider}>
-                        {ADAPTER_PICKER_LABELS[provider] ?? provider}
-                      </SelectItem>
-                    ))}
-                    {mode === "create" && (
-                      <SelectItem value={OTHER_MODEL_OPTION}>
-                        other model
-                      </SelectItem>
-                    )}
-                  </SelectContent>
-                </Select>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
+  const openAdapterSelect = () => setAdapterSelectOpen(true);
+  const footerAction = showOtherModelInfo
+    ? {
+        label: "Select an adapter",
+        type: "button" as const,
+        onClick: openAdapterSelect,
+      }
+    : {
+        label: mode === "create" ? "Create connection" : "Save changes",
+        type: "submit" as const,
+        form: formId,
+        loading: form.formState.isSubmitting,
+      };
 
-          {showOtherModelInfo && (
-            <div className="bg-muted/40 text-muted-foreground space-y-2 rounded-md border p-4 text-sm">
-              <p>
+  return (
+    <Dialog
+      title={mode === "create" ? "New LLM connection" : "Update LLM connection"}
+      size="md"
+      actions={[footerAction]}
+    >
+      <Form {...form}>
+        <form
+          id={formId}
+          className="flex min-h-0 flex-1 flex-col"
+          onSubmit={(e) => {
+            e.stopPropagation(); // Prevent event bubbling to parent forms
+            form.handleSubmit(onSubmit, handleInvalidSubmit)(e);
+          }}
+        >
+          <Dialog.Body>
+            {/* LLM adapter */}
+            <FormField
+              control={form.control}
+              name="adapter"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>LLM adapter</FormLabel>
+                  <FormDescription>
+                    Schema that is accepted at that provider endpoint.
+                  </FormDescription>
+                  <Select
+                    open={adapterSelectOpen}
+                    onOpenChange={setAdapterSelectOpen}
+                    value={
+                      showOtherModelInfo ? OTHER_MODEL_OPTION : field.value
+                    }
+                    onValueChange={(value) => {
+                      if (value === OTHER_MODEL_OPTION) {
+                        setShowOtherModelInfo(true);
+                        return;
+                      }
+                      setShowOtherModelInfo(false);
+                      // Only reset the base URL when the adapter actually
+                      // changes. Bouncing through the "other model" sentinel and
+                      // back to the same adapter looks like a value change to
+                      // Radix, but must not wipe a custom base URL the user
+                      // already entered.
+                      if (value !== field.value) {
+                        form.setValue(
+                          "baseURL",
+                          getCustomizedBaseURL(value as LLMAdapter),
+                        );
+                        form.setValue(
+                          "typeSafeUpstream",
+                          TYPESAFE_UPSTREAMS[0].id,
+                        );
+                        customTypeSafeBaseURLDraft.current = "";
+                      }
+                      field.onChange(value as LLMAdapter);
+                    }}
+                    disabled={isFieldDisabled("adapter")}
+                  >
+                    <FormControl>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select a LLM provider" />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      {adapterOptions.map((provider) => (
+                        <SelectItem value={provider} key={provider}>
+                          {ADAPTER_PICKER_LABELS[provider] ?? provider}
+                        </SelectItem>
+                      ))}
+                      {mode === "create" && (
+                        <SelectItem value={OTHER_MODEL_OPTION}>
+                          other model
+                        </SelectItem>
+                      )}
+                    </SelectContent>
+                  </Select>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            {showOtherModelInfo && (
+              <Banner
+                actions={[
+                  {
+                    text: "Learn more about supported providers",
+                    href: "https://langfuse.com/docs/administration/llm-connection#supported-providers",
+                  },
+                ]}
+              >
                 You can use any model provider as LLM connection that supports
                 one of the adapters in the list. Many providers support the
                 OpenAI API schema, such as Z.ai, OpenRouter, Qwen, Mistral,
                 Hugging Face, and more. Just replace the API Base URL with the
                 endpoint for the model, and add your provider&apos;s custom
                 model names and api key.
-              </p>
-              <p>
-                <a
-                  href="https://langfuse.com/docs/administration/llm-connection#supported-providers"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-blue-600 underline hover:text-blue-800"
-                >
-                  Learn more about supported providers
-                </a>
-              </p>
-            </div>
-          )}
+              </Banner>
+            )}
 
-          {!showOtherModelInfo && (
-            <>
-              {/* Provider name */}
-              <FormField
-                control={form.control}
-                name="provider"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Provider name</FormLabel>
-                    <FormDescription>
-                      Key to identify the connection within Langfuse. Cannot
-                      contain colons.
-                    </FormDescription>
-                    <FormControl>
-                      <Input
-                        {...field}
-                        placeholder={`e.g. ${currentAdapter}`}
-                        disabled={isFieldDisabled("provider")}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              {/* Decision-model upstream: which gateway serves Jev */}
-              {currentAdapter === LLMAdapter.TypeSafe && (
+            {!showOtherModelInfo && (
+              <>
+                {/* Provider name */}
                 <FormField
                   control={form.control}
-                  name="typeSafeUpstream"
+                  name="provider"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Upstream</FormLabel>
+                      <FormLabel>Provider name</FormLabel>
                       <FormDescription>
-                        Provider that serves the Jev decision model. Vercel AI
-                        Gateway, OpenRouter, and custom gateways expose
-                        TypeSafe&apos;s API, so evaluators behave the same on
-                        every upstream.
+                        Key to identify the connection within Langfuse. Cannot
+                        contain colons.
                       </FormDescription>
                       <FormControl>
-                        <TypeSafeUpstreamCards
-                          aria-label="Upstream"
-                          value={field.value}
-                          onValueChange={(id) => {
-                            if (field.value === "custom") {
-                              customTypeSafeBaseURLDraft.current =
-                                form.getValues("baseURL");
-                            }
-                            field.onChange(id);
-                            form.setValue(
-                              "baseURL",
-                              id === "custom"
-                                ? customTypeSafeBaseURLDraft.current
-                                : (TYPESAFE_UPSTREAMS.find(
-                                    (upstream) => upstream.id === id,
-                                  )?.baseURL ?? ""),
-                            );
-                          }}
+                        <Input
+                          {...field}
+                          placeholder={`e.g. ${currentAdapter}`}
+                          disabled={isFieldDisabled("provider")}
                         />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
                   )}
                 />
-              )}
 
-              {currentAdapter === LLMAdapter.TypeSafe &&
-                currentTypeSafeUpstream.id === "custom" && (
+                {/* Decision-model upstream: which gateway serves Jev */}
+                {currentAdapter === LLMAdapter.TypeSafe && (
                   <FormField
                     control={form.control}
-                    name="baseURL"
+                    name="typeSafeUpstream"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Custom base URL</FormLabel>
+                        <FormLabel>Upstream</FormLabel>
                         <FormDescription>
-                          Base URL of a TypeSafe-compatible API, e.g.{" "}
-                          <code>https://gateway.example.com/typesafe/v1</code>.
-                          Langfuse appends <code>/systemone</code>, so leave it
-                          out.
+                          Provider that serves the Jev decision model. Vercel AI
+                          Gateway, OpenRouter, and custom gateways expose
+                          TypeSafe&apos;s API, so evaluators behave the same on
+                          every upstream.
                         </FormDescription>
                         <FormControl>
-                          <Input
-                            {...field}
-                            placeholder="https://gateway.example.com/v1"
+                          <TypeSafeUpstreamCards
+                            aria-label="Upstream"
+                            value={field.value}
+                            onValueChange={(id) => {
+                              if (field.value === "custom") {
+                                customTypeSafeBaseURLDraft.current =
+                                  form.getValues("baseURL");
+                              }
+                              field.onChange(id);
+                              form.setValue(
+                                "baseURL",
+                                id === "custom"
+                                  ? customTypeSafeBaseURLDraft.current
+                                  : (TYPESAFE_UPSTREAMS.find(
+                                      (upstream) => upstream.id === id,
+                                    )?.baseURL ?? ""),
+                              );
+                            }}
                           />
                         </FormControl>
                         <FormMessage />
@@ -989,130 +1205,25 @@ export function CreateLLMApiKeyForm({
                   />
                 )}
 
-              {/* API Key or AWS Credentials or Vertex AI Credentials */}
-              {currentAdapter === LLMAdapter.Bedrock ? (
-                <>
-                  <FormField
-                    control={form.control}
-                    name="authMethod"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Authentication Method</FormLabel>
-                        <FormDescription>
-                          Select how Langfuse should authenticate to Bedrock.
-                        </FormDescription>
-                        <FormControl>
-                          <div className="w-full">
-                            <Tabs
-                              value={field.value}
-                              onValueChange={(value) =>
-                                field.onChange(value as BedrockAuthMethod)
-                              }
-                            >
-                              <Tabs.List
-                                variant="inset"
-                                layout="full"
-                                gap="sm"
-                                size="md"
-                              >
-                                <Tabs.Trigger
-                                  value={AuthMethod.AccessKeys}
-                                  label="AWS access keys"
-                                />
-                                <Tabs.Trigger
-                                  value={AuthMethod.ApiKey}
-                                  label="API key"
-                                />
-                              </Tabs.List>
-                            </Tabs>
-                          </div>
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={form.control}
-                    name="awsRegion"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>AWS Region</FormLabel>
-                        <FormDescription>
-                          {mode === "update" &&
-                            existingKey?.config &&
-                            (existingKey.config as BedrockConfig).region && (
-                              <span className="text-sm">
-                                Current:{" "}
-                                <code className="bg-muted rounded px-1 py-0.5">
-                                  {(existingKey.config as BedrockConfig).region}
-                                </code>
-                              </span>
-                            )}
-                        </FormDescription>
-                        <FormControl>
-                          <Input
-                            {...field}
-                            placeholder={
-                              mode === "update" && existingKey?.config
-                                ? ((existingKey.config as BedrockConfig)
-                                    .region ?? "")
-                                : "e.g., us-east-1"
-                            }
-                            data-1p-ignore
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  {currentAuthMethod === AuthMethod.ApiKey && (
+                {currentAdapter === LLMAdapter.TypeSafe &&
+                  currentTypeSafeUpstream.id === "custom" && (
                     <FormField
                       control={form.control}
-                      name="bedrockApiKey"
-                      render={({ field }) => (
+                      name="baseURL"
+                      render={({ field, fieldState }) => (
                         <FormItem>
-                          <FormLabel>Bedrock API Key</FormLabel>
+                          <FormLabel>Custom base URL</FormLabel>
                           <FormDescription>
-                            {mode === "update" ? (
-                              <>
-                                Use{" "}
-                                <a
-                                  href="https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html"
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="text-blue-600 underline hover:text-blue-800"
-                                >
-                                  Amazon Bedrock API keys
-                                </a>{" "}
-                                to replace the current authentication.
-                              </>
-                            ) : (
-                              <>
-                                Use{" "}
-                                <a
-                                  href="https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html"
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="text-blue-600 underline hover:text-blue-800"
-                                >
-                                  Amazon Bedrock API keys
-                                </a>
-                                .
-                              </>
-                            )}
+                            Base URL of a TypeSafe-compatible API, e.g.{" "}
+                            <code>https://gateway.example.com/typesafe/v1</code>
+                            . Langfuse appends <code>/systemone</code>, so leave
+                            it out.
                           </FormDescription>
                           <FormControl>
-                            <PasswordInput
+                            <DesignSystemInput
                               {...field}
-                              placeholder={
-                                mode === "update"
-                                  ? isKeepingCurrentBedrockAuthMethod &&
-                                    existingKey?.displaySecretKey
-                                    ? `${existingKey.displaySecretKey} (preserved unless replaced)`
-                                    : "Enter Bedrock API key"
-                                  : undefined
-                              }
-                              autoComplete="off"
+                              error={Boolean(fieldState.error)}
+                              placeholder="https://gateway.example.com/v1"
                             />
                           </FormControl>
                           <FormMessage />
@@ -1120,76 +1231,185 @@ export function CreateLLMApiKeyForm({
                       )}
                     />
                   )}
-                  {currentAuthMethod === AuthMethod.AccessKeys && (
-                    <>
-                      <FormField
-                        control={form.control}
-                        name="awsAccessKeyId"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>
-                              AWS Access Key ID
-                              {!isLangfuseCloud && (
-                                <span className="text-muted-foreground font-normal">
-                                  {" "}
-                                  (optional)
-                                </span>
-                              )}
-                            </FormLabel>
-                            <FormDescription>
-                              {mode === "update"
-                                ? isKeepingCurrentBedrockAuthMethod
-                                  ? "Leave empty to keep existing credentials. To update, provide both Access Key ID and Secret Access Key."
-                                  : "Provide both Access Key ID and Secret Access Key."
-                                : isLangfuseCloud
-                                  ? "These should be long-lived credentials for an AWS user with `bedrock:InvokeModel` permission."
-                                  : "For self-hosted deployments, AWS credentials are optional. When omitted, authentication will use the AWS SDK default credential provider chain."}
-                            </FormDescription>
-                            <FormControl>
-                              <Input
-                                {...field}
-                                placeholder={
-                                  mode === "update"
-                                    ? isUsingDefaultAwsCredentialsForCurrentAuthMethod
-                                      ? "Using default AWS credentials"
-                                      : isKeepingCurrentBedrockAuthMethod
-                                        ? "•••••••• (existing credentials preserved if empty)"
-                                        : "Enter AWS access key ID"
-                                    : undefined
+
+                {/* API Key or AWS Credentials or Vertex AI Credentials */}
+                {currentAdapter === LLMAdapter.Bedrock ? (
+                  <>
+                    <FormField
+                      control={form.control}
+                      name="authMethod"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Authentication Method</FormLabel>
+                          <FormDescription>
+                            Select how Langfuse should authenticate to Bedrock.
+                          </FormDescription>
+                          <FormControl>
+                            <div className="w-full">
+                              <Tabs
+                                value={field.value}
+                                onValueChange={(value) =>
+                                  field.onChange(value as BedrockAuthMethod)
                                 }
-                                autoComplete="off"
-                                data-1p-ignore
-                              />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <FormField
-                        control={form.control}
-                        name="awsSecretAccessKey"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>
-                              AWS Secret Access Key
-                              {!isLangfuseCloud && (
-                                <span className="text-muted-foreground font-normal">
-                                  {" "}
-                                  (optional)
+                              >
+                                <Tabs.List
+                                  variant="inset"
+                                  layout="full"
+                                  gap="sm"
+                                  size="md"
+                                >
+                                  <Tabs.Trigger
+                                    value={AuthMethod.AccessKeys}
+                                    label="AWS access keys"
+                                  />
+                                  <Tabs.Trigger
+                                    value={AuthMethod.ApiKey}
+                                    label="API key"
+                                  />
+                                  <Tabs.Trigger
+                                    value={AuthMethod.IamRole}
+                                    label="IAM role"
+                                    disabled={
+                                      iamRoleDisabledReason
+                                        ? {
+                                            disabledReason:
+                                              iamRoleDisabledReason,
+                                          }
+                                        : isIamRoleDisabled
+                                    }
+                                    icon={isIamRoleDisabled ? Lock : undefined}
+                                  />
+                                </Tabs.List>
+                              </Tabs>
+                            </div>
+                          </FormControl>
+                          {iamRoleDisabledReason ? (
+                            <FormDescription>
+                              {iamRoleDisabledReason}
+                            </FormDescription>
+                          ) : null}
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="awsRegion"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>AWS Region</FormLabel>
+                          <FormDescription>
+                            {mode === "update" &&
+                              existingKey?.config &&
+                              (existingKey.config as BedrockConfig).region && (
+                                <span className="text-sm">
+                                  Current:{" "}
+                                  <code className="bg-muted rounded px-1 py-0.5">
+                                    {
+                                      (existingKey.config as BedrockConfig)
+                                        .region
+                                    }
+                                  </code>
                                 </span>
                               )}
-                            </FormLabel>
+                          </FormDescription>
+                          <FormControl>
+                            <Input
+                              {...field}
+                              placeholder={
+                                mode === "update" && existingKey?.config
+                                  ? ((existingKey.config as BedrockConfig)
+                                      .region ?? "")
+                                  : "e.g., us-east-1"
+                              }
+                              data-1p-ignore
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    {currentAuthMethod === AuthMethod.IamRole && (
+                      <>
+                        <FormField
+                          control={form.control}
+                          name="bedrockRoleArn"
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>Role ARN</FormLabel>
+                              <FormDescription>
+                                Langfuse assumes this role in your AWS account
+                                instead of storing credentials.
+                              </FormDescription>
+                              <FormControl>
+                                <Input
+                                  {...field}
+                                  placeholder="arn:aws:iam::123456789012:role/langfuse-bedrock"
+                                  autoComplete="off"
+                                  data-1p-ignore
+                                />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                        {bedrockIamRoleAuth.crossAccountRoleArn ? (
+                          <BedrockRoleSetupInstructions
+                            owner={owner}
+                            nonce={bedrockExternalIdNonce}
+                            connectionId={existingKey?.id}
+                            crossAccountRoleArn={
+                              bedrockIamRoleAuth.crossAccountRoleArn
+                            }
+                          />
+                        ) : null}
+                      </>
+                    )}
+                    {currentAuthMethod === AuthMethod.ApiKey && (
+                      <FormField
+                        control={form.control}
+                        name="bedrockApiKey"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Bedrock API Key</FormLabel>
+                            <FormDescription>
+                              {mode === "update" ? (
+                                <>
+                                  Use{" "}
+                                  <a
+                                    href="https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-blue-600 underline hover:text-blue-800"
+                                  >
+                                    Amazon Bedrock API keys
+                                  </a>{" "}
+                                  to replace the current authentication.
+                                </>
+                              ) : (
+                                <>
+                                  Use{" "}
+                                  <a
+                                    href="https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-blue-600 underline hover:text-blue-800"
+                                  >
+                                    Amazon Bedrock API keys
+                                  </a>
+                                  .
+                                </>
+                              )}
+                            </FormDescription>
                             <FormControl>
                               <PasswordInput
                                 {...field}
                                 placeholder={
                                   mode === "update"
-                                    ? isUsingDefaultAwsCredentialsForCurrentAuthMethod
-                                      ? "Using default AWS credentials"
-                                      : isKeepingCurrentBedrockAuthMethod &&
-                                          existingKey?.displaySecretKey
-                                        ? `${existingKey.displaySecretKey} (preserved if empty)`
-                                        : "Enter AWS secret access key"
+                                    ? isKeepingCurrentBedrockAuthMethod &&
+                                      existingKey?.displaySecretKey
+                                      ? `${existingKey.displaySecretKey} (preserved unless replaced)`
+                                      : "Enter Bedrock API key"
                                     : undefined
                                 }
                                 autoComplete="off"
@@ -1199,419 +1419,506 @@ export function CreateLLMApiKeyForm({
                           </FormItem>
                         )}
                       />
-                    </>
-                  )}
-                  {!isLangfuseCloud &&
-                    currentAuthMethod === AuthMethod.AccessKeys && (
-                      <div className="text-muted-foreground space-y-2 border-l-2 border-blue-200 pl-4 text-sm">
-                        <p>
-                          <strong>Default credential provider chain:</strong>{" "}
-                          When AWS credentials are omitted, the system will
-                          automatically check for credentials in this order:
-                        </p>
-                        <ul className="ml-2 list-inside list-disc space-y-1">
-                          <li>
-                            Environment variables (AWS_ACCESS_KEY_ID,
-                            AWS_SECRET_ACCESS_KEY)
-                          </li>
-                          <li>AWS credentials file (~/.aws/credentials)</li>
-                          <li>IAM roles for EC2 instances</li>
-                          <li>IAM roles for ECS tasks</li>
-                        </ul>
-                        <p>
-                          <a
-                            href="https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/setting-credentials-node.html"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-blue-600 underline hover:text-blue-800"
-                          >
-                            Learn more about AWS credential providers →
-                          </a>
-                        </p>
-                      </div>
                     )}
-                </>
-              ) : currentAdapter === LLMAdapter.VertexAI ? (
-                <>
-                  {/* Vertex AI ADC option for self-hosted only, create mode only */}
-                  {!isLangfuseCloud && mode === "create" && (
-                    <FormItem>
-                      <span className="flex">
-                        <span className="flex-1">
-                          <FormLabel>
-                            Use Application Default Credentials (ADC)
-                          </FormLabel>
-                          <FormDescription>
-                            When enabled, authentication uses the GCP
-                            environment&apos;s default credentials instead of a
-                            service account key.
-                          </FormDescription>
-                        </span>
-                        <FormControl>
-                          <Switch
-                            checked={
-                              form.watch("secretKey") ===
-                              VERTEXAI_USE_DEFAULT_CREDENTIALS
-                            }
-                            onCheckedChange={(checked) => {
-                              if (checked) {
-                                form.setValue(
-                                  "secretKey",
-                                  VERTEXAI_USE_DEFAULT_CREDENTIALS,
-                                );
-                              } else {
-                                form.setValue("secretKey", "");
-                              }
-                            }}
-                          />
-                        </FormControl>
-                      </span>
-                    </FormItem>
-                  )}
-
-                  {/* Service Account Key - hidden when ADC is enabled */}
-                  {(isLangfuseCloud ||
-                    form.watch("secretKey") !==
-                      VERTEXAI_USE_DEFAULT_CREDENTIALS) && (
-                    <FormField
-                      control={form.control}
-                      name="secretKey"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>GCP Service Account Key (JSON)</FormLabel>
-                          <FormDescription>
-                            {isLangfuseCloud
-                              ? "Your API keys are stored encrypted on our servers."
-                              : "Your API keys are stored encrypted in your database."}
-                          </FormDescription>
-                          <FormDescription className="text-dark-yellow">
-                            Paste your GCP service account JSON key here. The
-                            service account must have `Vertex AI User` role
-                            permissions. Example JSON:
-                            <pre className="text-xs">
-                              {`{
-  "type": "service_account",
-  "project_id": "<project_id>",
-  "private_key_id": "<private_key_id>",
-  "private_key": "<private_key>",
-  "client_email": "<client_email>",
-  "client_id": "<client_id>",
-  "auth_uri": "<auth_uri>",
-  "token_uri": "<token_uri>",
-  "auth_provider_x509_cert_url": "<auth_provider_x509_cert_url>",
-  "client_x509_cert_url": "<client_x509_cert_url>",
-}`}
-                            </pre>
-                          </FormDescription>
-                          <FormControl>
-                            <PasswordInput
-                              {...field}
-                              placeholder={
-                                mode === "update"
-                                  ? existingKey?.displaySecretKey
-                                  : '{"type": "service_account", ...}'
-                              }
-                              autoComplete="off"
-                            />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                  )}
-
-                  {/* ADC info box for self-hosted */}
-                  {!isLangfuseCloud &&
-                    form.watch("secretKey") ===
-                      VERTEXAI_USE_DEFAULT_CREDENTIALS && (
-                      <div className="text-muted-foreground space-y-2 border-l-2 border-blue-200 pl-4 text-sm">
-                        <p>
-                          <strong>
-                            Application Default Credentials (ADC):
-                          </strong>{" "}
-                          When enabled, the system will automatically check for
-                          credentials in this order:
-                        </p>
-                        <ul className="ml-2 list-inside list-disc space-y-1">
-                          <li>
-                            Environment variable
-                            (GOOGLE_APPLICATION_CREDENTIALS)
-                          </li>
-                          <li>
-                            gcloud CLI credentials (gcloud auth
-                            application-default login)
-                          </li>
-                          <li>GKE Workload Identity</li>
-                          <li>Cloud Run service account</li>
-                          <li>
-                            GCE instance service account (metadata service)
-                          </li>
-                        </ul>
-                        <p>
-                          <a
-                            href="https://cloud.google.com/docs/authentication/application-default-credentials"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-blue-600 underline hover:text-blue-800"
-                          >
-                            Learn more about GCP Application Default Credentials
-                            →
-                          </a>
-                        </p>
-                      </div>
-                    )}
-                </>
-              ) : (
-                <FormField
-                  control={form.control}
-                  name="secretKey"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>
-                        {currentAdapter === LLMAdapter.TypeSafe
-                          ? currentTypeSafeUpstream.apiKeyLabel
-                          : "API Key"}
-                      </FormLabel>
-                      <FormDescription>
-                        {isLangfuseCloud
-                          ? "Your API keys are stored encrypted on our servers."
-                          : "Your API keys are stored encrypted in your database."}
-                      </FormDescription>
-                      <FormControl>
-                        <PasswordInput
-                          {...field}
-                          placeholder={
-                            mode === "update"
-                              ? existingKey?.displaySecretKey
-                              : undefined
-                          }
-                          autoComplete="off"
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              )}
-
-              {/* Azure Base URL - Always required for Azure */}
-              {currentAdapter === LLMAdapter.Azure && (
-                <FormField
-                  control={form.control}
-                  name="baseURL"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>API Base URL</FormLabel>
-                      <FormDescription>
-                        Please add the base URL in the following format (or
-                        compatible API):
-                        https://&#123;instanceName&#125;.openai.azure.com/openai/deployments
-                      </FormDescription>
-                      <FormControl>
-                        <Input
-                          {...field}
-                          placeholder="https://your-instance.openai.azure.com/openai/deployments"
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              )}
-
-              {/* Custom models: top-level for Azure/Bedrock */}
-              {isCustomModelsRequired(currentAdapter) &&
-                renderCustomModelsField()}
-
-              {/* Extra headers - show for Azure in main section (Azure has no advanced settings) */}
-              {currentAdapter === LLMAdapter.Azure && renderExtraHeadersField()}
-
-              {hasAdvancedSettings(currentAdapter) && (
-                <div className="flex items-center">
-                  <Button
-                    type="button"
-                    variant="link"
-                    size="sm"
-                    className="flex items-center pl-0"
-                    onClick={() =>
-                      setShowAdvancedSettings(!showAdvancedSettings)
-                    }
-                  >
-                    <span>
-                      {showAdvancedSettings
-                        ? "Hide advanced settings"
-                        : "Show advanced settings"}
-                    </span>
-                    <ChevronDown
-                      size="base"
-                      __rawClassName={`text-foreground-tertiary ml-1 translate-y-px transition-transform ${showAdvancedSettings ? "rotate-180" : "rotate-0"}`}
-                    />
-                  </Button>
-                </div>
-              )}
-
-              {hasAdvancedSettings(currentAdapter) && showAdvancedSettings && (
-                <div className="space-y-4 border-t pt-4">
-                  {/* baseURL: TypeSafe sets it through the upstream cards */}
-                  {currentAdapter !== LLMAdapter.TypeSafe && (
-                    <FormField
-                      control={form.control}
-                      name="baseURL"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>API Base URL</FormLabel>
-                          <FormDescription>
-                            Leave blank to use the default base URL for the
-                            given LLM adapter.{" "}
-                            {currentAdapter === LLMAdapter.OpenAI && (
-                              <span>
-                                OpenAI default: https://api.openai.com/v1
-                              </span>
-                            )}
-                            {currentAdapter === LLMAdapter.Anthropic && (
-                              <span>
-                                Anthropic default: https://api.anthropic.com
-                                (excluding /v1/messages)
-                              </span>
-                            )}
-                          </FormDescription>
-
-                          <FormControl>
-                            <Input {...field} placeholder="default" />
-                          </FormControl>
-
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                  )}
-
-                  {/* VertexAI Location */}
-                  {currentAdapter === LLMAdapter.VertexAI && (
-                    <FormField
-                      control={form.control}
-                      name="vertexAILocation"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Location (Optional)</FormLabel>
-                          <FormDescription>
-                            Google Cloud region (e.g., global, us-central1,
-                            europe-west4). Defaults to{" "}
-                            <span className="font-bold">global</span> as
-                            required for Gemini 3 models.
-                          </FormDescription>
-                          <FormControl>
-                            <Input {...field} placeholder="global" />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                  )}
-
-                  {/* OpenAI Responses API */}
-                  {currentAdapter === LLMAdapter.OpenAI && (
-                    <FormField
-                      control={form.control}
-                      name="openAIUseResponsesApi"
-                      render={({ field }) => (
-                        <FormItem>
-                          <span className="flex">
-                            <span className="flex-1">
-                              <FormLabel>Use Responses API</FormLabel>
+                    {currentAuthMethod === AuthMethod.AccessKeys && (
+                      <>
+                        <FormField
+                          control={form.control}
+                          name="awsAccessKeyId"
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>
+                                AWS Access Key ID
+                                {!isLangfuseCloud && (
+                                  <span className="text-muted-foreground font-normal">
+                                    {" "}
+                                    (optional)
+                                  </span>
+                                )}
+                              </FormLabel>
                               <FormDescription>
-                                Route OpenAI requests through the Responses API
-                                instead of Chat Completions.
+                                {mode === "update"
+                                  ? isKeepingCurrentBedrockAuthMethod
+                                    ? "Leave empty to keep existing credentials. To update, provide both Access Key ID and Secret Access Key."
+                                    : "Provide both Access Key ID and Secret Access Key."
+                                  : isLangfuseCloud
+                                    ? "These should be long-lived credentials for an AWS user with `bedrock:InvokeModel` permission."
+                                    : "For self-hosted deployments, AWS credentials are optional. When omitted, authentication will use the AWS SDK default credential provider chain."}
                               </FormDescription>
-                            </span>
-
-                            <FormControl>
-                              <Switch
-                                checked={field.value}
-                                onCheckedChange={field.onChange}
-                              />
-                            </FormControl>
-                          </span>
-
-                          <FormMessage />
-                        </FormItem>
+                              <FormControl>
+                                <Input
+                                  {...field}
+                                  placeholder={
+                                    mode === "update"
+                                      ? isUsingDefaultAwsCredentialsForCurrentAuthMethod
+                                        ? "Using default AWS credentials"
+                                        : isKeepingCurrentBedrockAuthMethod
+                                          ? "•••••••• (existing credentials preserved if empty)"
+                                          : "Enter AWS access key ID"
+                                      : undefined
+                                  }
+                                  autoComplete="off"
+                                  data-1p-ignore
+                                />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                        <FormField
+                          control={form.control}
+                          name="awsSecretAccessKey"
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>
+                                AWS Secret Access Key
+                                {!isLangfuseCloud && (
+                                  <span className="text-muted-foreground font-normal">
+                                    {" "}
+                                    (optional)
+                                  </span>
+                                )}
+                              </FormLabel>
+                              <FormControl>
+                                <PasswordInput
+                                  {...field}
+                                  placeholder={
+                                    mode === "update"
+                                      ? isUsingDefaultAwsCredentialsForCurrentAuthMethod
+                                        ? "Using default AWS credentials"
+                                        : isKeepingCurrentBedrockAuthMethod &&
+                                            existingKey?.displaySecretKey
+                                          ? `${existingKey.displaySecretKey} (preserved if empty)`
+                                          : "Enter AWS secret access key"
+                                      : undefined
+                                  }
+                                  autoComplete="off"
+                                />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                      </>
+                    )}
+                    {!isLangfuseCloud &&
+                      currentAuthMethod === AuthMethod.AccessKeys && (
+                        <div className="text-muted-foreground space-y-2 border-l-2 border-blue-200 pl-4 text-sm">
+                          <p>
+                            <strong>Default credential provider chain:</strong>{" "}
+                            When AWS credentials are omitted, the system will
+                            automatically check for credentials in this order:
+                          </p>
+                          <ul className="ml-2 list-inside list-disc space-y-1">
+                            <li>
+                              Environment variables (AWS_ACCESS_KEY_ID,
+                              AWS_SECRET_ACCESS_KEY)
+                            </li>
+                            <li>AWS credentials file (~/.aws/credentials)</li>
+                            <li>IAM roles for EC2 instances</li>
+                            <li>IAM roles for ECS tasks</li>
+                          </ul>
+                          <p>
+                            <a
+                              href="https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/setting-credentials-node.html"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-blue-600 underline hover:text-blue-800"
+                            >
+                              Learn more about AWS credential providers →
+                            </a>
+                          </p>
+                        </div>
                       )}
-                    />
-                  )}
-
-                  {/* Extra Headers */}
-                  {[
-                    LLMAdapter.OpenAI,
-                    LLMAdapter.Anthropic,
-                    LLMAdapter.TypeSafe,
-                  ].includes(currentAdapter) && renderExtraHeadersField()}
-
-                  {/* With default models */}
-                  <FormField
-                    control={form.control}
-                    name="withDefaultModels"
-                    render={({ field }) => (
+                  </>
+                ) : currentAdapter === LLMAdapter.VertexAI ? (
+                  <>
+                    {/* Vertex AI ADC option for self-hosted only, create mode only */}
+                    {!isLangfuseCloud && mode === "create" && (
                       <FormItem>
                         <span className="flex">
                           <span className="flex-1">
-                            <FormLabel>Enable default models</FormLabel>
+                            <FormLabel>
+                              Use Application Default Credentials (ADC)
+                            </FormLabel>
                             <FormDescription>
-                              Default models for the selected adapter will be
-                              available in Langfuse features.
+                              When enabled, authentication uses the GCP
+                              environment&apos;s default credentials instead of
+                              a service account key.
                             </FormDescription>
                           </span>
-
                           <FormControl>
                             <Switch
-                              checked={field.value}
-                              onCheckedChange={field.onChange}
+                              checked={
+                                form.watch("secretKey") ===
+                                VERTEXAI_USE_DEFAULT_CREDENTIALS
+                              }
+                              onCheckedChange={(checked) => {
+                                if (checked) {
+                                  form.setValue(
+                                    "secretKey",
+                                    VERTEXAI_USE_DEFAULT_CREDENTIALS,
+                                  );
+                                } else {
+                                  form.setValue("secretKey", "");
+                                }
+                              }}
                             />
                           </FormControl>
                         </span>
+                      </FormItem>
+                    )}
 
+                    {/* Service Account Key - hidden when ADC is enabled */}
+                    {(isLangfuseCloud ||
+                      form.watch("secretKey") !==
+                        VERTEXAI_USE_DEFAULT_CREDENTIALS) && (
+                      <FormField
+                        control={form.control}
+                        name="secretKey"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>
+                              GCP Service Account Key (JSON)
+                            </FormLabel>
+                            <FormDescription>
+                              {isLangfuseCloud
+                                ? "Your API keys are stored encrypted on our servers."
+                                : "Your API keys are stored encrypted in your database."}
+                            </FormDescription>
+                            <FormDescription className="text-dark-yellow">
+                              Paste your GCP service account JSON key here. The
+                              service account must have `Vertex AI User` role
+                              permissions. Example JSON:
+                              <pre className="text-xs">
+                                {`{
+    "type": "service_account",
+    "project_id": "<project_id>",
+    "private_key_id": "<private_key_id>",
+    "private_key": "<private_key>",
+    "client_email": "<client_email>",
+    "client_id": "<client_id>",
+    "auth_uri": "<auth_uri>",
+    "token_uri": "<token_uri>",
+    "auth_provider_x509_cert_url": "<auth_provider_x509_cert_url>",
+    "client_x509_cert_url": "<client_x509_cert_url>",
+  }`}
+                              </pre>
+                            </FormDescription>
+                            <FormControl>
+                              <PasswordInput
+                                {...field}
+                                placeholder={
+                                  mode === "update"
+                                    ? existingKey?.displaySecretKey
+                                    : '{"type": "service_account", ...}'
+                                }
+                                autoComplete="off"
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    )}
+
+                    {/* ADC info box for self-hosted */}
+                    {!isLangfuseCloud &&
+                      form.watch("secretKey") ===
+                        VERTEXAI_USE_DEFAULT_CREDENTIALS && (
+                        <div className="text-muted-foreground space-y-2 border-l-2 border-blue-200 pl-4 text-sm">
+                          <p>
+                            <strong>
+                              Application Default Credentials (ADC):
+                            </strong>{" "}
+                            When enabled, the system will automatically check
+                            for credentials in this order:
+                          </p>
+                          <ul className="ml-2 list-inside list-disc space-y-1">
+                            <li>
+                              Environment variable
+                              (GOOGLE_APPLICATION_CREDENTIALS)
+                            </li>
+                            <li>
+                              gcloud CLI credentials (gcloud auth
+                              application-default login)
+                            </li>
+                            <li>GKE Workload Identity</li>
+                            <li>Cloud Run service account</li>
+                            <li>
+                              GCE instance service account (metadata service)
+                            </li>
+                          </ul>
+                          <p>
+                            <a
+                              href="https://cloud.google.com/docs/authentication/application-default-credentials"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-blue-600 underline hover:text-blue-800"
+                            >
+                              Learn more about GCP Application Default
+                              Credentials →
+                            </a>
+                          </p>
+                        </div>
+                      )}
+                  </>
+                ) : (
+                  <FormField
+                    control={form.control}
+                    name="secretKey"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>
+                          {currentAdapter === LLMAdapter.TypeSafe
+                            ? currentTypeSafeUpstream.apiKeyLabel
+                            : "API Key"}
+                        </FormLabel>
+                        <FormDescription>
+                          {isLangfuseCloud
+                            ? "Your API keys are stored encrypted on our servers."
+                            : "Your API keys are stored encrypted in your database."}
+                        </FormDescription>
+                        <FormControl>
+                          <PasswordInput
+                            {...field}
+                            placeholder={
+                              mode === "update"
+                                ? existingKey?.displaySecretKey
+                                : undefined
+                            }
+                            autoComplete="off"
+                          />
+                        </FormControl>
                         <FormMessage />
                       </FormItem>
                     )}
                   />
+                )}
 
-                  {/* Custom model names */}
-                  {!isCustomModelsRequired(currentAdapter) &&
-                    renderCustomModelsField()}
-                </div>
-              )}
-            </>
-          )}
-        </DialogBody>
+                {/* Azure Base URL - Always required for Azure */}
+                {currentAdapter === LLMAdapter.Azure && (
+                  <FormField
+                    control={form.control}
+                    name="baseURL"
+                    render={({ field, fieldState }) => (
+                      <FormItem>
+                        <FormLabel>API Base URL</FormLabel>
+                        <FormDescription>
+                          Please add the base URL in the following format (or
+                          compatible API):
+                          https://&#123;instanceName&#125;.openai.azure.com/openai/deployments
+                        </FormDescription>
+                        <FormControl>
+                          <DesignSystemInput
+                            {...field}
+                            error={Boolean(fieldState.error)}
+                            placeholder="https://your-instance.openai.azure.com/openai/deployments"
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                )}
 
-        <DialogFooter>
-          <div className="flex min-w-0 flex-col gap-4">
-            {showOtherModelInfo ? (
-              <Button
-                type="button"
-                className="w-full"
-                onClick={() => setAdapterSelectOpen(true)}
-              >
-                Select an adapter
-              </Button>
-            ) : (
-              <Button
-                type="submit"
-                className="w-full"
-                loading={form.formState.isSubmitting}
-              >
-                {mode === "create" ? "Create connection" : "Save changes"}
-              </Button>
+                {/* Custom models: top-level for Azure/Bedrock */}
+                {isCustomModelsRequired(currentAdapter) &&
+                  renderCustomModelsField()}
+
+                {/* Extra headers - show for Azure in main section (Azure has no advanced settings) */}
+                {currentAdapter === LLMAdapter.Azure &&
+                  renderExtraHeadersField()}
+
+                {hasAdvancedSettings(currentAdapter) && (
+                  <div className="flex items-center">
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="sm"
+                      className="flex items-center pl-0"
+                      onClick={() =>
+                        setShowAdvancedSettings(!showAdvancedSettings)
+                      }
+                    >
+                      <span>
+                        {showAdvancedSettings
+                          ? "Hide advanced settings"
+                          : "Show advanced settings"}
+                      </span>
+                      <ChevronDown
+                        size="base"
+                        __rawClassName={`text-foreground-tertiary ml-1 translate-y-px transition-transform ${showAdvancedSettings ? "rotate-180" : "rotate-0"}`}
+                      />
+                    </Button>
+                  </div>
+                )}
+
+                {hasAdvancedSettings(currentAdapter) &&
+                  showAdvancedSettings && (
+                    <div className="space-y-4 border-t pt-4">
+                      {/* baseURL: TypeSafe sets it through the upstream cards */}
+                      {currentAdapter !== LLMAdapter.TypeSafe && (
+                        <FormField
+                          control={form.control}
+                          name="baseURL"
+                          render={({ field, fieldState }) => (
+                            <FormItem>
+                              <FormLabel>API Base URL</FormLabel>
+                              {currentAdapter === LLMAdapter.OpenAI ? (
+                                <>
+                                  <FormDescription>
+                                    {OPENAI_DATA_RESIDENCY_HINT}
+                                  </FormDescription>
+                                  <FormControl>
+                                    <BaseUrlPicker
+                                      presets={openAiBaseUrlPresets}
+                                      value={field.value}
+                                      error={Boolean(fieldState.error)}
+                                      onChange={field.onChange}
+                                      onBlur={field.onBlur}
+                                      ref={field.ref}
+                                    />
+                                  </FormControl>
+                                </>
+                              ) : (
+                                <>
+                                  <FormDescription>
+                                    Leave blank to use the default base URL for
+                                    the given LLM adapter.{" "}
+                                    {currentAdapter ===
+                                      LLMAdapter.Anthropic && (
+                                      <span>
+                                        Anthropic default:
+                                        https://api.anthropic.com (excluding
+                                        /v1/messages)
+                                      </span>
+                                    )}
+                                  </FormDescription>
+                                  <FormControl>
+                                    <DesignSystemInput
+                                      {...field}
+                                      error={Boolean(fieldState.error)}
+                                      placeholder="default"
+                                    />
+                                  </FormControl>
+                                </>
+                              )}
+
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                      )}
+
+                      {/* VertexAI Location */}
+                      {currentAdapter === LLMAdapter.VertexAI && (
+                        <FormField
+                          control={form.control}
+                          name="vertexAILocation"
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>Location (Optional)</FormLabel>
+                              <FormDescription>
+                                Google Cloud region (e.g., global, us-central1,
+                                europe-west4). Defaults to{" "}
+                                <span className="font-bold">global</span> as
+                                required for Gemini 3 models.
+                              </FormDescription>
+                              <FormControl>
+                                <Input {...field} placeholder="global" />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                      )}
+
+                      {/* OpenAI Responses API */}
+                      {currentAdapter === LLMAdapter.OpenAI && (
+                        <FormField
+                          control={form.control}
+                          name="openAIUseResponsesApi"
+                          render={({ field }) => (
+                            <FormItem>
+                              <span className="flex">
+                                <span className="flex-1">
+                                  <FormLabel>Use Responses API</FormLabel>
+                                  <FormDescription>
+                                    Route OpenAI requests through the Responses
+                                    API instead of Chat Completions.
+                                  </FormDescription>
+                                </span>
+
+                                <FormControl>
+                                  <Switch
+                                    checked={field.value}
+                                    onCheckedChange={field.onChange}
+                                  />
+                                </FormControl>
+                              </span>
+
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                      )}
+
+                      {/* Extra Headers */}
+                      {[
+                        LLMAdapter.OpenAI,
+                        LLMAdapter.Anthropic,
+                        LLMAdapter.TypeSafe,
+                      ].includes(currentAdapter) && renderExtraHeadersField()}
+
+                      {/* With default models */}
+                      <FormField
+                        control={form.control}
+                        name="withDefaultModels"
+                        render={({ field }) => (
+                          <FormItem>
+                            <span className="flex">
+                              <span className="flex-1">
+                                <FormLabel>Enable default models</FormLabel>
+                                <FormDescription>
+                                  Default models for the selected adapter will
+                                  be available in Langfuse features.
+                                </FormDescription>
+                              </span>
+
+                              <FormControl>
+                                <Switch
+                                  checked={field.value}
+                                  onCheckedChange={field.onChange}
+                                />
+                              </FormControl>
+                            </span>
+
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+
+                      {/* Custom model names */}
+                      {!isCustomModelsRequired(currentAdapter) &&
+                        renderCustomModelsField()}
+                    </div>
+                  )}
+              </>
             )}
-            {form.formState.errors.root && (
-              <div className="max-h-32 overflow-y-auto">
-                <FormMessage className="break-words wrap-anywhere">
+          </Dialog.Body>
+          {/* Outside the scrolling body, so it stays visible next to the submit button. */}
+          {form.formState.errors.root && (
+            <div className="max-h-32 shrink-0 overflow-y-auto px-4">
+              <Banner variant="error" title="Connection could not be saved">
+                <span className="ph-no-capture">
                   {form.formState.errors.root.message}
-                </FormMessage>
-              </div>
-            )}
-          </div>
-        </DialogFooter>
-      </form>
-    </Form>
+                </span>
+              </Banner>
+            </div>
+          )}
+        </form>
+      </Form>
+    </Dialog>
   );
 }

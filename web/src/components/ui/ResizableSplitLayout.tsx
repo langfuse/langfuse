@@ -116,7 +116,13 @@ export function ResizableSplitLayout({
       },
       undefined,
     );
-  }, [keepSecondaryMounted, open, secondaryPanelRef, defaultSecondarySize]);
+  }, [
+    keepSecondaryMounted,
+    open,
+    secondaryPanelRef,
+    defaultSecondarySize,
+    collapsedSecondarySize,
+  ]);
 
   // Rail mode: a drag can snap the panel to its collapsed rail (or pull it back
   // open) without going through the caller's toggle, so report the panel's
@@ -172,7 +178,7 @@ export function ResizableSplitLayout({
         </ResizablePanel>
       )}
       {secondaryPosition === "left" && showSecondaryHandle && (
-        <ResizableHandle key="secondary-handle" withHandle />
+        <ResizableHandle key="secondary-handle" variant="section" />
       )}
       <ResizablePanel
         key={PRIMARY_PANEL_ID}
@@ -188,7 +194,7 @@ export function ResizableSplitLayout({
         </div>
       </ResizablePanel>
       {secondaryPosition === "right" && showSecondaryHandle && (
-        <ResizableHandle key="secondary-handle" withHandle />
+        <ResizableHandle key="secondary-handle" variant="section" />
       )}
       {secondaryPosition === "right" && renderSecondaryPanel && (
         <ResizablePanel

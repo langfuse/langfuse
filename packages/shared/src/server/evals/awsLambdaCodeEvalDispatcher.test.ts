@@ -40,6 +40,7 @@ const baseInput: DispatchInput = {
   execution: { jobExecutionId: "job-1" },
   code: { source: "function evaluate() {}" },
   payload: {
+    targetType: "observation",
     observation: {
       input: null,
       output: null,
@@ -60,6 +61,7 @@ function expectDispatchDurationRecorded(): void {
     "langfuse.code_eval.dispatch_duration",
     expect.any(Number),
     {
+      dispatcher: "aws-lambda",
       project_id: "project-1",
       language: "TYPESCRIPT",
       unit: "milliseconds",

@@ -1,13 +1,16 @@
 import Page from "@/src/components/layouts/Page";
 import { useRouter } from "next/router";
-import { useHasProjectAccess } from "@/src/features/rbac";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { Plus } from "@langfuse/icons";
 import EvaluatorTable from "@/src/features/evals/components/EvaluatorTable";
-import { getEvalsTabs, EVALS_TABS } from "@/src/features/navigation";
+import {
+  getEvalsTabs,
+  EVALS_TABS,
+} from "@/src/features/navigation/utils/evals-tabs";
 import { ActionButton } from "@/src/components/ActionButton";
 import { api } from "@/src/utils/api";
-import { useEntitlementLimit } from "@/src/features/entitlements";
-import { SupportOrUpgradePage } from "@/src/ee/features/billing";
+import { useEntitlementLimit } from "@/src/features/entitlements/hooks";
+import { RoleLockedPage } from "@/src/features/rbac/components/RoleLockedPage";
 import { EvaluatorsOnboarding } from "@/src/components/onboarding/EvaluatorsOnboarding";
 import { ManageDefaultEvalModel } from "@/src/features/evals/components/ManageDefaultEvalModel";
 import { V4MigrationUpdateRequiredBadge } from "@/src/features/v4-migration/V4MigrationDelayBadge";
@@ -49,7 +52,7 @@ export default function EvaluatorsPage() {
     countsQuery.data?.templateCount === 0;
 
   if (!hasReadAccess) {
-    return <SupportOrUpgradePage />;
+    return <RoleLockedPage />;
   }
 
   if (showOnboarding) {
@@ -96,7 +99,7 @@ export default function EvaluatorsPage() {
             <ActionButton
               hasAccess={hasWriteAccess}
               href={`/project/${projectId}/evals/legacy/new`}
-              icon={<Plus size="base" color="default" />}
+              icon={<Plus size="base" color="inherit" />}
               trackingEventName="eval_config:new_form_open"
               variant="default"
               usageLimit={

@@ -1,3 +1,4 @@
+/* eslint-disable array-callback-return */
 import { ScoreDataTypeEnum } from "../../domain/scores";
 import {
   DecisionModelQuestionType,
@@ -12,9 +13,9 @@ import {
   type InternalTraceEventInput,
 } from "../llm/internalTraceEvents";
 import {
-  isOpenAIDecisionModel,
   LangfuseInternalTraceEnvironment,
   LLMAdapter,
+  textAdapterForDecisionModel,
   type InternalTraceWriteInput,
 } from "../llm/types";
 import type { CodeEvalScoreWithName } from "./codeEvalDispatcherTypes";
@@ -144,7 +145,7 @@ export function buildDecisionModelRequest(params: {
   const state = buildDecisionModelState(params.variables);
   if (Object.keys(state).length === 0) {
     throw new DecisionModelEvaluatorError(
-      "Decision-model state is empty: none of the mapped fields exist on this observation",
+      "Decision-model state is empty: none of the mapped fields exist on this observation or trace",
     );
   }
   return {
@@ -217,7 +218,7 @@ export function formatDecisionModelComment(params: {
 
 /** Score details are namespaced by the API that produced them. */
 function decisionScoreMetadataKey(model: string) {
-  return isOpenAIDecisionModel(model) ? LLMAdapter.OpenAI : LLMAdapter.TypeSafe;
+  return textAdapterForDecisionModel(model) ?? LLMAdapter.TypeSafe;
 }
 
 function toScoreMetadata(params: {

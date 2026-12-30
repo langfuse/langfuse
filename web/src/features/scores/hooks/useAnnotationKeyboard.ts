@@ -8,8 +8,11 @@ import type {
 import type { AnnotationFormActions } from "@/src/features/scores/actions/annotationFormActions";
 import { annotationFieldKey } from "@/src/features/scores/lib/annotationConfigSelection";
 import {
+  blocksAnnotationShortcut,
   hasBlockingOverlay,
   hasModifier,
+  isAvailableAnnotationForm,
+  isPlainKey,
 } from "@/src/features/scores/lib/keyboardShortcuts";
 import {
   isTextDataType,
@@ -71,8 +74,13 @@ export function useAnnotationKeyboard({
   //  - `Enter`  drills into the focused row's control (a text/number field to
   //    type, the combobox to open, a toggle to use ←/→).
   //  - `Esc`    pops back out of an editing text field to its row.
-  //  - `1`-`9`  pick the Nth option of the focused row (option rows only).
+  //  - `s`      focuses the next score (the first, when none is focused), or
+  //    opens Add score when the form has no rows. Works while focus is still
+  //    on the session or trace page.
+  //  - `1`-`9`  pick the Nth option of the focused row, or of the first option
+  //    row when focus is outside the form.
   // A focused text field owns its keys; an open popover/drawer suspends these.
+  // `↑` / `↓` stay with the page when focus is outside the form.
   useEffect(() => {
     if (!isActive) return;
     const targetFor = (field: AnnotationScoreSchemaType) =>
@@ -97,7 +105,7 @@ export function useAnnotationKeyboard({
       );
     };
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (hasModifier(event)) return;
+      if (event.isComposing || hasModifier(event)) return;
       const controlledFields = form.getValues("scoreData");
       const rowCount = controlledFields.filter((field) =>
         configFor(field),
@@ -158,33 +166,73 @@ export function useAnnotationKeyboard({
       // While editing a text field, leave its keys (typing, caret, number step)
       // alone — `Esc` / `Tab` move out.
       if (editing) return;
-      if (rowCount === 0) return;
 
-      // The form containing focus acts; if focus is on the body the first
-      // form acts. A control focused *outside* any form (e.g. the Mark Completed
-      // / Skip / Back / "?" page buttons) must NOT drive the form — otherwise
-      // ↑/↓ would hijack focus off that button into the score rows.
       const active = document.activeElement;
       const focusedForm =
         active instanceof HTMLElement
           ? active.closest("[data-annotation-form]")
           : null;
-      if (focusedForm) {
-        if (focusedForm !== root) return;
-      } else {
-        if (active && active !== document.body) return;
-        if (document.querySelector("[data-annotation-form]") !== root) return;
-      }
-
+      // The form containing focus acts. With focus outside every form, the
+      // first visible form acts. A hidden or inert form does not.
+      const formCanAct = () => {
+        if (!isAvailableAnnotationForm(root)) return false;
+        if (focusedForm) return focusedForm === root;
+        return (
+          Array.from(
+            document.querySelectorAll("[data-annotation-form]"),
+          ).filter(isAvailableAnnotationForm)[0] === root
+        );
+      };
+      const shortcutBlocked = () =>
+        blocksAnnotationShortcut(target) || blocksAnnotationShortcut(active);
       const rowEls = Array.from(
         root.querySelectorAll<HTMLElement>("[data-score-row]"),
       );
-      if (rowEls.length === 0) return;
       const currentRow =
         active instanceof HTMLElement
           ? (active.closest("[data-score-row]") as HTMLElement | null)
           : null;
-      const currentPos = currentRow ? rowEls.indexOf(currentRow) : -1;
+      const currentPos =
+        currentRow && rowEls.includes(currentRow)
+          ? rowEls.indexOf(currentRow)
+          : -1;
+
+      // `s` selects a score without taking ↑/↓ away from the session timeline
+      // or the queue's Complete / Skip / Back buttons.
+      if (isPlainKey(event, "s")) {
+        if (!formCanAct() || shortcutBlocked()) return;
+        if (
+          active instanceof HTMLElement &&
+          active.closest("[data-score-actions]")
+        )
+          return;
+        if (rowEls.length === 0) {
+          const add = root.querySelector<HTMLElement>(
+            "[data-add-score]:not(:disabled)",
+          );
+          if (!add) return;
+          event.preventDefault();
+          add.click();
+          return;
+        }
+        event.preventDefault();
+        const next =
+          currentPos < 0 ? rowEls[0] : rowEls[(currentPos + 1) % rowEls.length];
+        next.focus();
+        return;
+      }
+
+      if (rowCount === 0 || rowEls.length === 0) return;
+
+      // ↑/↓ and Enter only run when this form contains focus, or focus is on
+      // the body and this is the first form. A control outside the form must
+      // keep those keys.
+      const navigationOwnsFocus = focusedForm
+        ? focusedForm === root
+        : (!active || active === document.body) &&
+          document.querySelector("[data-annotation-form]") === root;
+      if (!navigationOwnsFocus && !/^[1-9]$/.test(event.key)) return;
+      if (!formCanAct()) return;
 
       // Score action triggers own their menu keyboard navigation.
       if (
@@ -195,7 +243,10 @@ export function useAnnotationKeyboard({
 
       // `↑` / `↓` move focus between rows (to the row container itself, never
       // into a text field — so navigation is never trapped).
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (
+        navigationOwnsFocus &&
+        (event.key === "ArrowDown" || event.key === "ArrowUp")
+      ) {
         if (rowEls.length < 2) return;
         // Navigate from a focused row, or enter from the body — but NOT from an
         // in-form non-row control (e.g. the config-picker trigger), which would
@@ -240,33 +291,40 @@ export function useAnnotationKeyboard({
         return;
       }
 
-      // `1`-`9` pick an option on the focused row (option rows only).
+      // `1`-`9` pick an option on the focused row. With no row focused, they
+      // apply to the first option row so a session page can score without a
+      // click. A focused non-option row keeps its own keys.
       if (/^[1-9]$/.test(event.key)) {
-        if (currentPos < 0 || !currentRow) return;
-        // Only from the row container itself or its value control — never the
-        // in-row comment or score actions (else a stray digit writes a phantom
-        // score). Mirrors the Enter branch's `active === currentRow` gate.
-        if (
-          active !== currentRow &&
-          !(
-            active instanceof HTMLElement &&
-            active.closest("[data-score-control]")
-          )
-        )
-          return;
-        const rowIndex = Number(currentRow.getAttribute("data-score-row"));
+        if (shortcutBlocked()) return;
+        const inValueControl =
+          active instanceof HTMLElement &&
+          !!active.closest("[data-score-control]");
+        const onFocusedRow =
+          !!currentRow &&
+          currentPos >= 0 &&
+          (active === currentRow || inValueControl);
+        if (currentPos >= 0 && !onFocusedRow) return;
+        const row = onFocusedRow
+          ? currentRow
+          : rowEls.find((candidate) =>
+              isKeyboardSelectable(
+                controlledFields[Number(candidate.dataset.scoreRow)],
+              ),
+            );
+        if (!row) return;
+        const rowIndex = Number(row.getAttribute("data-score-row"));
         const field = controlledFields[rowIndex];
         if (!isKeyboardSelectable(field)) return;
-        const config = field ? configFor(field) : undefined;
+        const config = configFor(field);
         const category = (config?.categories ?? [])[Number(event.key) - 1];
-        if (!category) return;
+        if (!category || !field) return;
         event.preventDefault();
-        if (field)
-          actions.saveCategory(
-            annotationFieldKey(field),
-            targetFor(field),
-            category.label,
-          );
+        actions.saveCategory(
+          annotationFieldKey(field),
+          targetFor(field),
+          category.label,
+        );
+        if (document.activeElement !== row) row.focus();
       }
     };
     window.addEventListener("keydown", handleKeyDown);

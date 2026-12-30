@@ -11,7 +11,6 @@
  * This is split into its own file because the env is process-wide for the file;
  * the dual-mode flag tests live in traces-trpc.servertest.ts.
  */
-import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { vi } from "vitest";
 
 // The events_full table is created only by the ClickHouse dev-tables setup
@@ -31,7 +30,6 @@ const eventsTableAvailable = vi.hoisted(() => {
   return enabled;
 });
 
-import type { Session } from "next-auth";
 import { prisma } from "@langfuse/shared/src/db";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
@@ -44,6 +42,7 @@ import {
 import { env } from "@langfuse/shared/src/env";
 import waitForExpect from "wait-for-expect";
 import { randomUUID } from "crypto";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 // Skip on environments without the events_full dev table (azure / redis-cluster
 // CI). Mirrors the gating used across the other events-table server tests.
@@ -59,41 +58,15 @@ describe("traces trpc (events_only write mode) liveness", () => {
 maybe("traces trpc (events_only write mode)", () => {
   const projectId = "7a88fb47-b4e2-43b8-a06c-a5ce950dc53a";
 
-  const session: Session = {
-    expires: "1",
-    user: {
-      id: "user-1",
-      canCreateOrganizations: true,
-      name: "Demo User",
-      organizations: [
-        {
-          id: "seed-org-id",
-          name: "Test Organization",
-          role: "OWNER",
-          plan: "cloud:hobby",
-          cloudConfig: undefined,
-          metadata: {},
-          aiFeaturesEnabled: false,
-          aiTelemetryEnabled: false,
-          projects: [
-            {
-              id: projectId,
-              role: "ADMIN",
-              retentionDays: 30,
-              deletedAt: null,
-              name: "Test Project",
-              hasTraces: true,
-              metadata: {},
-              createdAt: new Date().toISOString(),
-            },
-          ],
-        },
-      ],
-      featureFlags: testFeatureFlags(),
-      admin: true,
-    },
-    environment: {} as any,
-  };
+  const session = createSession({
+    organizations: [
+      {
+        id: "seed-org-id",
+        role: "OWNER",
+        projects: [{ id: projectId, role: "ADMIN", hasTraces: true }],
+      },
+    ],
+  });
 
   const ctx = createInnerTRPCContext({ session, headers: {} });
   const caller = appRouter.createCaller({ ...ctx, prisma });
@@ -175,6 +148,47 @@ maybe("traces trpc (events_only write mode)", () => {
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 
+  // Shared with sessions.agentGraphDataForSessionFromEvents: one repository
+  // read, whose time window rejects `from > to`.
+  it("rejects an agent graph range with min after max as a bad request", async () => {
+    const traceId = randomUUID();
+
+    await createEventsCh([
+      createEvent({
+        id: traceId,
+        span_id: traceId,
+        trace_id: traceId,
+        project_id: projectId,
+        parent_span_id: null,
+      }),
+    ]);
+    await waitForExpect(async () => {
+      const trace = await getTraceByIdFromEventsTable({ projectId, traceId });
+      expect(trace?.id).toBe(traceId);
+    });
+
+    await expect(
+      caller.events.getAgentGraphData({
+        projectId,
+        traceId,
+        minStartTime: "2026-08-08T22:25:00.000Z",
+        maxStartTime: "2026-08-08T22:00:00.000Z",
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  // The read widens the range by 1 s each side; past that, `from > to`.
+  it("rejects a batch IO range with min more than 2 s after max as a bad request", async () => {
+    await expect(
+      caller.events.batchIO({
+        projectId,
+        observations: [{ id: randomUUID(), traceId: randomUUID() }],
+        minStartTime: new Date("2026-08-08T22:00:02.001Z"),
+        maxStartTime: new Date("2026-08-08T22:00:00.000Z"),
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
   // On a fresh events_only deployment tracing data is written ONLY to the
   // events tables; the legacy `traces` table stays intentionally empty. The
   // onboarding gate must detect data in the events table, otherwise the
@@ -190,29 +204,22 @@ maybe("traces trpc (events_only write mode)", () => {
       },
     });
 
-    const freshSession: Session = {
-      ...session,
-      user: {
-        ...session.user!,
-        organizations: [
-          {
-            ...session.user!.organizations[0],
-            projects: [
-              {
-                id: freshProjectId,
-                role: "ADMIN",
-                retentionDays: null,
-                deletedAt: null,
-                name: "events-only-onboarding",
-                hasTraces: false,
-                metadata: {},
-                createdAt: new Date().toISOString(),
-              },
-            ],
-          },
-        ],
-      },
-    };
+    const freshSession = createSession({
+      organizations: [
+        {
+          id: "seed-org-id",
+          role: "OWNER",
+          projects: [
+            {
+              id: freshProjectId,
+              role: "ADMIN",
+              retentionDays: null,
+              name: "events-only-onboarding",
+            },
+          ],
+        },
+      ],
+    });
     const freshCtx = createInnerTRPCContext({
       session: freshSession,
       headers: {},

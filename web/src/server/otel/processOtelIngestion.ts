@@ -8,7 +8,10 @@ import {
   OtelIngestionProcessor,
   recordIncrement,
   validateOtelSpanIds,
+  withoutPublicFlags,
 } from "@langfuse/shared/src/server";
+
+import { recordDroppedPublicFlags } from "@/src/features/traces/server/fns/recordDroppedPublicFlags";
 
 type OtelIngestionConfig = {
   projectId: string;
@@ -25,6 +28,7 @@ export type OtelIngestionRequest = {
   body: Buffer;
   contentType?: string;
   encodedBodyBytes: number;
+  canPublishTraces: boolean;
   config: OtelIngestionConfig;
 };
 
@@ -269,12 +273,26 @@ export async function processOtelIngestion(
     });
   }
 
+  if (!request.canPublishTraces) {
+    const stripped = withoutPublicFlags(resourceSpans);
+    resourceSpans = stripped.resourceSpans;
+    recordDroppedPublicFlags({
+      route: "POST /api/public/otel/v1/traces",
+      count: stripped.droppedCount,
+      projectId: config.projectId,
+      orgId: config.orgId,
+    });
+  }
+
   const processor = new OtelIngestionProcessor(config);
 
   // At this point, we have the raw OpenTelemetry Span body. We upload the full batch to S3
   // and the OtelIngestionProcessor logic will handle processing in the worker container.
   try {
-    const job = await processor.publishToOtelIngestionQueue(resourceSpans);
+    const job = await processor.publishToOtelIngestionQueue(
+      resourceSpans,
+      decodedBodyBytes,
+    );
     return { kind: "ok", body: job };
   } catch (error) {
     markProjectIngestFailure(config.projectId, {

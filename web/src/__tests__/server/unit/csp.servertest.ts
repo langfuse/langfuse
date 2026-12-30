@@ -36,8 +36,8 @@ describe("Content Security Policy", () => {
     expect(getCsp()).toContain("connect-src 'self' http://localhost:*");
   });
 
-  it("does not allow local connections in Cloud", () => {
-    expect(getCsp("US")).not.toContain("connect-src 'self' http://localhost:*");
+  it("does not allow anything from localhost in Cloud", () => {
+    expect(getCsp("US")).not.toContain("http://localhost:");
   });
 
   it("allows the newsletter signup on the bare langfuse.com host in self-hosted builds", () => {

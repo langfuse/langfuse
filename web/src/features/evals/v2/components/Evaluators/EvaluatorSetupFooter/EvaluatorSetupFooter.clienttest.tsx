@@ -1,9 +1,10 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { ScoreDataTypeEnum } from "@langfuse/shared";
 import { describe, expect, it, vi } from "vitest";
 
-import { TooltipProvider } from "@/src/components/ui/tooltip";
+import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { createEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { EvaluatorSetupStoreProvider } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import { EvaluatorSetupFooter } from "./EvaluatorSetupFooter";
 
 describe("EvaluatorSetupFooter", () => {
@@ -16,9 +17,8 @@ describe("EvaluatorSetupFooter", () => {
     store.getState().actions.setName("Invalid code evaluator");
 
     render(
-      <TooltipProvider>
+      <EvaluatorSetupStoreProvider store={store}>
         <EvaluatorSetupFooter
-          store={store}
           initialSnapshot=""
           isEditing={false}
           isSaving={false}
@@ -28,7 +28,8 @@ describe("EvaluatorSetupFooter", () => {
           onClose={vi.fn()}
           onSave={vi.fn()}
         />
-      </TooltipProvider>,
+      </EvaluatorSetupStoreProvider>,
+      { wrapper: LayerProvider },
     );
 
     expect(
@@ -46,9 +47,8 @@ describe("EvaluatorSetupFooter", () => {
     store.getState().actions.setPromptMessage(0, { role: "user", content: "" });
 
     render(
-      <TooltipProvider delayDuration={0}>
+      <EvaluatorSetupStoreProvider store={store}>
         <EvaluatorSetupFooter
-          store={store}
           initialSnapshot=""
           isEditing={false}
           isSaving={false}
@@ -58,7 +58,8 @@ describe("EvaluatorSetupFooter", () => {
           onClose={vi.fn()}
           onSave={vi.fn()}
         />
-      </TooltipProvider>,
+      </EvaluatorSetupStoreProvider>,
+      { wrapper: LayerProvider },
     );
 
     const createButton = screen.getByRole("button", {
@@ -90,9 +91,8 @@ describe("EvaluatorSetupFooter", () => {
     });
 
     render(
-      <TooltipProvider delayDuration={0}>
+      <EvaluatorSetupStoreProvider store={store}>
         <EvaluatorSetupFooter
-          store={store}
           initialSnapshot=""
           isEditing={false}
           isSaving={false}
@@ -102,7 +102,8 @@ describe("EvaluatorSetupFooter", () => {
           onClose={vi.fn()}
           onSave={vi.fn()}
         />
-      </TooltipProvider>,
+      </EvaluatorSetupStoreProvider>,
+      { wrapper: LayerProvider },
     );
 
     const createButton = screen.getByRole("button", {
@@ -114,5 +115,48 @@ describe("EvaluatorSetupFooter", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent(
       "Category names cannot be empty.",
     );
+  });
+
+  it("shows an inline Saved confirmation after saving until the draft changes", () => {
+    const store = createEvaluatorSetupStore({
+      initialEvaluator: null,
+      initialType: "CODE",
+      mode: "edit",
+    });
+    store.getState().actions.setName("Code evaluator");
+    const snapshot = JSON.stringify({
+      name: "Code evaluator",
+      description: null,
+      definition: {
+        type: "CODE",
+        sourceCode: store.getState().sourceCode,
+        sourceCodeLanguage: store.getState().sourceCodeLanguage,
+      },
+    });
+
+    render(
+      <EvaluatorSetupStoreProvider store={store}>
+        <EvaluatorSetupFooter
+          initialSnapshot={snapshot}
+          isEditing
+          isSaving={false}
+          isRecentlySaved
+          nameAIAssistanceAvailable={false}
+          codeValidation={{ isValid: true, isPending: false }}
+          fallbackDecisionModel={null}
+          onClose={vi.fn()}
+          onSave={vi.fn()}
+        />
+      </EvaluatorSetupStoreProvider>,
+      { wrapper: LayerProvider },
+    );
+
+    expect(screen.getByRole("button", { name: "Saved" })).toBeDisabled();
+
+    act(() => {
+      store.getState().actions.setName("Updated code evaluator");
+    });
+
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
   });
 });

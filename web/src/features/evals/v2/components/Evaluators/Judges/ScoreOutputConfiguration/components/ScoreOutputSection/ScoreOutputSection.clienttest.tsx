@@ -3,13 +3,13 @@ import { render, screen } from "@testing-library/react";
 import { ScoreDataTypeEnum } from "@langfuse/shared";
 import { describe, expect, it, vi } from "vitest";
 
-import { TooltipProvider } from "@/src/components/ui/tooltip";
+import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { ScoreOutputSection } from "./ScoreOutputSection";
 
 describe("ScoreOutputSection", () => {
   it("marks empty category placeholders with the blocking reason", () => {
     render(
-      <TooltipProvider>
+      <LayerProvider>
         <ScoreOutputSection
           state={{
             dataType: ScoreDataTypeEnum.CATEGORICAL,
@@ -20,7 +20,7 @@ describe("ScoreOutputSection", () => {
           }}
           onChange={vi.fn()}
         />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
 
     expect(

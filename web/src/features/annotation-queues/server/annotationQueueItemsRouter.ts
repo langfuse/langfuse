@@ -1,6 +1,6 @@
-import { auditLog } from "@/src/features/audit-logs/server";
-import { throwIfNoProjectAccess } from "@/src/features/rbac";
-import { createBatchActionJob } from "@/src/features/table/server";
+import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { createBatchActionJob } from "@/src/features/table/server/createBatchActionJob";
 import {
   createTRPCRouter,
   protectedProjectProcedure,
@@ -20,7 +20,7 @@ import {
 } from "@langfuse/shared";
 import {
   getObservationById,
-  getObservationByIdFromEventsTable,
+  getObservationIdentityByIdFromEventsTable,
   getObservationsTraceIdsFromEventsTable,
   getTraceIdsForObservations,
   logger,
@@ -139,7 +139,7 @@ export const queueItemRouter = createTRPCRouter({
       if (item.objectType === AnnotationQueueObjectType.OBSERVATION) {
         const clickhouseObservation =
           env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true"
-            ? await getObservationByIdFromEventsTable({
+            ? await getObservationIdentityByIdFromEventsTable({
                 id: item.objectId,
                 projectId: input.projectId,
               })

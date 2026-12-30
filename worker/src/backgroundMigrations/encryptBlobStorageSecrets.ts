@@ -39,7 +39,7 @@ export default class EncryptBlobStorageSecrets implements IBackgroundMigration {
       // Fetch all integrations with non-null secretAccessKey
       const integrations = await prisma.blobStorageIntegration.findMany({
         where: { secretAccessKey: { not: null } },
-        select: { projectId: true, secretAccessKey: true },
+        select: { id: true, secretAccessKey: true },
       });
 
       const total = integrations.length;
@@ -75,7 +75,7 @@ export default class EncryptBlobStorageSecrets implements IBackgroundMigration {
           decrypt(integration.secretAccessKey);
           alreadyEncrypted++;
           logger.debug(
-            `[Background Migration] Integration ${integration.projectId} already encrypted, skipping`,
+            `[Background Migration] Integration ${integration.id} already encrypted, skipping`,
           );
         } catch (error) {
           if (
@@ -86,17 +86,17 @@ export default class EncryptBlobStorageSecrets implements IBackgroundMigration {
             try {
               const encryptedValue = encrypt(integration.secretAccessKey);
               await prisma.blobStorageIntegration.update({
-                where: { projectId: integration.projectId },
+                where: { id: integration.id },
                 data: { secretAccessKey: encryptedValue },
               });
               encrypted++;
               logger.info(
-                `[Background Migration] Encrypted secretAccessKey for project ${integration.projectId}`,
+                `[Background Migration] Encrypted secretAccessKey for integration ${integration.id}`,
               );
             } catch (encryptError) {
               errors++;
               logger.error(
-                `[Background Migration] Failed to encrypt secret for ${integration.projectId}: ${encryptError}`,
+                `[Background Migration] Failed to encrypt secret for ${integration.id}: ${encryptError}`,
                 { error: encryptError },
               );
             }
@@ -104,7 +104,7 @@ export default class EncryptBlobStorageSecrets implements IBackgroundMigration {
             // Different error (wrong key, corrupted data) - log and skip
             errors++;
             logger.error(
-              `[Background Migration] Unexpected decryption error for ${integration.projectId}: ${error}`,
+              `[Background Migration] Unexpected decryption error for ${integration.id}: ${error}`,
               { error },
             );
           }

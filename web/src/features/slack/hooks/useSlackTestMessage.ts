@@ -1,4 +1,5 @@
-import { showSuccessToast, showErrorToast } from "@/src/features/notifications";
+import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
+import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { type SlackChannel } from "@/src/features/slack/components/ChannelSelector";
 import { api } from "@/src/utils/api";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
@@ -22,6 +23,7 @@ export function useSlackTestMessage({
   const testMessageMutation = api.slack.sendTestMessage.useMutation({
     onSuccess: (data) => {
       if (shouldToast) {
+        // oxlint-disable-next-line typescript/no-deprecated -- Test message posted to an external Slack channel.
         showSuccessToast({
           operation: "slack.test_message_send",
           title: "Test Message Sent",

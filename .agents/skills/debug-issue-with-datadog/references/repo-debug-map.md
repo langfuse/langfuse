@@ -41,13 +41,13 @@ queue metric recipes, use
 
 | Subsystem | Code | Span / log filter |
 | --- | --- | --- |
-| Public REST API | `web/src/pages/api/public/**` | Request span: `service:web resource_name:"GET /api/public/<path>"`; tenant span: `resource_name:api-auth-verify` with `@langfuse.project.id` / `@langfuse.org.id` |
+| Public REST API | `web/src/pages/api/public/**` | Request span: `service:web resource_name:"GET /api/public/<path>"`; tenant span: `resource_name:api-auth-enforce` with `@langfuse.project.id` / `@langfuse.org.id` |
 | tRPC procedures | `web/src/server/api/routers/**` | `service:web resource_name:"POST /api/trpc/<router>.<proc>"` |
-| Auth / API key verification | `web/src/features/public-api/server/apiAuth.ts` | look for `verifyAuthHeaderAndReturnScope` spans |
+| Auth / API key verification | `web/src/features/public-api/server/enforceAuth.ts` | look for `api-auth-enforce` spans (`@langfuse.authz.action` names the checked action) |
 | Stripe billing | `web/src/ee/features/billing/server/stripeBillingService.ts` | wrapped in `instrumentAsync`; spans named after the method |
 
 For tenant-specific public API usage questions, first query
-`resource_name:api-auth-verify` by `@langfuse.project.id` or
+`resource_name:api-auth-enforce` by `@langfuse.project.id` or
 `@langfuse.org.id`, then open representative trace IDs and inspect the request
 root span for `http.path_group`, `http.route`, and `http.target`. The tenant
 tags and endpoint path are usually on different spans, so a single-span query

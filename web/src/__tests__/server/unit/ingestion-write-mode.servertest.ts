@@ -1,27 +1,36 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { createMocks } from "node-mocks-http";
 
-import { OrganizationId, ProjectId, SystemRoleId } from "@langfuse/shared/rbac";
+import {
+  OrganizationId,
+  ProjectId,
+  SystemRoleId,
+  systemRoleAccessRights,
+  type Action,
+} from "@langfuse/shared/rbac";
+import { ServiceUnavailableError } from "@langfuse/shared";
 import { processEventBatch } from "@langfuse/shared/src/server";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import handler, {
   filterBatchForEventsOnly,
 } from "@/src/pages/api/public/ingestion";
+import tracesHandler from "@/src/pages/api/public/traces";
 
 const {
-  migration,
-  shadowAuth,
+  enforceAuth,
   recordIncrement,
   legacyIngestionGate,
   originalProcessEventBatch,
 } = vi.hoisted(() => ({
-  migration: { mode: "shadow" as "legacy" | "shadow" | "enforce" },
-  shadowAuth: vi.fn(),
+  enforceAuth: vi.fn(),
   recordIncrement: vi.fn(),
   legacyIngestionGate: {
     writeMode: "dual" as "legacy" | "dual" | "events_only",
     scoreOnlyCutoff: undefined as string | undefined,
+    cloudRegion: undefined as string | undefined,
+    v4CutoffIngestion: "false" as "true" | "false",
+    v4CutoffExemptProjectIds: [] as string[],
   },
   originalProcessEventBatch: {
     current: undefined as typeof processEventBatch | undefined,
@@ -33,7 +42,6 @@ vi.mock(import("@/src/env.mjs"), async (importOriginal) => {
   return {
     env: new Proxy(original.env, {
       get(target, property, receiver) {
-        if (property === "API_AUTH_MIGRATION") return migration.mode;
         if (property === "LANGFUSE_MIGRATION_V4_WRITE_MODE") {
           return legacyIngestionGate.writeMode;
         }
@@ -42,16 +50,28 @@ vi.mock(import("@/src/env.mjs"), async (importOriginal) => {
         ) {
           return legacyIngestionGate.scoreOnlyCutoff;
         }
+        if (property === "NEXT_PUBLIC_LANGFUSE_CLOUD_REGION") {
+          return legacyIngestionGate.cloudRegion;
+        }
+        if (property === "LANGFUSE_V4_CUTOFF_INGESTION") {
+          return legacyIngestionGate.v4CutoffIngestion;
+        }
+        if (property === "LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS") {
+          return legacyIngestionGate.v4CutoffExemptProjectIds;
+        }
         return Reflect.get(target, property, receiver);
       },
     }),
   };
 });
 
-vi.mock(import("@/src/features/public-api/server"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  shadowAuth,
-}));
+vi.mock(
+  import("@/src/features/public-api/server/enforceAuth"),
+  async (importOriginal) => ({
+    ...(await importOriginal()),
+    enforceAuth,
+  }),
+);
 
 vi.mock(import("@langfuse/shared/src/server"), async (importOriginal) => {
   const original = await importOriginal();
@@ -71,6 +91,55 @@ vi.mock("@/src/features/public-api/server/RateLimitService", () => ({
     }),
   },
 }));
+
+/** projectContext is a project key's policy context on `project` of `org`, allowed the given actions there. */
+function projectContext({
+  actions = ["traces:create", "scores:save"],
+  presentation = "privateKey",
+}: {
+  actions?: Action[];
+  presentation?: "publicKey" | "privateKey";
+} = {}): AuthorizationContext {
+  return {
+    principal: {
+      kind: "apiKey",
+      apiKeyId: "key",
+      userId: null,
+      isInAppAgentKey: false,
+      publicKey: "pk-lf-test",
+      scope: "PROJECT",
+      presentation,
+      organizations: [
+        {
+          orgId: "org",
+          projectIds: ["project"],
+          organizationCreatedAt: "2026-01-01T00:00:00.000Z",
+          plan: "cloud:hobby",
+          rateLimitOverrides: [],
+          isIngestionSuspended: false,
+          accessAuditLogEnabled: false,
+          supportAccess: false,
+        },
+      ],
+      boundResource: { orgId: "org", projectId: "project" },
+    },
+    policies:
+      actions.length === 0
+        ? []
+        : [
+            [
+              {
+                id: "ingestion-policy",
+                tenantId: OrganizationId("org"),
+                roleId: SystemRoleId("ADMIN"),
+                actions,
+                resources: [ProjectId("project")],
+                effect: "ALLOW",
+              },
+            ],
+          ],
+  };
+}
 
 describe("legacy ingestion write-mode filter", () => {
   const scoreEvent = { id: "score", type: "score-create" };
@@ -142,10 +211,9 @@ const mixedBatch = [
 
 describe("legacy ingestion score-only organization cutoff", () => {
   beforeEach(() => {
-    migration.mode = "legacy";
     legacyIngestionGate.writeMode = "dual";
     legacyIngestionGate.scoreOnlyCutoff = undefined;
-    shadowAuth.mockReset();
+    enforceAuth.mockReset();
     recordIncrement.mockClear();
     vi.mocked(processEventBatch).mockReset();
     vi.mocked(processEventBatch).mockImplementation(async (batch) => ({
@@ -158,10 +226,9 @@ describe("legacy ingestion score-only organization cutoff", () => {
   });
 
   function authorizeOrg(organizationCreatedAt?: string) {
-    shadowAuth.mockResolvedValue({
+    enforceAuth.mockResolvedValue({
       success: true,
       scope: {
-        accessLevel: "project",
         projectId: "project",
         orgId: "org",
         organizationCreatedAt,
@@ -170,6 +237,7 @@ describe("legacy ingestion score-only organization cutoff", () => {
         plan: "cloud:hobby",
         rateLimitOverrides: [],
       },
+      ctx: projectContext(),
     });
   }
 
@@ -281,118 +349,307 @@ describe("legacy ingestion score-only organization cutoff", () => {
   });
 });
 
-describe("ingestion per-event shadow comparison", () => {
+describe("Langfuse Cloud v3 ingestion cutoff", () => {
   beforeEach(() => {
-    migration.mode = "shadow";
+    legacyIngestionGate.writeMode = "dual";
+    legacyIngestionGate.cloudRegion = "EU";
+    legacyIngestionGate.v4CutoffIngestion = "true";
+    legacyIngestionGate.v4CutoffExemptProjectIds = [];
+    enforceAuth.mockReset();
+    vi.mocked(processEventBatch).mockReset();
+    vi.mocked(processEventBatch).mockImplementation(async (batch) => ({
+      successes: (batch as { id?: string }[]).map((event) => ({
+        id: typeof event.id === "string" ? event.id : "unknown",
+        status: 201,
+      })),
+      errors: [],
+    }));
+    enforceAuth.mockResolvedValue({
+      success: true,
+      scope: {
+        projectId: "project",
+        orgId: "org",
+        apiKeyId: "key",
+        publicKey: "pk-lf-test",
+        plan: "cloud:hobby",
+        rateLimitOverrides: [],
+      },
+      ctx: projectContext(),
+    });
+  });
+
+  afterEach(() => {
+    legacyIngestionGate.cloudRegion = undefined;
+    legacyIngestionGate.v4CutoffIngestion = "false";
+    legacyIngestionGate.v4CutoffExemptProjectIds = [];
+  });
+
+  async function post(batch: unknown[]) {
+    const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+      method: "POST",
+      headers: { authorization: "Basic dGVzdDp0ZXN0" },
+      body: { batch },
+    });
+    await handler(req, res);
+    return res;
+  }
+
+  it("still accepts score-create and rejects trace events with 410", async () => {
+    const res = await post([
+      { id: "trace", type: "trace-create", body: { id: "t" } },
+      {
+        id: "score",
+        type: "score-create",
+        body: { id: "s", name: "q", value: 1 },
+      },
+    ]);
+
+    expect(res._getStatusCode()).toBe(207);
+    expect(vi.mocked(processEventBatch).mock.calls[0][0]).toEqual([
+      expect.objectContaining({ id: "score" }),
+    ]);
+    expect(res._getJSONData().errors).toEqual([
+      expect.objectContaining({ id: "trace", status: 410 }),
+    ]);
+  });
+
+  it("returns 410 for a batch with no score events and does not store it", async () => {
+    const res = await post([
+      { id: "trace", type: "trace-create", body: { id: "t" } },
+    ]);
+
+    expect(res._getStatusCode()).toBe(410);
+    expect(processEventBatch).not.toHaveBeenCalled();
+  });
+
+  it("returns 410 to an organization created after the score-only cutoff", async () => {
+    legacyIngestionGate.scoreOnlyCutoff = "2026-01-01T00:00:00.000Z";
+    enforceAuth.mockResolvedValue({
+      success: true,
+      scope: {
+        projectId: "project",
+        orgId: "org",
+        organizationCreatedAt: "2026-06-01T00:00:00.000Z",
+        apiKeyId: "key",
+        publicKey: "pk-lf-test",
+        plan: "cloud:hobby",
+        rateLimitOverrides: [],
+      },
+      ctx: projectContext(),
+    });
+
+    try {
+      const res = await post([
+        { id: "trace", type: "trace-create", body: { id: "t" } },
+      ]);
+      expect(res._getStatusCode()).toBe(410);
+    } finally {
+      legacyIngestionGate.scoreOnlyCutoff = undefined;
+    }
+  });
+
+  it("does nothing when the switch is off, the project is exempt, or the install is self-hosted", async () => {
+    const batch = [{ id: "trace", type: "trace-create", body: { id: "t" } }];
+
+    legacyIngestionGate.v4CutoffIngestion = "false";
+    expect((await post(batch))._getStatusCode()).toBe(207);
+
+    legacyIngestionGate.v4CutoffIngestion = "true";
+    legacyIngestionGate.v4CutoffExemptProjectIds = ["project"];
+    expect((await post(batch))._getStatusCode()).toBe(207);
+
+    legacyIngestionGate.v4CutoffExemptProjectIds = [];
+    legacyIngestionGate.cloudRegion = undefined;
+    expect((await post(batch))._getStatusCode()).toBe(207);
+    expect(processEventBatch).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("ingestion per-event authorization", () => {
+  beforeEach(() => {
     legacyIngestionGate.writeMode = "dual";
     legacyIngestionGate.scoreOnlyCutoff = undefined;
-    shadowAuth.mockReset();
-    recordIncrement.mockClear();
+    enforceAuth.mockReset();
     vi.mocked(processEventBatch).mockReset();
     vi.mocked(processEventBatch).mockImplementation((input, auth, options) =>
       originalProcessEventBatch.current!(input, auth, options),
     );
   });
 
-  it.each([
-    ["legacy", false, undefined],
-    ["shadow", false, undefined],
-    ["shadow", true, "new_allows"],
-    ["enforce", false, undefined],
-  ] as const)(
-    "%s keeps public-key trace rejection when new authorization allows=%s",
-    async (mode, allowTrace, parity) => {
-      migration.mode = mode;
-      const ctx: AuthorizationContext = {
-        principal: {
-          kind: "apiKey",
-          apiKeyId: "key",
-          userId: null,
-          isInAppAgentKey: false,
-          publicKey: "pk-lf-test",
-          scope: "PROJECT",
-          presentation: "publicKey",
-          organizations: [],
-          boundResource: { orgId: "org", projectId: "project" },
-        },
-        policies: allowTrace
-          ? [
-              {
-                id: "trace-policy",
-                tenantId: OrganizationId("org"),
-                roleId: SystemRoleId("ADMIN"),
-                actions: ["traces:create"],
-                resources: [ProjectId("project")],
-                effect: "ALLOW",
-              },
-            ]
-          : [],
-      };
-      shadowAuth.mockResolvedValue({
-        success: true,
-        scope: {
-          accessLevel: "scores",
-          projectId: "project",
-          orgId: "org",
-          apiKeyId: "key",
-          publicKey: "pk-lf-test",
-          plan: "cloud:hobby",
-          rateLimitOverrides: [],
-        },
-        ctx: mode === "legacy" ? undefined : ctx,
-      });
-      const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
-        method: "POST",
-        headers: { authorization: "Bearer pk-lf-test" },
-        body: {
-          batch: [
-            { id: "invalid-event", type: "trace-create" },
-            {
-              id: "trace-event",
-              timestamp: new Date().toISOString(),
-              type: "trace-create",
-              body: { id: "trace-id" },
-            },
-            {
-              id: "log-event",
-              timestamp: new Date().toISOString(),
-              type: "sdk-log",
-              body: { log: "test" },
-            },
-          ],
-        },
-      });
-
-      await handler(req, res);
-
-      expect(res._getStatusCode()).toBe(207);
-      expect(res._getJSONData()).toMatchObject({
-        successes: [],
-        errors: [
-          { id: "invalid-event", status: 401, error: "Access Scope Denied" },
-          { id: "trace-event", status: 401, error: "Access Scope Denied" },
+  it("rejects public-key trace events the policy context does not allow", async () => {
+    enforceAuth.mockResolvedValue({
+      success: true,
+      scope: {
+        projectId: "project",
+        orgId: "org",
+        apiKeyId: "key",
+        publicKey: "pk-lf-test",
+        plan: "cloud:hobby",
+        rateLimitOverrides: [],
+      },
+      ctx: projectContext({ actions: [], presentation: "publicKey" }),
+    });
+    const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+      method: "POST",
+      headers: { authorization: "Bearer pk-lf-test" },
+      body: {
+        batch: [
+          { id: "invalid-event", type: "trace-create" },
+          {
+            id: "trace-event",
+            timestamp: new Date().toISOString(),
+            type: "trace-create",
+            body: { id: "trace-id" },
+          },
+          {
+            id: "log-event",
+            timestamp: new Date().toISOString(),
+            type: "sdk-log",
+            body: { log: "test" },
+          },
         ],
-      });
-      expect(vi.mocked(processEventBatch).mock.calls[0][0]).not.toContainEqual(
-        expect.objectContaining({ id: "trace-event" }),
-      );
-      if (parity) {
-        expect(recordIncrement).toHaveBeenCalledWith(
-          "langfuse.authz.parity",
-          1,
-          expect.objectContaining({
-            action: "traces:create",
-            result: parity,
-            legacy_code: 401,
-          }),
-        );
-      } else {
-        expect(recordIncrement).not.toHaveBeenCalledWith(
-          "langfuse.authz.parity",
-          expect.anything(),
-          expect.anything(),
-        );
-      }
+      },
+    });
+
+    await handler(req, res);
+
+    expect(res._getStatusCode()).toBe(207);
+    expect(res._getJSONData()).toMatchObject({
+      successes: [],
+      errors: [
+        { id: "invalid-event", status: 401, error: "Access Scope Denied" },
+        { id: "trace-event", status: 401, error: "Access Scope Denied" },
+      ],
+    });
+    expect(vi.mocked(processEventBatch).mock.calls[0][0]).not.toContainEqual(
+      expect.objectContaining({ id: "trace-event" }),
+    );
+  });
+});
+
+describe("ingestion error responses", () => {
+  beforeEach(() => {
+    legacyIngestionGate.writeMode = "dual";
+    legacyIngestionGate.scoreOnlyCutoff = undefined;
+    enforceAuth.mockReset();
+    enforceAuth.mockResolvedValue({
+      success: true,
+      scope: {
+        projectId: "project",
+        orgId: "org",
+        apiKeyId: "key",
+        publicKey: "pk-lf-test",
+        plan: "cloud:hobby",
+        rateLimitOverrides: [],
+      },
+      ctx: projectContext(),
+    });
+    vi.mocked(processEventBatch).mockReset();
+  });
+
+  it("answers 503 with Retry-After when event processing is throttled", async () => {
+    vi.mocked(processEventBatch).mockRejectedValue(
+      new ServiceUnavailableError("S3 is throttling uploads", {
+        retryAfterSeconds: 7,
+      }),
+    );
+    const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+      method: "POST",
+      headers: { authorization: "Basic dGVzdDp0ZXN0" },
+      body: { batch: mixedBatch },
+    });
+
+    await handler(req, res);
+
+    expect(res._getStatusCode()).toBe(503);
+    expect(res.getHeader("Retry-After")).toBe("7");
+    expect(res._getJSONData()).toEqual({
+      error: "ServiceUnavailableError",
+      message: "S3 is throttling uploads",
+    });
+  });
+});
+
+describe("public flag on legacy trace writes", () => {
+  const trace = { id: "trace-id", name: "trace", public: true };
+
+  beforeEach(() => {
+    legacyIngestionGate.writeMode = "dual";
+    legacyIngestionGate.scoreOnlyCutoff = undefined;
+    enforceAuth.mockReset();
+    vi.mocked(processEventBatch).mockReset();
+    vi.mocked(processEventBatch).mockResolvedValue({
+      successes: [{ id: "trace-event", status: 201 }],
+      errors: [],
+    });
+  });
+
+  /** ingestedTrace posts the body with a key of the role and returns the trace handed to processing. */
+  async function ingestedTrace(
+    route: typeof handler,
+    role: "INGEST" | "APPLICATION" | "MEMBER",
+    body: Record<string, unknown>,
+  ) {
+    enforceAuth.mockResolvedValue({
+      success: true,
+      scope: {
+        projectId: "project",
+        orgId: "org",
+        apiKeyId: "key",
+        publicKey: "pk-lf-test",
+        plan: "cloud:hobby",
+        rateLimitOverrides: [],
+      },
+      ctx: projectContext({
+        actions: systemRoleAccessRights[role].policies.flatMap(
+          (policy): Action[] => policy.actions,
+        ),
+      }),
+    });
+    const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+      method: "POST",
+      headers: { authorization: "Basic dGVzdDp0ZXN0" },
+      body,
+    });
+
+    await route(req, res);
+
+    const [batch] = vi.mocked(processEventBatch).mock.calls[0];
+    return (batch[0] as { body: typeof trace }).body;
+  }
+
+  const batchBody = {
+    batch: [
+      {
+        id: "trace-event",
+        timestamp: "2026-10-01T00:00:00.000Z",
+        type: "trace-create",
+        body: trace,
+      },
+    ],
+  };
+
+  it.each([
+    ["/api/public/ingestion", handler, batchBody],
+    ["/api/public/traces", tracesHandler, trace],
+  ])("%s ignores the flag from an INGEST key", async (_path, route, body) => {
+    const ingested = await ingestedTrace(route, "INGEST", body);
+
+    expect(ingested.name).toBe("trace");
+    expect(ingested.public).toBeUndefined();
+  });
+
+  it.each([
+    ["/api/public/ingestion", "APPLICATION", handler, batchBody],
+    ["/api/public/ingestion", "MEMBER", handler, batchBody],
+    ["/api/public/traces", "APPLICATION", tracesHandler, trace],
+    ["/api/public/traces", "MEMBER", tracesHandler, trace],
+  ] as const)(
+    "%s keeps the flag from a key with role %s",
+    async (_path, role, route, body) => {
+      const ingested = await ingestedTrace(route, role, body);
+
+      expect(ingested.public).toBe(true);
     },
   );
 });

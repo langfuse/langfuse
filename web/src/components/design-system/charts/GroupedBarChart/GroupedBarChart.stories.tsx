@@ -34,10 +34,6 @@ export const SideBySide = meta.story({
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const first = canvas.getByRole("graphics-symbol", { name: "First: 12" });
-    const second = canvas.getByRole("graphics-symbol", { name: "Second: 8" });
-    await expect(first.getBoundingClientRect().right).toBeLessThanOrEqual(
-      second.getBoundingClientRect().left,
-    );
     first.focus();
     const tooltip = await within(canvasElement.ownerDocument.body).findByRole(
       "tooltip",

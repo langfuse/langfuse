@@ -7,9 +7,13 @@ vi.mock("../context/PlaygroundProvider", () => ({
     output: "customer-generated output",
     outputReasoning: "",
     outputJson: '{"secret":"customer-generated output"}',
+    outputError: null,
     addMessage: vi.fn(),
     outputToolCalls: [],
     scrollToMessage: vi.fn(),
+    handleSubmit: vi.fn(),
+    isStreaming: false,
+    hasContent: true,
   }),
 }));
 

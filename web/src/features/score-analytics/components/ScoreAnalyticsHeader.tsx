@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { ExternalLink } from "@langfuse/icons";
+import { SquareArrowOutUpRight } from "@langfuse/icons";
 import { ScoreCombobox, type ScoreOption } from "./charts/ScoreCombobox";
 import { ObjectTypeFilter } from "./charts/ObjectTypeFilter";
 import { TimeRangePicker } from "@/src/components/date-picker";
@@ -8,7 +8,7 @@ import {
   type TimeRange,
 } from "@/src/utils/date-range-utils";
 import { useAnalyticsUrlState } from "@/src/features/score-analytics/lib/analytics-url-state";
-import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 
 export interface ScoreAnalyticsHeaderProps {
@@ -65,7 +65,6 @@ export function ScoreAnalyticsHeader({
           onChange={setScore1}
           options={scoreOptions}
           placeholder="First score"
-          className="h-8 w-[200px]"
         />
         <ScoreCombobox
           value={urlState.score2}
@@ -74,7 +73,6 @@ export function ScoreAnalyticsHeader({
           placeholder="Second score"
           filterByDataType={compatibleScore2DataTypes}
           disabled={!urlState.score1}
-          className="h-8 w-[200px]"
         />
         <HoverCard
           content={
@@ -92,19 +90,16 @@ export function ScoreAnalyticsHeader({
                   className="text-primary inline-flex items-center gap-1 text-sm font-bold hover:underline"
                 >
                   Share feedback on GitHub Discussions
-                  <ExternalLink size="sm" />
+                  <SquareArrowOutUpRight size="sm" />
                 </a>
               </div>
             </div>
           }
         >
           {({ getTriggerProps }) => (
-            <Badge
-              color="yellow"
-              text="Beta Feature"
-              tabIndex={0}
-              {...getTriggerProps()}
-            />
+            <span tabIndex={0} {...getTriggerProps()} className="inline-flex">
+              <FeatureReleaseStatus status="beta" />
+            </span>
           )}
         </HoverCard>
       </div>
@@ -114,11 +109,12 @@ export function ScoreAnalyticsHeader({
 
       {/* Right: Filters */}
       <div className="flex items-center gap-2">
-        <ObjectTypeFilter
-          value={urlState.objectType}
-          onChange={setObjectType}
-          className="h-8 w-[140px]"
-        />
+        <div className="w-[140px]">
+          <ObjectTypeFilter
+            value={urlState.objectType}
+            onChange={setObjectType}
+          />
+        </div>
         <TimeRangePicker
           timeRange={timeRange}
           onTimeRangeChange={onTimeRangeChange}

@@ -2,7 +2,8 @@ import { fireEvent, render, screen } from "@testing-library/react";
 
 import { type Session } from "next-auth";
 
-import type * as EnvModule from "@/src/env.mjs";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
+
 import { MonitorsOnboarding } from "./MonitorsOnboarding";
 
 vi.mock(
@@ -16,40 +17,30 @@ vi.mock(
   }),
 );
 
+vi.mock("@/src/features/plan-locks/hooks", () => ({
+  useLock: (_id: string, { hasAccess }: { hasAccess: boolean }) => ({
+    state: hasAccess ? { kind: "open" } : { kind: "role" },
+    plan: "cloud:pro",
+    organizationId: "org-1",
+  }),
+}));
+
 const sessionMock = vi.hoisted(() => ({ data: null as Session | null }));
 vi.mock("next-auth/react", () => ({
   useSession: () => ({ data: sessionMock.data, status: "authenticated" }),
 }));
-const cloudRegion = vi.hoisted(() => ({
-  value: undefined as string | undefined,
-}));
-vi.mock("@/src/env.mjs", async (importOriginal) => {
-  const actual = await importOriginal<typeof EnvModule>();
-  return {
-    env: new Proxy(actual.env, {
-      get: (target, key) =>
-        key === "NEXT_PUBLIC_LANGFUSE_CLOUD_REGION"
-          ? cloudRegion.value
-          : Reflect.get(target, key),
-    }),
-  };
-});
-
-/** signIn sets the session user's admin flag and the deployment's Cloud region. */
-const signIn = ({ admin, region }: { admin: boolean; region?: string }) => {
-  sessionMock.data = {
-    expires: "1",
-    user: { admin, organizations: [] },
-  } as unknown as Session;
-  cloudRegion.value = region;
-};
-
 const PROJECT_ID = "proj_test123";
+
+/** signIn sets the session user's project role for PROJECT_ID. */
+const signIn = ({ role }: { role: "OWNER" | "VIEWER" }) => {
+  sessionMock.data = createSession({
+    organizations: [{ id: "org-1", role, projects: [{ id: PROJECT_ID }] }],
+  });
+};
 
 describe("MonitorsOnboarding", () => {
   afterEach(() => {
     sessionMock.data = null;
-    cloudRegion.value = undefined;
   });
 
   it("renders the splash header, step titles, and four CTAs", () => {
@@ -78,7 +69,7 @@ describe("MonitorsOnboarding", () => {
   });
 
   it("opens the new automation dialog locked to each clicked channel, without leaving the page", () => {
-    signIn({ admin: true });
+    signIn({ role: "OWNER" });
     render(<MonitorsOnboarding projectId={PROJECT_ID} hasCUDAccess={true} />);
 
     const cases: Array<{ label: RegExp; expected: string }> = [
@@ -97,7 +88,7 @@ describe("MonitorsOnboarding", () => {
   });
 
   it("disables the channel buttons for users who cannot create automations", () => {
-    signIn({ admin: false });
+    signIn({ role: "VIEWER" });
     render(<MonitorsOnboarding projectId={PROJECT_ID} hasCUDAccess={true} />);
 
     expect(
@@ -105,26 +96,8 @@ describe("MonitorsOnboarding", () => {
     ).toBeDisabled();
   });
 
-  it("hides the PagerDuty CTA from users who are not admins", () => {
-    signIn({ admin: false, region: "EU" });
-    render(<MonitorsOnboarding projectId={PROJECT_ID} hasCUDAccess={true} />);
-
-    expect(
-      screen.queryByRole("button", { name: /Connect PagerDuty/i }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("hides the PagerDuty CTA from admins on self-hosted instances", () => {
-    signIn({ admin: true });
-    render(<MonitorsOnboarding projectId={PROJECT_ID} hasCUDAccess={true} />);
-
-    expect(
-      screen.queryByRole("button", { name: /Connect PagerDuty/i }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("shows the PagerDuty CTA to Langfuse Cloud admins", () => {
-    signIn({ admin: true, region: "EU" });
+  it("shows the PagerDuty CTA without a Langfuse Cloud region", () => {
+    signIn({ role: "OWNER" });
     render(<MonitorsOnboarding projectId={PROJECT_ID} hasCUDAccess={true} />);
 
     const button = screen.getByRole("button", { name: /Connect PagerDuty/i });

@@ -25,8 +25,17 @@ const SCORE_COLUMNS = new Set([
   "trace_score_booleans",
 ]);
 
-function unsupportedFilterReason(filter: FilterState[number]) {
-  const suffix = "This filter will only be used to select a test observation.";
+const testSampleByTarget = {
+  [EvalTargetObject.EVENT]: "observation",
+  [EvalTargetObject.TRACE_TRANSCRIPT]: "trace",
+  [EvalTargetObject.SESSION_TRANSCRIPT]: "session",
+} as const;
+
+function unsupportedFilterReason(
+  filter: FilterState[number],
+  targetObject: keyof typeof testSampleByTarget,
+) {
+  const suffix = `This filter will only be used to select a test ${testSampleByTarget[targetObject]}.`;
   if (MEASURE_COLUMNS.has(filter.column)) {
     return `Evaluation rules can't filter by latency, cost, or tokens at the moment. ${suffix}`;
   }
@@ -39,9 +48,12 @@ function unsupportedFilterReason(filter: FilterState[number]) {
   return `Evaluation rules can't filter by ${label} at the moment. ${suffix}`;
 }
 
-export function classifySampleFiltersForRule(filter: FilterState) {
+export function classifySampleFiltersForRule(
+  filter: FilterState,
+  targetObject: keyof typeof testSampleByTarget = EvalTargetObject.EVENT,
+) {
   const validation = validateEvaluatorFiltersForTarget({
-    targetObject: EvalTargetObject.EVENT,
+    targetObject,
     filter,
   });
   const unsupportedIndexes = new Set(
@@ -53,7 +65,10 @@ export function classifySampleFiltersForRule(filter: FilterState) {
   for (const index of unsupportedIndexes) {
     const condition = filter[index];
     if (condition) {
-      unsupportedReasons.set(index, unsupportedFilterReason(condition));
+      unsupportedReasons.set(
+        index,
+        unsupportedFilterReason(condition, targetObject),
+      );
     }
   }
 

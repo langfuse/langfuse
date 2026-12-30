@@ -18,6 +18,12 @@ export const Checked = meta.story({
   },
 });
 
+export const Indeterminate = meta.story({
+  args: {
+    checked: "indeterminate",
+  },
+});
+
 export const Disabled = meta.story({
   args: {
     checked: true,

@@ -9,7 +9,8 @@ const mocks = vi.hoisted(() => ({
   generateTopicText: vi.fn(),
   generateTopicEmbeddings: vi.fn(),
 }));
-vi.mock("@langfuse/shared/src/server/topics/text", () => ({
+vi.mock("@langfuse/shared/src/server/topics/text", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   generateTopicText: mocks.generateTopicText,
 }));
 vi.mock(
@@ -21,9 +22,18 @@ vi.mock(
 );
 
 import {
+  createTopicFacet,
+  deleteTopicRule,
+  getTopicsModels,
   listTopicRules,
+  readTopicsModelSettings,
+  reconcileTopicsConnectionsForProject,
+  saveOrganizationTopicsSettings,
+  saveTopicRule,
   saveTopicsSetup,
+  setTopicRuleEnabled,
   setTopicsAutomaticProcessing,
+  writeTopicSummaries,
 } from "@langfuse/shared/topics/server";
 
 const pause = {
@@ -47,7 +57,7 @@ async function topicsProject(
       displaySecretKey: "...key",
     },
   });
-  const slot = (model: string) => ({ llmApiKeyId: connection.id, model });
+  const slot = (model: string) => ({ provider: connection.provider, model });
   await prisma.topicConfig.create({
     data: {
       projectId,
@@ -105,7 +115,220 @@ beforeEach(() => {
   mocks.generateTopicEmbeddings.mockReset();
 });
 
+it("creates a paused map and accepts only one concurrent edit of its revision", async () => {
+  const { projectId } = await topicsProject({ enabled: true });
+  const facet = await createTopicFacet({
+    projectId,
+    name: "Intent",
+    description: "",
+    prompt: "Identify the request.",
+  });
+  const rule = await saveTopicRule({
+    projectId,
+    facetIds: [facet.id],
+    enabled: false,
+  });
+  expect(rule.enabled).toBe(false);
+  const edits = await Promise.allSettled(
+    ["First", "Second"].map((name) =>
+      saveTopicRule({ ...rule, name, ifRevision: rule.updatedAt }),
+    ),
+  );
+  expect(edits.filter((result) => result.status === "fulfilled")).toHaveLength(
+    1,
+  );
+  expect(
+    edits.find((result) => result.status === "rejected")?.reason,
+  ).toMatchObject({ httpCode: 409 });
+  expect(await listTopicRules(projectId)).toMatchObject([{ enabled: false }]);
+
+  // A facet attachment can still hold the rule as it was before a resume.
+  await setTopicRuleEnabled(projectId, rule.id, true);
+  const saved = await saveTopicRule({ ...rule, name: "Renamed" });
+  expect(saved.enabled).toBe(true);
+});
+
 describe("saveTopicsSetup", () => {
+  it("pins managed models to the organization's keys even when a project shadows the provider", async () => {
+    const { projectId, setup, connection } = await topicsProject();
+    const { orgId } = await prisma.project.findUniqueOrThrow({
+      where: { id: projectId },
+    });
+    const settings = {
+      models: {
+        ...setup,
+        summary: { ...setup.summary, model: "managed-summary" },
+      },
+      maxSamplingRate: null,
+    };
+    modelsWork();
+    await expect(
+      saveOrganizationTopicsSettings(orgId, settings, null),
+    ).rejects.toThrow(/organization connection/i);
+    const key = await prisma.llmApiKeys.create({
+      data: {
+        organizationId: orgId,
+        provider: connection.provider,
+        adapter: connection.adapter,
+        secretKey: "org-key",
+        displaySecretKey: "...org",
+      },
+    });
+    await saveOrganizationTopicsSettings(orgId, settings, null);
+    await expect(saveTopicsSetup(projectId, setup)).rejects.toThrow(
+      /managed by your organization/i,
+    );
+    await prisma.topicConfig.delete({ where: { projectId } });
+    expect(await readTopicsModelSettings(projectId)).toMatchObject({
+      managedByOrganization: true,
+      enabled: null,
+      summary: settings.models.summary,
+    });
+    await saveTopicsSetup(projectId, settings.models);
+    await setTopicsAutomaticProcessing(projectId, { enabled: true });
+    const resolved = await getTopicsModels(projectId);
+    expect(resolved?.summary.connection.secretKey).toBe("org-key");
+    expect(resolved?.enabled).toBe(true);
+    await saveOrganizationTopicsSettings(
+      orgId,
+      {
+        ...settings,
+        models: {
+          ...settings.models,
+          summary: { ...setup.summary, model: "another-summary" },
+        },
+      },
+      null,
+    );
+    expect((await getTopicsModels(projectId))?.summary.model).toBe(
+      "another-summary",
+    );
+    await prisma.llmApiKeys.delete({ where: { id: key.id } });
+    expect(await getTopicsModels(projectId)).toBeNull();
+    expect(await readTopicsModelSettings(projectId)).toMatchObject({
+      managedByOrganization: true,
+      summary: null,
+    });
+  });
+
+  it("keeps Topics on and records the organization's embedding model when a project moves", async () => {
+    modelsWork();
+    const { projectId, setup, connection } = await topicsProject({
+      enabled: true,
+    });
+    const { orgId } = await createOrgProjectAndApiKey();
+    const orgConnection = (provider: string) =>
+      prisma.llmApiKeys.create({
+        data: {
+          organizationId: orgId,
+          provider,
+          adapter: connection.adapter,
+          secretKey: "org-key",
+          displaySecretKey: "...org",
+        },
+      });
+    await orgConnection(connection.provider);
+    const embeddingKey = await orgConnection("org-embeddings");
+    const embedding = {
+      provider: embeddingKey.provider,
+      model: "text-embedding-3-large",
+    };
+    await saveOrganizationTopicsSettings(
+      orgId,
+      { models: { ...setup, embedding }, maxSamplingRate: null },
+      null,
+    );
+    // The organization still manages models after its connection is deleted.
+    await prisma.llmApiKeys.delete({ where: { id: embeddingKey.id } });
+
+    await prisma.project.update({ where: { id: projectId }, data: { orgId } });
+    await reconcileTopicsConnectionsForProject(projectId);
+
+    expect(await storedConfig(projectId)).toMatchObject({
+      enabled: true,
+      ...clearedBlock,
+      embeddingModel: embedding.model,
+      embeddingLlmApiKeyId: null,
+    });
+  });
+
+  it("changes the embedding model of a project with topics only once its map rebuild is confirmed", async () => {
+    modelsWork();
+    const { projectId, setup, connection } = await topicsProject({
+      enabled: true,
+    });
+    const { orgId, name } = await prisma.project.findUniqueOrThrow({
+      where: { id: projectId },
+    });
+    const now = new Date().toISOString();
+    await writeTopicSummaries([
+      {
+        projectId,
+        facetId: randomUUID(),
+        facetVersion: 1,
+        traceId: randomUUID(),
+        sessionId: null,
+        environment: "production",
+        traceName: "assistant",
+        unitStartTime: now,
+        triggerType: "rule",
+        ruleIds: [],
+        executionId: null,
+        state: "complete",
+        summary: "Account access",
+        embedding: Array(1024).fill(0.1),
+        transcriptId: "test",
+        transcriptVersion: "test",
+        transcriptBytes: 0,
+        summaryModel: "gpt-6-luna",
+        embeddingModel: "text-embedding-3-small",
+        providedUsageDetails: {},
+        usageDetails: {},
+        providedCostDetails: {},
+        costDetails: {},
+        createdAt: now,
+        metadata: {},
+      },
+    ]);
+    await prisma.llmApiKeys.create({
+      data: {
+        organizationId: orgId,
+        provider: connection.provider,
+        adapter: connection.adapter,
+        secretKey: "org-key",
+        displaySecretKey: "...org",
+      },
+    });
+    const embedding = { ...setup.embedding, model: "text-embedding-3-large" };
+    const settings = {
+      models: { ...setup, embedding },
+      maxSamplingRate: null,
+    };
+
+    expect(await saveOrganizationTopicsSettings(orgId, settings, null)).toEqual(
+      { saved: false, projectsToRebuild: [name] },
+    );
+    expect((await getTopicsModels(projectId))?.embedding.model).toBe(
+      setup.embedding.model,
+    );
+
+    await saveOrganizationTopicsSettings(orgId, settings, null, {
+      rebuildMaps: true,
+    });
+    expect(await getTopicsModels(projectId)).toMatchObject({
+      enabled: true,
+      embedding: { model: embedding.model },
+    });
+    // The project now records the new model, so later saves need no confirmation.
+    expect(
+      await saveOrganizationTopicsSettings(
+        orgId,
+        { ...settings, maxSamplingRate: 0.5 },
+        null,
+      ),
+    ).toEqual({ saved: true, projectsToRebuild: [] });
+  });
+
   it("starts with automatic processing off on the first save", async () => {
     const { projectId, setup } = await topicsProject();
     await prisma.topicConfig.delete({ where: { projectId } });
@@ -186,9 +409,11 @@ describe("saveTopicsSetup", () => {
 
   it("keeps the rule's sampling rate", async () => {
     const { projectId, setup } = await topicsProject();
-    const { id: ruleId } = await saveTopicsSetup(projectId, setup);
+    const saved = await saveTopicsSetup(projectId, setup);
+    const ruleId = saved?.id;
     await setTopicsAutomaticProcessing(projectId, {
       enabled: false,
+      ruleId,
       sampling: 0.25,
     });
 
@@ -196,6 +421,74 @@ describe("saveTopicsSetup", () => {
 
     const [rule] = await listTopicRules(projectId);
     expect(rule?.sampling).toBe(0.25);
+  });
+
+  it("leaves every rule alone on a settings-only save with several rules", async () => {
+    const { projectId, setup } = await twoRuleProject();
+    const before = await listTopicRules(projectId);
+    const settingsOnly = { ...setup, facets: undefined, filter: undefined };
+
+    await expect(saveTopicsSetup(projectId, settingsOnly)).resolves.toBeNull();
+
+    expect(await listTopicRules(projectId)).toEqual(before);
+  });
+
+  it("adds a rule when setup runs again on a project with rules", async () => {
+    const { projectId, setup } = await twoRuleProject();
+
+    const created = await saveTopicsSetup(projectId, {
+      ...setup,
+      name: "Billing",
+    });
+
+    const rules = await listTopicRules(projectId);
+    expect(rules).toHaveLength(3);
+    expect(rules.find((rule) => rule.id === created?.id)?.name).toBe("Billing");
+  });
+});
+
+/** A saved setup plus a second, filtered rule with a lower sample rate. */
+async function twoRuleProject() {
+  const project = await topicsProject();
+  const first = await saveTopicsSetup(project.projectId, project.setup);
+  await saveTopicRule({
+    projectId: project.projectId,
+    name: "Support",
+    filter: [
+      {
+        column: "environment",
+        type: "stringOptions",
+        operator: "any of",
+        value: ["production"],
+      },
+    ],
+    facetIds: first?.facetIds.slice(0, 1) ?? [],
+    sampling: 0.5,
+  });
+  return project;
+}
+
+describe("saveTopicsSetup filter", () => {
+  it("keeps the rule's filter when a save omits it, as Configure Topics does", async () => {
+    const { projectId, setup } = await topicsProject();
+    const filter = [
+      {
+        column: "traceName",
+        type: "stringOptions" as const,
+        operator: "any of" as const,
+        value: ["rag.answer"],
+      },
+    ];
+    const saved = await saveTopicsSetup(projectId, { ...setup, filter });
+
+    await saveTopicsSetup(projectId, {
+      ...setup,
+      filter: undefined,
+      ruleId: saved?.id,
+    });
+
+    const [rule] = await listTopicRules(projectId);
+    expect(rule?.filter).toEqual(filter);
   });
 });
 
@@ -210,9 +503,10 @@ describe("setTopicsAutomaticProcessing", () => {
     const cacheKey = `langfuse:topics:processing-active:${projectId}`;
     await redis?.set(cacheKey, "0");
 
+    const ruleId = (await listTopicRules(projectId))[0]?.id;
     const { ruleBefore, ruleAfter } = await setTopicsAutomaticProcessing(
       projectId,
-      { enabled: true, sampling: 0.5 },
+      { enabled: true, ruleId, sampling: 0.5 },
     );
 
     expect(mocks.generateTopicText).toHaveBeenCalledTimes(2);
@@ -221,7 +515,7 @@ describe("setTopicsAutomaticProcessing", () => {
       enabled: true,
       ...clearedBlock,
     });
-    expect([ruleBefore.sampling, ruleAfter.sampling]).toEqual([1, 0.5]);
+    expect([ruleBefore?.sampling, ruleAfter?.sampling]).toEqual([1, 0.5]);
     expect(await redis?.get(cacheKey)).toBeNull();
   });
 
@@ -257,7 +551,7 @@ describe("setTopicsAutomaticProcessing", () => {
     });
   });
 
-  it("turns off and clears a pause without testing the models", async () => {
+  it("dismisses the notice without lifting a provider block or bypassing the next model test", async () => {
     modelsFail();
     const { projectId, setup } = await topicsProject({
       enabled: false,
@@ -270,15 +564,57 @@ describe("setTopicsAutomaticProcessing", () => {
     expect(mocks.generateTopicText).not.toHaveBeenCalled();
     expect(await storedConfig(projectId)).toMatchObject({
       enabled: false,
-      ...clearedBlock,
+      ...pause,
+      blockMessage: null,
     });
+    await expect(
+      setTopicsAutomaticProcessing(projectId, { enabled: true }),
+    ).rejects.toThrow("Invalid API key.");
+  });
+
+  it("writes sampling only to the named rule", async () => {
+    const { projectId } = await twoRuleProject();
+    const before = await listTopicRules(projectId);
+
+    await expect(
+      setTopicsAutomaticProcessing(projectId, {
+        enabled: false,
+        sampling: 0.1,
+      }),
+    ).rejects.toThrow("Choose the Topics rule");
+    await setTopicsAutomaticProcessing(projectId, { enabled: false });
+    expect(await listTopicRules(projectId)).toEqual(before);
+
+    await setTopicsAutomaticProcessing(projectId, {
+      enabled: false,
+      ruleId: before[1]?.id,
+      sampling: 0.1,
+    });
+    expect(
+      (await listTopicRules(projectId)).map((rule) => rule.sampling),
+    ).toEqual([before[0]?.sampling, 0.1]);
   });
 
   it("refuses before the setup was saved", async () => {
     const { projectId } = await topicsProject();
+    await prisma.topicConfig.delete({ where: { projectId } });
 
     await expect(
       setTopicsAutomaticProcessing(projectId, { enabled: true }),
     ).rejects.toThrow("Save the Topics setup");
+  });
+
+  it("turns on after the project's last map was deleted", async () => {
+    const { projectId, setup } = await topicsProject();
+    const saved = await saveTopicsSetup(projectId, setup);
+    await deleteTopicRule(projectId, saved!.id);
+    modelsWork();
+
+    await setTopicsAutomaticProcessing(projectId, { enabled: true });
+
+    expect(await storedConfig(projectId)).toMatchObject({
+      enabled: true,
+      ...clearedBlock,
+    });
   });
 });

@@ -5,10 +5,11 @@ import { Sheet, SheetPortal } from "@/src/components/ui/sheet";
 import { Drawer, DrawerContent, DrawerTitle } from "@/src/components/ui/drawer";
 import { Separator } from "@/src/components/ui/separator";
 import { type LayerName } from "@/src/context/LayerContext/layers";
-import { type LangfuseItemType } from "@/src/components/ItemBadge";
-import { type ListEntry } from "@/src/features/navigate-detail-pages";
+import { type LangfuseItemType } from "@/src/components/design-system/LangfuseEntityTypeIcon/LangfuseEntityTypeIcon.pure";
+import type { ListEntry } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { cn } from "@/src/utils/tailwind";
 import { memo, useCallback, useEffect, useState } from "react";
+import { ResizeEdgeBar } from "@/src/components/ui/ResizeEdgeBar";
 import { useRouter } from "next/router";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
 import { getPathnameWithoutBasePath } from "@/src/utils/api";
@@ -16,8 +17,9 @@ import { urlSearchParamsToQuery } from "@/src/utils/navigation";
 import { PeekTableStateProvider } from "@/src/components/table/peek/contexts/PeekTableStateProvider";
 import { PeekHeader } from "@/src/components/table/peek/PeekHeader";
 import { usePeekPanelState } from "@/src/components/table/peek/usePeekPanelState";
+import { usePageArea } from "@/src/context/PageAreaContext/PageAreaContext";
 import { shouldIgnoreOutsideInteraction } from "@/src/utils/outside-interaction";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 
 // Peek view-mode URL param (also cleared by usePeekNavigation on close). When
 // `expanded`, the desktop peek widens to viewport − sidebar — shareable + back-able.
@@ -26,7 +28,7 @@ const PEEK_VIEW_EXPANDED = "expanded";
 
 type PeekViewItemType = Extract<
   LangfuseItemType,
-  "TRACE" | "DATASET_ITEM" | "RUNNING_EVALUATOR" | "EVALUATOR"
+  "TRACE" | "SESSION" | "DATASET_ITEM" | "RUNNING_EVALUATOR" | "EVALUATOR"
 >;
 
 /**
@@ -82,8 +84,11 @@ type TablePeekViewProps = Pick<
   | "isV4"
 > & {
   title?: string;
+  /** Replaces the entity icon immediately before the title. */
+  titleTabs?: React.ComponentProps<typeof PeekHeader>["titleTabs"];
   defaultWidthTarget?: HTMLElement | null;
   widthStorageKey?: string;
+  maxWidthPx?: number;
   /**
    * Item-specific header actions (star / publish / delete …), shared with the
    * full detail page so the peek and the page expose the same controls.
@@ -101,12 +106,19 @@ type TablePeekViewProps = Pick<
   /**
    * The content to display in the peek view.
    */
-  children: React.ReactNode;
+  /** A render callback takes ownership of the header as well as the body. */
+  children:
+    | React.ReactNode
+    | ((
+        headerProps: React.ComponentProps<typeof PeekHeader>,
+      ) => React.ReactNode);
   /**
    * Optional footer content to display at the bottom of the peek view.
    * Useful for navigation controls or contextual actions.
    */
   footer?: React.ReactNode;
+  /** Optional strip above the header, e.g. naming the list the item belongs to. */
+  banner?: React.ReactNode;
 };
 
 // Shared DataTable selection controls live outside the peek but must never
@@ -134,6 +146,7 @@ const TOAST_LAYER: LayerName = "toast";
  * All checks run against the pointer event's `target`, not
  * `document.activeElement` — `onPointerDownOutside` fires on pointer-down,
  * before focus has moved to the clicked element.
+ * @internal
  */
 export const shouldKeepPeekOpenOnOutsideInteraction = (
   target: EventTarget | null,
@@ -190,7 +203,9 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
   // replace (not push) so toggling expand/collapse doesn't spam history.
   const setExpanded = useCallback(
     (expanded: boolean) => {
-      const params = new URLSearchParams(window.location.search);
+      const params = new URLSearchParams(
+        new URL(router.asPath, window.location.origin).search,
+      );
       const currentlyExpanded =
         params.get(PEEK_VIEW_PARAM) === PEEK_VIEW_EXPANDED;
       // No-op when the flag already matches: skip the redundant shallow
@@ -239,6 +254,7 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
     ),
   });
   const ignoredSelectors = props.peekEventOptions?.ignoredSelectors ?? [];
+  const pageArea = usePageArea();
 
   // Gate the first render on mount so we never paint the desktop sheet before
   // `useIsHandheld` resolves (which would flash the wrong shell on a mobile
@@ -256,6 +272,8 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
     preventDefault: () => void;
   }) => {
     if (
+      (typeof router.query.sessionPeek === "string" &&
+        document.querySelector("[data-session-trace-peek]") !== null) ||
       shouldKeepPeekOpenOnOutsideInteraction(event.target, ignoredSelectors)
     ) {
       event.preventDefault();
@@ -266,6 +284,14 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
     // Open is driven by row clicks / detail-page navigation; we only react to
     // close requests (Escape, swipe-down, click-outside, the close button).
     if (open) return;
+    // Hidden with the page, there is nothing on screen to dismiss.
+    if (pageArea.isHidden) return;
+    // A stale URL parameter alone must not block dismissal.
+    if (
+      typeof router.query.sessionPeek === "string" &&
+      document.querySelector("[data-session-trace-peek]") !== null
+    )
+      return;
     props.closePeek();
   };
 
@@ -278,27 +304,27 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
   const expandPeek = props.expandPeek;
   const openInNewTab = expandPeek ? () => expandPeek(true) : undefined;
 
-  const header = (
-    <PeekHeader
-      itemType={props.itemType}
-      title={resolvedTitle}
-      itemId={itemId}
-      detailNavigationKey={props.detailNavigationKey}
-      resolveDetailNavigationPath={props.resolveDetailNavigationPath}
-      actions={props.actions}
-      actionsMenu={props.actionsMenu}
-      expand={
-        isHandheld || props.hideExpandToggle
-          ? undefined
-          : {
-              isExpanded: panel.isExpanded,
-              onToggle: panel.toggleExpanded,
-            }
-      }
-      openInNewTab={openInNewTab}
-      onClose={props.closePeek}
-    />
-  );
+  const headerProps: React.ComponentProps<typeof PeekHeader> = {
+    itemType: props.itemType,
+    title: resolvedTitle,
+    titleTabs: props.titleTabs,
+    itemId,
+    detailNavigationKey: props.detailNavigationKey,
+    resolveDetailNavigationPath: props.resolveDetailNavigationPath,
+    actions: props.actions,
+    actionsMenu: props.actionsMenu,
+    expand:
+      isHandheld || props.hideExpandToggle
+        ? undefined
+        : {
+            isExpanded: panel.isExpanded,
+            onToggle: panel.toggleExpanded,
+          },
+    openInNewTab,
+    onClose: props.closePeek,
+  };
+  const header =
+    typeof children === "function" ? null : <PeekHeader {...headerProps} />;
 
   const content = (
     <div className="flex max-h-full min-h-0 flex-1 flex-col overflow-hidden">
@@ -306,7 +332,7 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
         className="flex-1 overflow-auto"
         key={preserveContentAcrossItems ? undefined : itemId}
       >
-        {children}
+        {typeof children === "function" ? children(headerProps) : children}
       </div>
       {footer && (
         <>
@@ -337,6 +363,12 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
               but give portaled child dialogs the same non-modal host as desktop. */}
           <Sheet open={!!itemId} onOpenChange={handleOpenChange} modal={false}>
             <DrawerContent
+              data-peek-content=""
+              style={
+                props.maxWidthPx !== undefined
+                  ? { maxWidth: props.maxWidthPx, marginLeft: "auto" }
+                  : undefined
+              }
               portalLayer="modal"
               size="full"
               className="min-h-screen-with-banner top-[calc(var(--banner-offset)+10px)] bottom-0 gap-0 p-0"
@@ -347,6 +379,7 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
               <div className="flex w-full shrink-0 items-center justify-center pt-2 pb-1">
                 <div className="bg-muted h-1.5 w-12 rounded-full" />
               </div>
+              {props.banner}
               {header}
               {content}
             </DrawerContent>
@@ -360,7 +393,12 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
             <SheetPrimitive.Content
               aria-describedby={undefined}
               data-peek-content=""
-              style={panel.panelStyle}
+              style={{
+                ...panel.panelStyle,
+                ...(props.maxWidthPx !== undefined
+                  ? { maxWidth: props.maxWidthPx, minWidth: 0 }
+                  : {}),
+              }}
               onPointerDownOutside={preventDismissOnKeptOpen}
               onInteractOutside={preventDismissOnKeptOpen}
               // Never close because focus moved out (e.g. into a portaled
@@ -371,7 +409,7 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
                 // No overflow-hidden here: the resize handle straddles the left
                 // edge (overhangs onto the table) so it's grabbable from either
                 // side. The body clips its own content instead.
-                "bg-modal top-banner-offset h-screen-with-banner fixed right-0 bottom-0 flex max-h-full min-h-0 max-w-none flex-col gap-0 border-l",
+                "bg-modal top-banner-offset h-screen-with-banner fixed right-0 bottom-0 border-section flex max-h-full min-h-0 max-w-none flex-col gap-0 border-l",
                 // Soft shadow cast leftward (toward the table) to lift the peek
                 // off the content behind it. Token-backed so it stays a DARK
                 // cast in both modes: foreground is near-black in light mode,
@@ -380,34 +418,27 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
                 "shadow-[-12px_0_32px_-16px_hsl(var(--foreground)/0.3)] dark:shadow-[-12px_0_32px_-16px_hsl(var(--background)/0.3)]",
                 "data-[state=open]:animate-in data-[state=open]:slide-in-from-right data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right data-[state=closed]:duration-100 data-[state=open]:duration-100",
                 "has-[[data-peek-layout=review-navigation]]:min-w-[min(1120px,var(--peek-max-width))] has-[[data-peek-layout=review]]:min-w-[min(800px,var(--peek-max-width))]",
+                // The panel portals out of the page, so it hides with it
+                // explicitly.
+                pageArea.isHidden && "hidden",
                 panel.isResizing && "select-none",
               )}
             >
               <SheetPrimitive.Title className="sr-only">
                 {resolvedTitle}
               </SheetPrimitive.Title>
+              {props.banner}
               {header}
               {content}
               {/* Rendered last so it is not the dialog's initial focus target.
-                  It STRADDLES the left edge (−4px onto the table … +8px inside)
+                  It STRADDLES the left edge (6px onto the table, 6px inside)
                   so it's an easy, grabbable target from either side; absolutely
                   positioned, so DOM order doesn't affect its placement. */}
               <div
                 {...panel.resizeHandleProps}
-                className="group/resize absolute inset-y-0 -left-1 z-20 flex w-3 cursor-ew-resize touch-none justify-center focus-visible:outline-hidden"
+                className="group/resize absolute inset-y-0 -left-1.5 z-20 flex w-3 cursor-ew-resize touch-none justify-center focus-visible:outline-hidden"
               >
-                <div
-                  aria-hidden="true"
-                  className={cn(
-                    // Sits on the panel's left edge; subtle at rest, clearer on
-                    // hover/drag (neutral, no brand accent — cursor signals it).
-                    "h-full w-1 rounded-full transition-colors",
-                    "group-hover/resize:bg-muted-foreground/40 group-focus-visible/resize:bg-muted-foreground/50",
-                    panel.isResizing
-                      ? "bg-muted-foreground/60"
-                      : "bg-transparent",
-                  )}
-                />
+                <ResizeEdgeBar isResizing={panel.isResizing} />
               </div>
             </SheetPrimitive.Content>
           </SheetPortal>

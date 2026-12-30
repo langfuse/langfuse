@@ -3,7 +3,7 @@ import { type FilterState, type TimeFilter } from "@langfuse/shared";
 import { type views, type ViewVersion } from "@langfuse/shared/query";
 import { type z } from "zod";
 import { api } from "@/src/utils/api";
-import { useMetadataValueOptions } from "@/src/features/events";
+import { useMetadataValueOptions } from "@/src/features/events/hooks/useMetadataValueOptions";
 import {
   getMetricsColumnsWithCustomSelect,
   getMetricsFilterColumns,
@@ -102,6 +102,7 @@ export function ConnectedMetricsFilterBuilder({
       view={view}
       filters={filters}
       onChange={onChange}
+      layout="indented"
       {...data}
     />
   );
@@ -150,8 +151,8 @@ export function useMetricsFilterBuilderData({
     { projectId, startTimeFilter, columns: slowEventsFilterOptionsColumns },
     { ...v2FilterOptionsQueryConfig, enabled: !isV1 },
   );
-  const datasets = api.datasets.allDatasetMeta.useQuery(
-    { projectId },
+  const datasets = api.datasets.allNamesAndIds.useQuery(
+    { projectId, recentFirst: false },
     { enabled: !isV1 },
   );
   const { metadataValueOptions, onMetadataKeyChange } = useMetadataValueOptions(
@@ -172,6 +173,7 @@ export function useMetricsFilterBuilderData({
       evaluatorOptions: evaluatorNameOptions,
     });
     return {
+      observedFilterOptions: undefined,
       columns: getMetricsFilterColumns(params),
       columnsWithCustomSelect: getMetricsColumnsWithCustomSelect(params),
       stringObjectValueOptions: undefined,
@@ -189,6 +191,7 @@ export function useMetricsFilterBuilderData({
     ),
   });
   return {
+    observedFilterOptions: eventsFilterOptions.data,
     columns: getMetricsFilterColumns(params),
     columnsWithCustomSelect: getMetricsColumnsWithCustomSelect(params),
     stringObjectValueOptions: metadataValueOptions,

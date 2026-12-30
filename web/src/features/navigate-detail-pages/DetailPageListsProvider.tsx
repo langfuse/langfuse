@@ -9,6 +9,7 @@ import React, {
 
 export const detailPageListKeys = {
   traces: "traces",
+  sessionTraces: "session-traces",
   observations: "observations",
   events: "events",
   sessions: "sessions",
@@ -21,6 +22,12 @@ export type ListEntry<
   id: string;
   /** URL query params applied when navigating to this entry (see usePeekNavigation). */
   params?: TParams;
+  /**
+   * When a list contains more than one distinct value, J/K and the arrows
+   * move to the next value instead of the adjacent row. A single value keeps
+   * row steps. Never serialized into URLs.
+   */
+  navigationGroup?: string;
   /** Arbitrary per-entry data for consumers; never serialized into URLs. */
   meta?: Record<string, unknown>;
 };
@@ -45,7 +52,9 @@ interface ListContextType {
   ) => void;
 }
 
-const DetailPageLists = createContext<ListContextType | undefined>(undefined);
+export const DetailPageLists = createContext<ListContextType | undefined>(
+  undefined,
+);
 
 export function useDetailPageLists(): ListContextType {
   const context = useContext(DetailPageLists);

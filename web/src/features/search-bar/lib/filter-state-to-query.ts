@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable no-nested-ternary */
 // Reverse adapter: flat Langfuse `FilterState` (+ full-text searchQuery and
 // searchType scopes) → query text.
@@ -25,6 +26,11 @@ import {
   type FieldRegistry,
 } from "./fields";
 import { serialize } from "./langQ";
+import {
+  isNumericMetadataLiteral,
+  metadataNumberLiteral,
+  numericMetadataEquality,
+} from "./number-literal";
 import { quoteIfNeeded } from "./quoting";
 import { supportsFilterTarget, targetReference } from "./targeting";
 
@@ -77,6 +83,11 @@ const STRING_OP_SYMBOL: Record<string, FilterNode["op"]> = {
   "ends with": "$",
 };
 
+/**
+ * One filter as its query-text node (`metadata.attempt:>2`,
+ * `-level:ERROR`), or null when the bar has no form for it on `registry`;
+ * the caller reports a null as skipped and preserves the filter.
+ */
 function lowerSingle(
   filter: FilterState[number],
   registry: FieldRegistry,
@@ -220,14 +231,42 @@ function lowerSingle(
       }
       const op = STRING_OP_SYMBOL[filter.operator];
       if (op === undefined) return null;
-      // Mirror the `string` carve-out: metadata only supports
-      // exact/contains/starts/ends (no contains-default ambiguity), so equality
-      // reads as the bare `metadata.key:value` the user typed and the README
-      // documents — not the explicit `metadata.key:=value` `exact` would emit.
-      if (op === "exact") return filterNode(key, "=", [filter.value]);
+      // Equality is written `metadata.k:=v`. On a view that compares
+      // metadata numbers, a value that reads as a number is quoted
+      // (`metadata.k:="2"`) so it reparses as text equality.
+      if (op === "exact") {
+        const node = filterNode(key, op, [filter.value]);
+        return isNumericMetadataLiteral(
+          registry.resolveField(key),
+          filter.value,
+        )
+          ? { ...node, quoted: true }
+          : node;
+      }
       return filterNode(key, op, [filter.value]);
     }
     case "numberObject": {
+      if (
+        registry.numericMetadata &&
+        registry.columnIdOf(filter.column) === "metadata"
+      ) {
+        // Numeric `=` is written `metadata.k:=2`, which reads back as a number
+        // only for a plain decimal literal; any other number (`1e+21`) has no
+        // bar form and stays with the sidebar (skipped).
+        if (filter.operator === "=") {
+          const text = String(filter.value);
+          return metadataNumberLiteral(text) === null
+            ? null
+            : filterNode(`metadata.${quoteIfNeeded(filter.key)}`, "exact", [
+                text,
+              ]);
+        }
+        return filterNode(
+          `metadata.${quoteIfNeeded(filter.key)}`,
+          filter.operator,
+          [String(filter.value)],
+        );
+      }
       const path = scorePathOf(filter.column, filter.key, registry);
       if (path === null) return null;
       const op = filter.operator === "=" ? "=" : filter.operator;
@@ -240,9 +279,22 @@ function lowerSingle(
       return filter.operator === "<>" ? negate(node) : node;
     }
     case "categoryOptions": {
-      const path = scorePathOf(filter.column, filter.key, registry);
+      const namespace = Object.entries(
+        registry.keyedOptionNamespaces ?? {},
+      ).find(([, column]) => column === filter.column)?.[0];
+      const path = namespace
+        ? `${namespace}.${quoteIfNeeded(filter.key)}`
+        : scorePathOf(filter.column, filter.key, registry);
       if (path === null || filter.value.length === 0) return null;
-      const node = filterNode(path, "=", filter.value);
+      const displayValueByFilterValue =
+        registry.keyedOptionMaps?.[filter.column]?.[filter.key]
+          ?.displayValueByFilterValue;
+      const values = displayValueByFilterValue
+        ? filter.value.map(
+            (value) => displayValueByFilterValue.get(value) ?? value,
+          )
+        : filter.value;
+      const node = filterNode(path, "=", values);
       return filter.operator === "none of" ? negate(node) : node;
     }
     case "null": {
@@ -446,7 +498,13 @@ function normalizeFilterValues(
   ) {
     op = "=";
   }
-  const values = normalizeValuesFor(ref, f.values, scoreTypes);
+  // A metadata comparison or unquoted numeric equality lowers its value to a
+  // number (`>2.0` reads back `>2`, `:2.0` reads back `:=2`).
+  const values =
+    ref.type === "metadata" &&
+    (op in INVERTED_COMPARISON || numericMetadataEquality(ref, f) !== null)
+      ? f.values.map(normalizeNumberString)
+      : normalizeValuesFor(ref, f.values, scoreTypes);
   return { ...f, op, values };
 }
 
@@ -455,7 +513,12 @@ function normalizeFilterValues(
 // `:` is contains and `:=` is exact, two different ops — as is datetime, which
 // has only comparison forms.
 function exactEqualsBareForm(ref: FieldRef): boolean {
-  if (ref.type === "metadata" || ref.type === "scores") return true;
+  if (
+    ref.type === "metadata" ||
+    ref.type === "scores" ||
+    ref.type === "keyedOptions"
+  )
+    return true;
   if (ref.type === "field") {
     const k = ref.field.kind;
     return (

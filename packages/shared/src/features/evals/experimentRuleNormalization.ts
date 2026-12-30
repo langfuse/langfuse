@@ -1,9 +1,6 @@
 import type { FilterState } from "../../types";
 import { eventsEvalFilterColumns } from "./spanFilters";
-import {
-  EvalTargetObject,
-  type EvalTargetObject as EvalTargetObjectType,
-} from "./types";
+import { EvalTargetObject, isTranscriptTargetObject } from "./types";
 
 const EXPERIMENT_ROOT_FILTER_COLUMN = "isExperimentItemRootSpan";
 
@@ -22,9 +19,11 @@ const experimentRootFilter = {
 };
 
 export function isExperimentEvaluationRule(params: {
-  targetObject: EvalTargetObjectType;
+  targetObject: EvalTargetObject;
   filter: FilterState;
 }) {
+  // Transcript rules keep their target, even with an experiment root filter.
+  if (isTranscriptTargetObject(params.targetObject)) return false;
   return (
     params.targetObject === EvalTargetObject.EXPERIMENT ||
     params.filter.some(
@@ -66,10 +65,17 @@ function normalizeEventFilterColumns(filter: FilterState): FilterState {
   });
 }
 
-export function normalizeEvaluationRuleTarget(params: {
-  targetObject: EvalTargetObjectType;
+export function normalizeEvaluationRuleTarget<
+  TTargetObject extends EvalTargetObject,
+>(params: {
+  targetObject: TTargetObject;
   filter: FilterState;
-}) {
+}): {
+  targetObject: TTargetObject | typeof EvalTargetObject.EVENT;
+  filter: FilterState;
+} {
+  if (isTranscriptTargetObject(params.targetObject)) return params;
+
   const normalizedParams =
     params.targetObject === EvalTargetObject.EVENT ||
     params.targetObject === EvalTargetObject.EXPERIMENT

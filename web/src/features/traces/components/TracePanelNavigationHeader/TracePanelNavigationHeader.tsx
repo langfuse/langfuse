@@ -1,4 +1,5 @@
-/* eslint-disable no-nested-ternary, @typescript-eslint/no-deprecated, @typescript-eslint/no-use-before-define -- Legacy UI usage retained during migration to design-system components. */
+/* oxlint-disable typescript/no-deprecated -- Retained for legacy dropdown compatibility. */
+/* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define -- Legacy UI usage retained during migration to design-system components. */
 /**
  * NavigationHeader - Responsive search and controls for the navigation panel
  *
@@ -16,14 +17,9 @@ import { useSelection } from "@/src/features/traces/contexts/SelectionProvider";
 import { useTraceData } from "@/src/features/traces/contexts/TraceDataProvider";
 import { useTraceGraphData } from "@/src/features/traces/contexts/TraceGraphDataProvider";
 import { type GraphUnavailableReason } from "@/src/features/traces/fns/graphAvailability";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { Command, CommandInput } from "@/src/components/ui/command";
 import { Button } from "@/src/components/ui/button";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import {
   ChevronDown,
@@ -50,9 +46,9 @@ import {
 } from "../TraceSettingsDropdown";
 import { TracePanelNavigationButton } from "./components/TracePanelNavigationButton";
 import { useDesktopLayoutContextOptional } from "../TraceLayoutDesktop";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useTraceAnalyticsDimensions } from "@/src/features/traces/hooks/useTraceAnalyticsDimensions";
-import { useElementSize } from "@/src/hooks/useElementSize";
+import { useElementSize } from "@/src/hooks/useElementSize.pure";
 
 interface TracePanelNavigationHeaderProps {
   isPanelCollapsed: boolean;
@@ -97,11 +93,11 @@ function TracePanelNavigationHeaderLoading({
             />
           </div>
           <div className="col-start-2 row-start-1 flex h-7 min-w-0 items-center px-2">
-            <Skeleton className="h-3 w-16" />
+            <div className="bg-skeleton h-3 w-16 rounded-md" />
           </div>
           <div className={toolsSlotClassName}>
-            <Skeleton className="size-7 rounded-md" />
-            <Skeleton className="ml-2 h-7 w-56 rounded-md" />
+            <div className="bg-skeleton size-7 rounded-md" />
+            <div className="bg-skeleton ml-2 h-7 w-56 rounded-md" />
           </div>
         </div>
       </div>
@@ -135,6 +131,7 @@ function TracePanelNavigationHeaderExpanded({
     isGraphViewAvailable,
     graphAvailability,
     isLoading: isGraphLoading,
+    isError: isGraphError = false,
   } = useTraceGraphData();
   const [viewMode, setViewMode] = useQueryParam("view", StringParam);
   const capture = usePostHogClientCapture();
@@ -189,11 +186,12 @@ function TracePanelNavigationHeaderExpanded({
     analyticsDimensions,
   ]);
 
-  // Hold the Graph segment while its query loads, else it vanishes and returns
-  // on every trace switch. Stale ?view=graph then falls back to tree.
-  const graphResolved = isGraphViewAvailable || isGraphLoading;
+  // Hold the Graph segment while its query loads or renders an inline error,
+  // else it vanishes and returns on every trace switch. Stale ?view=graph then
+  // falls back to tree.
+  const graphResolved = isGraphViewAvailable || isGraphLoading || isGraphError;
   const graphDisabledReason =
-    graphAvailability.available || isGraphLoading
+    graphAvailability.available || isGraphLoading || isGraphError
       ? undefined
       : GRAPH_UNAVAILABLE_COPY[graphAvailability.reason];
   const activeView: TraceViewMode =
@@ -232,7 +230,7 @@ function TracePanelNavigationHeaderExpanded({
     <div
       key="search"
       className={cn(
-        "@max-[299px]/navheader:bg-background @max-[299px]/navheader:focus-within:border-ring @max-[299px]/navheader:focus-within:ring-ring/30 relative col-start-2 row-start-1 min-w-0 @max-[299px]/navheader:col-span-3 @max-[299px]/navheader:col-start-1 @max-[299px]/navheader:row-start-2 @max-[299px]/navheader:ml-1 @max-[299px]/navheader:rounded-md @max-[299px]/navheader:border @max-[299px]/navheader:shadow-xs @max-[299px]/navheader:focus-within:ring-2 @max-[299px]/navheader:[&>div]:p-0",
+        "@max-[299px]/navheader:bg-background @max-[299px]/navheader:focus-within:border-foreground/40 @max-[299px]/navheader:focus-within:ring-foreground/10 relative col-start-2 row-start-1 min-w-0 @max-[299px]/navheader:col-span-3 @max-[299px]/navheader:col-start-1 @max-[299px]/navheader:row-start-2 @max-[299px]/navheader:ml-1 @max-[299px]/navheader:rounded-md @max-[299px]/navheader:border @max-[299px]/navheader:border-1x @max-[299px]/navheader:shadow-xs @max-[299px]/navheader:focus-within:ring-3 @max-[299px]/navheader:[&>div]:p-0",
         isDetailPanelCollapsed && "pl-1",
       )}
     >
@@ -418,16 +416,16 @@ function ViewModeSwitch({
             the user has to understand. */}
         <Tabs.Trigger value="timeline" label="Timeline" />
         {graphDisabledReason ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
+          <Tooltip label={graphDisabledReason}>
+            {({ getTriggerProps }) => (
               <span
+                {...getTriggerProps()}
                 tabIndex={0}
                 className="focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-hidden"
               >
                 <Tabs.Trigger value="graph" disabled label="Graph" />
               </span>
-            </TooltipTrigger>
-            <TooltipContent>{graphDisabledReason}</TooltipContent>
+            )}
           </Tooltip>
         ) : (
           <Tabs.Trigger value="graph" label="Graph" />

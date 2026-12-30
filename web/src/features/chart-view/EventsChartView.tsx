@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { type FilterState } from "@langfuse/shared";
+import { type AgentScope, type FilterState } from "@langfuse/shared";
 import { api } from "@/src/utils/api";
 import { type ChartViewConfig } from "./types";
 import { buildChartQuery, rowsToDataPoints } from "./lib/buildChartQuery";
@@ -7,7 +7,7 @@ import { chartConfigToWidgetInput } from "./lib/chartConfigToWidget";
 import { toChartFilters } from "./lib/chartFilterCompatibility";
 import { ChartViewPanel } from "./components/ChartViewPanel";
 import { AddToDashboardButton } from "./components/AddToDashboardButton";
-import { useHasProjectAccess } from "@/src/features/rbac";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 /**
  * Production chart view for the v4 events table. Builds the observations
  * aggregate query from the same filters + time window the table is showing,
@@ -17,6 +17,7 @@ import { useHasProjectAccess } from "@/src/features/rbac";
  */
 export function EventsChartView({
   projectId,
+  agentScope,
   filterState,
   fromTimestamp,
   toTimestamp,
@@ -24,6 +25,7 @@ export function EventsChartView({
   onConfigChange,
 }: {
   projectId: string;
+  agentScope?: AgentScope;
   filterState: FilterState;
   fromTimestamp: Date;
   toTimestamp: Date;
@@ -47,7 +49,12 @@ export function EventsChartView({
   const validRange = fromTimestamp < toTimestamp;
 
   const queryResult = api.dashboard.executeQuery.useQuery(
-    { projectId, query, version: "v2" },
+    {
+      projectId,
+      query,
+      version: "v2",
+      ...(agentScope ? { agentScope } : {}),
+    },
     {
       enabled: validRange,
       meta: { silentHttpCodes: [412, 422] },
@@ -86,7 +93,8 @@ export function EventsChartView({
       isLoading={validRange && queryResult.isPending && !queryResult.isError}
       error={error}
       chartActions={
-        canManageDashboards && (
+        canManageDashboards &&
+        !agentScope && (
           <AddToDashboardButton
             projectId={projectId}
             widgetInput={widgetInput}

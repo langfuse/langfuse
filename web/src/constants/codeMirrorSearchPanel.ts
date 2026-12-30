@@ -130,6 +130,9 @@ const searchPanelTheme = EditorView.theme({
     outline: "none",
     cursor: "pointer",
   },
+  ".cm-panel.cm-search input[type=checkbox]:hover:not(:disabled)": {
+    borderColor: "hsl(var(--control-fill))",
+  },
   "&.cm-keyboard-navigation .cm-panel.cm-search input[type=checkbox]:focus": {
     outline: "2px solid hsl(var(--ring))",
     outlineOffset: "2px",
@@ -139,12 +142,12 @@ const searchPanelTheme = EditorView.theme({
     backgroundColor: "hsl(var(--control-fill))",
   },
   ".cm-panel.cm-search input[type=checkbox]:checked::after": {
-    width: "12px",
-    height: "12px",
+    width: "14px",
+    height: "14px",
     backgroundColor: "hsl(var(--primary-foreground))",
     content: "''",
     maskImage:
-      "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M20 6 9 17l-5-5' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\")",
+      "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M3.5 7.25 6 9.75l4.5-5.5' fill='none' stroke='black' stroke-width='1.17' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\")",
     maskPosition: "center",
     maskRepeat: "no-repeat",
     maskSize: "contain",

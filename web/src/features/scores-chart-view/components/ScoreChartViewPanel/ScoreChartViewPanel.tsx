@@ -7,12 +7,13 @@ import {
   Loader2,
 } from "@langfuse/icons";
 import { type DashboardWidgetChartType } from "@langfuse/shared/src/db";
-import type { DataPoint } from "@/src/features/widgets";
+import type { DataPoint } from "@/src/features/widgets/chart-library/chart-props";
 import { Button } from "@/src/components/ui/button";
 
 // Chart type picker is view-agnostic (only depends on `DashboardWidgetChartType`),
 // so it's reused as-is rather than duplicated.
-import { ChartTypePicker, ChartCanvas } from "@/src/features/chart-view";
+import { ChartTypePicker } from "@/src/features/chart-view/components/ConfigControls";
+import { ChartCanvas } from "@/src/features/chart-view/components/ChartCanvas";
 import { type AggregationFn } from "@/src/features/chart-view/types";
 import { isTimeSeriesChartType } from "@/src/features/chart-view/vocab";
 import {
@@ -46,7 +47,6 @@ export const ScoreChartViewPanel = React.memo(function ScoreChartViewPanel({
   data,
   isLoading = false,
   error = null,
-  emptyMessage,
   chartActions,
 }: {
   config: ScoreChartViewConfig;
@@ -54,7 +54,6 @@ export const ScoreChartViewPanel = React.memo(function ScoreChartViewPanel({
   data: DataPoint[];
   isLoading?: boolean;
   error?: string | null;
-  emptyMessage?: string;
   /** Right-aligned actions next to the chart subtitle (e.g. "Add to dashboard"). */
   chartActions?: React.ReactNode;
 }) {
@@ -112,9 +111,7 @@ export const ScoreChartViewPanel = React.memo(function ScoreChartViewPanel({
               aggregation={config.aggregation}
               metricLabel={metric.label}
               metricUnit={metric.unit}
-              emptyMessage={
-                emptyMessage ?? "No scores match the current filters."
-              }
+              emptyMessage="No scores match the current filters."
             />
           )}
         </div>

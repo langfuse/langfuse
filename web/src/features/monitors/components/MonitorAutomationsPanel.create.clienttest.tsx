@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 
 vi.stubGlobal(
@@ -102,7 +103,7 @@ describe("MonitorAutomationsPanel automation creation", () => {
       { wrapper: LayerProvider },
     );
 
-    await openCreateDialog(/new automation/i);
+    await openCreateDialog(/^webhook$/i);
     // Navigating to the automations page unmounted the monitor form (LFE-10982).
     expect(document.querySelector('a[href*="/automations"]')).toBeNull();
 
@@ -130,7 +131,13 @@ describe("MonitorAutomationsPanel automation creation", () => {
         onTriggerIdsChange={onTriggerIdsChange}
       />
     );
-    const { rerender } = render(panel(), { wrapper: LayerProvider });
+    const { rerender } = render(panel(), {
+      wrapper: ({ children }) => (
+        <ClipboardProvider>
+          <LayerProvider>{children}</LayerProvider>
+        </ClipboardProvider>
+      ),
+    });
 
     await openCreateDialog(/^webhook$/i);
     // The create invalidates the list, so the first automation lands while the
@@ -165,7 +172,7 @@ describe("MonitorAutomationsPanel automation creation", () => {
     );
     const { rerender } = render(panel([]), { wrapper: LayerProvider });
 
-    await openCreateDialog(/new automation/i);
+    await openCreateDialog(/^webhook$/i);
     fireEvent.click(await screen.findByRole("button", { name: /stub save/i }));
 
     // The user ticks another automation before the read resolves.

@@ -1,11 +1,30 @@
+// Pins ARRAY JOIN, LIMIT BY and FINAL placement at every nesting position.
+
 import { type ExpressionBuilder } from "kysely";
 import { describe, expect, it } from "vitest";
 
-import { compileClickhouseQuery } from "./compile";
+import {
+  compileClickhouseQuery,
+  compilerPasses,
+  type ClickhouseCompilable,
+} from "./compile";
+import { DedupLoweringPlugin } from "./dedup";
 import { getClickhouseKysely } from "./dialect";
-import { arrayJoin, limitBy, mapKeys, mapValues, useFinal } from "./extensions";
+import {
+  arrayJoin,
+  interval,
+  limitBy,
+  mapKeys,
+  mapValues,
+  toDate,
+  dedup,
+  withFill,
+  withoutDedup,
+} from "./extensions";
+import { applyPassOnly, renderPassOutput } from "./__tests__/passHarness";
 import { type ClickHouseDatabase } from "./schema";
 import { defineView, fromView } from "./views";
+import { TEST_FIXTURE_REASON } from "./__tests__/testFixtureReason";
 
 // Raw compiler output (no `clickhouse format` binary needed), so these run
 // unconditionally in CI. The raw SQL is lowercase; match case-insensitively.
@@ -17,7 +36,7 @@ const costArrayJoin = () =>
     cost: mapValues(eb.ref("cost_details")),
   }));
 
-const dedup = () =>
+const spanLimitBy = () =>
   limitBy({
     count: 1,
     columns: (eb: ExpressionBuilder<ClickHouseDatabase, "events">) => [
@@ -31,6 +50,7 @@ describe("ARRAY JOIN composition across nesting positions", () => {
     const db = getClickhouseKysely();
     const qb = db
       .selectFrom("observations")
+      .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
       .select("environment")
       .$call(costArrayJoin());
 
@@ -46,6 +66,7 @@ describe("ARRAY JOIN composition across nesting positions", () => {
       .with("aj", (qb) =>
         qb
           .selectFrom("observations")
+          .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
           .select("environment")
           .$call(costArrayJoin()),
       )
@@ -71,6 +92,7 @@ describe("ARRAY JOIN composition across nesting positions", () => {
       .selectFrom(
         db
           .selectFrom("observations")
+          .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
           .select("environment")
           .$call(costArrayJoin())
           .as("sub"),
@@ -87,6 +109,7 @@ describe("ARRAY JOIN composition across nesting positions", () => {
     const view = defineView("aj_view")<{ environment: string }>(() =>
       db
         .selectFrom("observations")
+        .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
         .select("environment")
         .$call(costArrayJoin()),
     );
@@ -108,7 +131,7 @@ describe("LIMIT BY composition across nesting positions", () => {
       .selectFrom("events")
       .select(["span_id", "project_id"])
       .orderBy("event_ts", "desc")
-      .$call(dedup());
+      .$call(spanLimitBy());
 
     const { sql } = compileClickhouseQuery(qb, projectId);
     expect(sql).toMatch(/limit 1 by/i);
@@ -122,7 +145,7 @@ describe("LIMIT BY composition across nesting positions", () => {
           .selectFrom("events")
           .select(["span_id", "project_id"])
           .orderBy("event_ts", "desc")
-          .$call(dedup()),
+          .$call(spanLimitBy()),
       )
       .selectFrom("lb")
       .select("span_id");
@@ -140,7 +163,7 @@ describe("FINAL composition across nesting positions", () => {
     const qb = db
       .selectFrom("scores as s")
       .select("s.id")
-      .$call(useFinal(["scores"]));
+      .$call(dedup(["scores"], "final"));
 
     const { sql } = compileClickhouseQuery(qb, projectId);
     expect(sql).toMatch(/scores as s final/i);
@@ -153,7 +176,7 @@ describe("FINAL composition across nesting positions", () => {
         inner
           .selectFrom("scores as s")
           .select("s.id")
-          .$call(useFinal(["scores"])),
+          .$call(dedup(["scores"], "final")),
       )
       .selectFrom("scored")
       .select("id");
@@ -178,11 +201,151 @@ describe("FINAL composition across nesting positions", () => {
           .onRef("e.trace_id", "=", "s.trace_id")
           .onRef("e.project_id", "=", "s.project_id"),
       )
-      .$call(useFinal(["scores"]))
+      .$call(dedup(["scores"], "final"))
       .select("s.id");
 
     const { sql } = compileClickhouseQuery(qb, projectId);
     expect(sql).toMatch(/scores as s final/i);
     expect(sql).not.toMatch(/events_core as e final/i);
+  });
+});
+
+// The builder plugins alone, with no compile pass: each attaches its clause
+// to the select it is called on, and every compile pass, applied alone,
+// keeps that clause wherever it sits.
+describe("builder plugins alone", () => {
+  const db = getClickhouseKysely();
+  const day = new Date("2026-01-01T00:00:00.000Z");
+
+  // Reads the logical `events` relation, so the routing pass rebuilds the
+  // tree instead of returning it unchanged.
+  /** `select e.span_id, s.value from events as e inner join scores as s … order by e.start_time`. */
+  const joinedRead = () =>
+    db
+      .selectFrom("events as e")
+      .innerJoin("scores as s", "s.trace_id", "e.trace_id")
+      .select(["e.span_id", "s.value"])
+      .orderBy("e.start_time");
+  type JoinedRead = ReturnType<typeof joinedRead>;
+
+  const clauses: [string, (qb: JoinedRead) => JoinedRead, RegExp][] = [
+    [
+      "ARRAY JOIN",
+      (qb) =>
+        qb.$call(arrayJoin((eb) => ({ name: eb.ref("e.metadata_names") }))),
+      /array join e\.metadata_names as name/,
+    ],
+    [
+      "LIMIT BY",
+      (qb) =>
+        qb.$call(limitBy({ count: 1, columns: (eb) => [eb.ref("e.span_id")] })),
+      /limit 1 by e\.span_id/,
+    ],
+    [
+      "WITH FILL",
+      (qb) =>
+        qb.$call(
+          withFill({
+            from: toDate(day),
+            to: toDate(day),
+            step: interval(1, "day"),
+          }),
+        ),
+      /order by e\.start_time with fill from toDate/,
+    ],
+  ];
+
+  // Each position returns the SQL of its select, so the clause is pinned to
+  // it: the root select has no subquery, and the FROM subquery is everything
+  // between `from (` and `) as sub`.
+  const positions: [
+    string,
+    (qb: JoinedRead) => ClickhouseCompilable,
+    (sql: string) => string,
+  ][] = [
+    [
+      "the root select",
+      (qb) => qb,
+      (sql) => {
+        expect(sql).not.toContain("(select ");
+        return sql;
+      },
+    ],
+    [
+      "a FROM subquery",
+      (qb) => db.selectFrom(qb.as("sub")).select("sub.span_id"),
+      (sql) => {
+        const head = "select sub.span_id from (";
+        const tail = ") as sub";
+        expect(sql.startsWith(head)).toBe(true);
+        expect(sql.endsWith(tail)).toBe(true);
+        return sql.slice(head.length, -tail.length);
+      },
+    ],
+  ];
+
+  const cases = compilerPasses(projectId).flatMap((pass) =>
+    clauses.flatMap(([clause, attach, emitted]) =>
+      positions.map(
+        ([position, place, selectSql]) =>
+          [
+            pass.constructor.name,
+            clause,
+            position,
+            pass,
+            attach,
+            emitted,
+            place,
+            selectSql,
+          ] as const,
+      ),
+    ),
+  );
+
+  it.each(cases)(
+    "%s alone keeps %s in %s",
+    (_name, _clause, _position, pass, attach, emitted, place, selectSql) => {
+      const query = place(
+        attach(
+          joinedRead().$call(withoutDedup(["scores"], TEST_FIXTURE_REASON)),
+        ),
+      );
+      const { sql } = renderPassOutput(applyPassOnly(query, pass));
+      expect(selectSql(sql)).toMatch(emitted);
+    },
+  );
+
+  it("marks FINAL only on the named tables of the select it is called on", () => {
+    const query = db
+      .selectFrom("traces as t")
+      .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+      .innerJoin("scores as s", "s.trace_id", "t.id")
+      .select("t.id")
+      .where(
+        "t.id",
+        "in",
+        db
+          .selectFrom("scores as i")
+          .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+          .select("i.trace_id"),
+      )
+      .$call(dedup(["scores"], "final"));
+    expect(
+      renderPassOutput(applyPassOnly(query, new DedupLoweringPlugin())).sql,
+    ).toBe(
+      "select t.id from traces as t inner join scores as s final on s.trace_id = t.id where t.id in (select i.trace_id from scores as i)",
+    );
+  });
+
+  it("declares a view as a WITH of its name over its body", () => {
+    const view = defineView("v")<{ id: string }>(() =>
+      db
+        .selectFrom("scores")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+        .select("trace_id as id"),
+    );
+    expect(
+      renderPassOutput(fromView(view).select("id").toOperationNode()).sql,
+    ).toBe("with v as (select trace_id as id from scores) select id from v");
   });
 });

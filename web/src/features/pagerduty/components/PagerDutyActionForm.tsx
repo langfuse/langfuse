@@ -2,8 +2,8 @@ import { type UseFormReturn } from "react-hook-form";
 
 import { type PagerDutyRegion } from "@langfuse/shared/pagerduty";
 import { Form } from "@/src/components/design-system/Form/Form";
-import { PasswordInput } from "@/src/components/design-system/PasswordInput/PasswordInput";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { PasswordInput } from "@/src/components/design-system/fields/PasswordInput/PasswordInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { PagerDutyTestEventButtons } from "./PagerDutyTestEventButtons";
 
 const regionOptions: { value: PagerDutyRegion; label: string }[] = [

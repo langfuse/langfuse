@@ -5,10 +5,20 @@ import type { PrismaClient } from "@langfuse/shared/src/db";
 import { v4TransitionRouter } from "@/src/features/v4/server/v4TransitionRouter";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import { queryClickhouse } from "@langfuse/shared/src/server";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
+import { type Role } from "@langfuse/shared";
 
 vi.mock("@/src/server/auth", () => ({
   getServerAuthSession: vi.fn(),
 }));
+
+const v4MigrationTopBannerStateMock = vi.hoisted(() => vi.fn());
+vi.mock(
+  "@/src/features/v4-migration/server/v4MigrationTopBannerService",
+  () => ({
+    getV4MigrationTopBannerState: v4MigrationTopBannerStateMock,
+  }),
+);
 
 /**
  * In-memory Redis stand-in for cache tests. Avoids a real localhost:6379
@@ -95,7 +105,6 @@ const memoryRedis = vi.hoisted(() => {
 
 const sharedServerMock = vi.hoisted(() => ({
   queryClickhouse: vi.fn(),
-  isForceV3ExperienceProject: vi.fn(() => false),
   logger: {
     warn: vi.fn(),
   },
@@ -369,89 +378,61 @@ const createCaller = (
     ...(prisma ? { prisma: prisma as unknown as PrismaClient } : {}),
   });
 
-type SessionUser = NonNullable<Session["user"]>;
-type OrganizationRole = SessionUser["organizations"][number]["role"];
-type ProjectRole =
-  SessionUser["organizations"][number]["projects"][number]["role"];
-
-const createSessionWithOrgRole = (role: OrganizationRole): Session => ({
-  ...session,
-  user: {
-    ...session.user!,
-    organizations: session.user!.organizations.map((organization) => ({
-      ...organization,
-      role,
-      projects:
-        role === "NONE"
-          ? organization.projects.filter((project) => project.id === projectId)
-          : organization.projects,
-    })),
-  },
-});
-
-const createSessionWithProjectRole = (role: ProjectRole): Session => ({
-  ...session,
-  user: {
-    ...session.user!,
-    organizations: session.user!.organizations.map((organization) => ({
-      ...organization,
-      projects: organization.projects.map((project) => ({
-        ...project,
-        role,
-      })),
-    })),
-  },
-});
-
-const session: Session = {
-  expires: "1",
-  user: {
-    id: "user-v4-transition",
-    name: "V4 Transition User",
-    email: "v4-transition@example.com",
-    canCreateOrganizations: true,
+const transitionSession = ({
+  orgRole = "OWNER",
+  projectRole = "ADMIN",
+  onlyFirstProject = false,
+}: {
+  orgRole?: Role;
+  projectRole?: Role;
+  onlyFirstProject?: boolean;
+} = {}): Session =>
+  createSession({
+    user: {
+      id: "user-v4-transition",
+      name: "V4 Transition User",
+      email: "v4-transition@example.com",
+      featureFlags: testFeatureFlags({ templateFlag: false }),
+    },
     organizations: [
       {
         id: orgId,
+        role: orgRole,
         name: "V4 Transition Org",
-        role: "OWNER",
-        plan: "cloud:hobby",
-        cloudConfig: undefined,
-        metadata: {},
         aiFeaturesEnabled: true,
         aiTelemetryEnabled: true,
         projects: [
           {
             id: projectId,
+            role: projectRole,
             name: "V4 Transition Project",
-            role: "ADMIN",
-            deletedAt: null,
             retentionDays: null,
-            hasTraces: false,
-            metadata: {},
             createdAt: new Date(0).toISOString(),
           },
-          {
-            id: secondProjectId,
-            name: "Second Project",
-            role: "ADMIN",
-            deletedAt: null,
-            retentionDays: null,
-            hasTraces: false,
-            metadata: {},
-            createdAt: new Date(0).toISOString(),
-          },
+          ...(onlyFirstProject
+            ? []
+            : [
+                {
+                  id: secondProjectId,
+                  role: projectRole,
+                  name: "Second Project",
+                  retentionDays: null,
+                  createdAt: new Date(0).toISOString(),
+                },
+              ]),
         ],
       },
     ],
-    featureFlags: testFeatureFlags({ templateFlag: false }),
-    admin: false,
-  },
-  environment: {
-    enableExperimentalFeatures: false,
-    selfHostedInstancePlan: "cloud:hobby",
-  },
-};
+    environment: { selfHostedInstancePlan: "cloud:hobby" },
+  });
+
+const createSessionWithOrgRole = (role: Role): Session =>
+  transitionSession({ orgRole: role, onlyFirstProject: role === "NONE" });
+
+const createSessionWithProjectRole = (role: Role): Session =>
+  transitionSession({ projectRole: role });
+
+const session: Session = transitionSession();
 
 const accessibleProjectsFindManyArgs = {
   where: {
@@ -575,6 +556,26 @@ describe("v4TransitionRouter", () => {
     vi.clearAllMocks();
   });
 
+  it("always returns false from the forceV3Experience compatibility stub", async () => {
+    await expect(createCaller().forceV3Experience({ projectId })).resolves.toBe(
+      false,
+    );
+  });
+
+  it("uses an authenticated account-wide migration banner procedure", async () => {
+    v4MigrationTopBannerStateMock.mockResolvedValue({
+      severity: "off",
+      message: null,
+      actionNeededCount: 0,
+    });
+
+    await createCaller().legacyApiBannerState();
+
+    expect(v4MigrationTopBannerStateMock.mock.calls[0]?.[0]).not.toHaveProperty(
+      "orgId",
+    );
+  });
+
   it("serves legacy public API usage from Redis without querying ClickHouse", async () => {
     await seedRedisCache({
       [legacyApiUsageCacheKey]: legacyApiBlob([
@@ -689,7 +690,6 @@ describe("v4TransitionRouter", () => {
 
     expect(result).toMatchObject({
       projectId,
-      forceV3Experience: false,
       sdkUsage: {
         projectId,
         sdkUsageSeries: expect.arrayContaining([
@@ -981,7 +981,6 @@ describe("v4TransitionRouter", () => {
             mixpanel: false,
             blobStorage: false,
           },
-          forceV3Experience: false,
         },
         {
           projectId: secondProjectId,
@@ -992,7 +991,6 @@ describe("v4TransitionRouter", () => {
             mixpanel: true,
             blobStorage: false,
           },
-          forceV3Experience: false,
         },
       ],
     });
@@ -1143,7 +1141,6 @@ describe("v4TransitionRouter", () => {
             mixpanel: false,
             blobStorage: false,
           },
-          forceV3Experience: false,
         },
       ],
     });
@@ -2246,7 +2243,6 @@ describe("v4TransitionRouter", () => {
         const caller = createCaller(mockPrismaForActions());
 
         await expect(caller.migrationActions({ projectId })).resolves.toEqual({
-          forceV3Experience: false,
           sdkActionNeeded: true,
           experimentsActionNeeded: null,
           apisActionNeeded: null,
@@ -2284,7 +2280,6 @@ describe("v4TransitionRouter", () => {
         const caller = createCaller(mockPrismaForActions({ evalCount: 2 }));
 
         await expect(caller.migrationActions({ projectId })).resolves.toEqual({
-          forceV3Experience: false,
           sdkActionNeeded: true,
           experimentsActionNeeded: false,
           apisActionNeeded: false,
@@ -2404,25 +2399,6 @@ describe("v4TransitionRouter", () => {
         ).resolves.toMatchObject({
           apisActionNeeded: true,
         });
-      });
-
-      it("short-circuits partner-managed (forced v3) projects without any I/O", async () => {
-        await seedRedisCache();
-        sharedServerMock.isForceV3ExperienceProject.mockReturnValueOnce(true);
-        const prismaMock = mockPrismaForActions();
-        const caller = createCaller(prismaMock);
-
-        await expect(caller.migrationActions({ projectId })).resolves.toEqual({
-          forceV3Experience: true,
-          sdkActionNeeded: null,
-          experimentsActionNeeded: null,
-          apisActionNeeded: null,
-          evalsActionNeeded: false,
-          exportsActionNeeded: false,
-        });
-
-        expect(prismaMock.evaluationRule.groupBy).not.toHaveBeenCalled();
-        expect(mockedQueryClickhouse).not.toHaveBeenCalled();
       });
 
       it("when Redis is unavailable, queries the full window and derives the SDK flag", async () => {

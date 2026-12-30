@@ -3,9 +3,8 @@ import {
   logger,
   recordGauge,
   recordIncrement,
-  redis,
 } from "@langfuse/shared/src/server";
-import { deleteInAppAgentMcpApiKeyFromDb } from "@langfuse/shared/src/server/auth/apiKeys";
+import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
 import { isEnterpriseLicenseAvailable } from "@langfuse/shared/src/server/ee/licenseCheck";
 import { cleanupRunMcpApiKey } from "@langfuse/shared/in-app-agent/server/runLifecycle";
 import { PeriodicExclusiveRunner } from "../../utils/PeriodicExclusiveRunner";
@@ -83,11 +82,10 @@ export class InAppAgentRetentionCleaner extends PeriodicExclusiveRunner {
               runId: run.id,
               apiKeyId: run.mcpApiKeyId,
               deleteApiKey: async (id) => {
-                await deleteInAppAgentMcpApiKeyFromDb({
-                  prisma,
+                await deleteApiKeys(prisma, {
                   id,
                   projectId: run.projectId,
-                  redis,
+                  isInAppAgentKey: true,
                 });
               },
             });

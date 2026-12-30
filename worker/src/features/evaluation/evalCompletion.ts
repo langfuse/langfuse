@@ -28,18 +28,22 @@ export type EvalExecutionResult = {
 export async function completeEvalExecution({
   projectId,
   jobExecutionId,
+  scoreTimestamp,
   result,
   traceId,
   observationId,
+  sessionId,
   environment,
   executionType,
   deps,
 }: {
   projectId: string;
   jobExecutionId: string;
+  scoreTimestamp: Date;
   result: EvalExecutionResult;
   traceId: string | null;
   observationId: string | null;
+  sessionId?: string;
   environment: string;
   executionType: ObservationEvalExecutionType;
   deps: EvalExecutionDeps;
@@ -47,19 +51,17 @@ export async function completeEvalExecution({
   const scoreWritePayloads = buildEvalScoreWritePayloads({
     scores: result.scores,
     jobExecutionId,
+    scoreTimestamp,
     traceId,
     observationId,
+    sessionId,
     environment,
     executionTraceId: result.executionTraceId,
     executionMetadata: result.metadata,
     evaluationContext: result.evaluationContext,
   });
-  const [firstScorePayload] = scoreWritePayloads;
-
-  if (!firstScorePayload) {
-    throw new Error(`Evaluation job ${jobExecutionId} returned no scores`);
-  }
-  const jobOutputScoreId = firstScorePayload.scoreId;
+  // Undefined when the evaluator returned no scores; the job still completes.
+  const jobOutputScoreId = scoreWritePayloads[0]?.scoreId;
 
   try {
     await Promise.all(

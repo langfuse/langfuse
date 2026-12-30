@@ -21,8 +21,10 @@ export type EvalScoreWritePayload = {
 export function buildEvalScoreWritePayloads(params: {
   scores: CodeEvalScoreWithName[];
   jobExecutionId: string;
+  scoreTimestamp: Date;
   traceId: string | null;
   observationId: string | null;
+  sessionId?: string;
   environment: string;
   executionTraceId: string;
   executionMetadata: Record<string, string>;
@@ -41,12 +43,15 @@ export function buildEvalScoreWritePayloads(params: {
       scoreId,
       event: {
         id: eventId,
-        timestamp: new Date().toISOString(),
+        // The score's ClickHouse key includes its UTC date. Keep it stable
+        // across retries, including retries that run on a different day.
+        timestamp: params.scoreTimestamp.toISOString(),
         type: eventTypes.SCORE_CREATE,
         body: {
           id: scoreId,
           traceId: params.traceId,
           observationId: params.observationId,
+          sessionId: params.sessionId,
           name: score.name,
           comment: score.comment,
           metadata: {

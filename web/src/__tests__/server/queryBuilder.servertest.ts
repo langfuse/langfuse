@@ -1,8 +1,10 @@
+/* oxlint-disable radix -- baseline before rule enablement */
 import { QueryBuilder, executeQuery } from "@langfuse/shared/query/server";
 import {
   getValidAggregationsForMeasureType,
   metricAggregations,
   validateQuery,
+  MAX_TIME_SERIES_BREAKDOWN_VALUES,
   type QueryType,
 } from "@langfuse/shared/query";
 import {
@@ -19,7 +21,6 @@ import {
   createScoresCh,
   createEvent,
   createEventsCh,
-  clickhouseClient,
 } from "@langfuse/shared/src/server";
 import { randomUUID } from "crypto";
 
@@ -2429,7 +2430,7 @@ describe("queryBuilder", () => {
         await setupScores(projectId, scores);
 
         // Define query with filter using "scoreName" instead of "name"
-        // This tests the fallback handling in queryBuilder.ts that handles column names ending with "Name"
+        // This tests the fallback handling in sqlTextQuery.ts that handles column names ending with "Name"
         const query: QueryType = {
           view: "scores-numeric",
           dimensions: [{ field: "name" }],
@@ -2944,6 +2945,101 @@ describe("queryBuilder", () => {
         expect(Number(result[0].count_count)).toBe(2);
       });
 
+      it("uses sub-second durations for tokens per second on the v2 events view", async () => {
+        const projectId = randomUUID();
+        // Microseconds, aligned to a whole second so the second call crosses a boundary.
+        const base = Math.floor(Date.now() / 1000) * 1_000_000;
+        const generation = (startMs: number, endMs: number, tokens: number) =>
+          createEvent({
+            project_id: projectId,
+            type: "GENERATION",
+            name: "tps-check",
+            start_time: base + startMs * 1000,
+            completion_start_time: base + startMs * 1000,
+            end_time: base + endMs * 1000,
+            usage_details: { output: tokens, total: tokens },
+          });
+        // Both run at 1000 tokens/s: one inside a second, one across a boundary.
+        await createEventsCh([
+          generation(100, 900, 800),
+          generation(1950, 2050, 100),
+        ]);
+
+        const result = await executeQuery(
+          projectId,
+          {
+            view: "observations",
+            dimensions: [],
+            metrics: [
+              { measure: "tokensPerSecond", aggregation: "avg" },
+              { measure: "outputTokensPerSecond", aggregation: "avg" },
+              { measure: "count", aggregation: "count" },
+            ],
+            filters: [],
+            timeDimension: null,
+            fromTimestamp: new Date(Date.now() - 86400000).toISOString(),
+            toTimestamp: new Date(Date.now() + 86400000).toISOString(),
+            orderBy: null,
+          },
+          "v2",
+          true,
+        );
+        expect(result).toHaveLength(1);
+        expect(Number(result[0].count_count)).toBe(2);
+        expect(Number(result[0].avg_tokensPerSecond)).toBeCloseTo(1000, 6);
+        expect(Number(result[0].avg_outputTokensPerSecond)).toBeCloseTo(
+          1000,
+          6,
+        );
+      });
+
+      it("splits tokens per second into input, output and total, NULL for durations <= 0, on the v2 events view", async () => {
+        const projectId = randomUUID();
+        const base = Math.floor(Date.now() / 1000) * 1_000_000;
+        const generation = (startMs: number, endMs: number) =>
+          createEvent({
+            project_id: projectId,
+            type: "GENERATION",
+            name: "tps-split",
+            start_time: base + startMs * 1000,
+            completion_start_time: base + startMs * 1000,
+            end_time: base + endMs * 1000,
+            usage_details: { input: 10_000, output: 200, total: 10_200 },
+          });
+        await createEventsCh([
+          generation(0, 2000),
+          // Zero duration and end before start (clock skew) have no rate.
+          generation(3000, 3000),
+          generation(5000, 4000),
+        ]);
+
+        const result = await executeQuery(
+          projectId,
+          {
+            view: "observations",
+            dimensions: [],
+            metrics: [
+              { measure: "inputTokensPerSecond", aggregation: "avg" },
+              { measure: "outputTokensPerSecond", aggregation: "avg" },
+              { measure: "tokensPerSecond", aggregation: "avg" },
+              { measure: "count", aggregation: "count" },
+            ],
+            filters: [],
+            timeDimension: null,
+            fromTimestamp: new Date(Date.now() - 86400000).toISOString(),
+            toTimestamp: new Date(Date.now() + 86400000).toISOString(),
+            orderBy: null,
+          },
+          "v2",
+          true,
+        );
+        expect(result).toHaveLength(1);
+        expect(Number(result[0].count_count)).toBe(3);
+        expect(Number(result[0].avg_inputTokensPerSecond)).toBeCloseTo(5000, 6);
+        expect(Number(result[0].avg_outputTokensPerSecond)).toBeCloseTo(100, 6);
+        expect(Number(result[0].avg_tokensPerSecond)).toBeCloseTo(5100, 6);
+      });
+
       it("should calculate p95 timeToFirstToken for each trace name using observations view", async () => {
         // Setup
         const projectId = randomUUID();
@@ -3314,6 +3410,8 @@ describe("queryBuilder", () => {
         expect(Number(row.sum_inputTokens)).toBe(300);
         expect(Number(row.sum_outputTokens)).toBe(700);
         expect(Number(row.sum_totalTokens)).toBe(1000);
+        // 700 output tokens between completion start and end (0.8 s)
+        expect(Number(row.avg_outputTokensPerSecond)).toBeCloseTo(875, 6);
       });
 
       it("should filter observations by metadata correctly", async () => {
@@ -4028,31 +4126,6 @@ describe("queryBuilder", () => {
   describe("pairExpand map expansion (v2)", () => {
     const isEventsTableV2Enabled =
       env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true" ? it : it.skip;
-    let hasLegacyEventsTable = false;
-
-    const maybeItWithEventsTable = (
-      name: string,
-      testFn: () => Promise<void>,
-    ): void => {
-      isEventsTableV2Enabled(name, async () => {
-        if (!hasLegacyEventsTable) return;
-        await testFn();
-      });
-    };
-
-    beforeAll(async () => {
-      if (env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN !== "true") return;
-
-      try {
-        const result = await clickhouseClient().query({
-          query: "EXISTS TABLE default.events",
-          format: "TabSeparated",
-        });
-        hasLegacyEventsTable = (await result.text()).trim() === "1";
-      } catch {
-        hasLegacyEventsTable = false;
-      }
-    });
 
     it("should emit ARRAY JOIN clause for pairExpand dimensions", async () => {
       const projectId = randomUUID();
@@ -4072,15 +4145,13 @@ describe("queryBuilder", () => {
         true,
       );
 
-      expect(sql).toContain("ARRAY JOIN");
-      expect(sql).toContain(
-        "mapKeys(events_observations.cost_details) AS costType",
-      );
-      expect(sql).toContain(
-        "mapValues(events_observations.cost_details) AS cost_value",
-      );
+      expect(sql).toMatch(/\barray join\b/i);
+      expect(sql).toMatch(/mapKeys\(\w+\.cost_details\) as costType\b/i);
+      expect(sql).toMatch(/mapValues\(\w+\.cost_details\) as cost_value\b/i);
       // ARRAY JOIN must appear before WHERE
-      expect(sql.indexOf("ARRAY JOIN")).toBeLessThan(sql.indexOf("WHERE"));
+      expect(sql.search(/\barray join\b/i)).toBeLessThan(
+        sql.search(/\bwhere\b/i),
+      );
       // No inline arrayJoin() function call — must use clause form
       expect(sql).not.toMatch(/arrayJoin\(mapKeys/);
       // ARRAY JOIN already aliases the key; re-emitting `costType AS costType`
@@ -4088,7 +4159,7 @@ describe("queryBuilder", () => {
       expect(sql).not.toMatch(/costType\s+as\s+costType/i);
     });
 
-    maybeItWithEventsTable(
+    isEventsTableV2Enabled(
       "should aggregate cost_details by type correctly",
       async () => {
         const projectId = randomUUID();
@@ -4138,7 +4209,7 @@ describe("queryBuilder", () => {
       },
     );
 
-    maybeItWithEventsTable(
+    isEventsTableV2Enabled(
       "should aggregate usage_details by type correctly",
       async () => {
         const projectId = randomUUID();
@@ -4185,7 +4256,7 @@ describe("queryBuilder", () => {
       },
     );
 
-    maybeItWithEventsTable(
+    isEventsTableV2Enabled(
       "should produce timeseries with costType dimension and WITH FILL",
       async () => {
         const projectId = randomUUID();
@@ -4217,11 +4288,10 @@ describe("queryBuilder", () => {
           true,
         );
 
-        expect(sql).toContain("WITH FILL");
+        expect(sql).toMatch(/\bwith fill\b/i);
         expect(sql).toContain("time_dimension");
         // GROUP BY parts may be newline-separated in the generated SQL
-        expect(sql).toContain("GROUP BY costType");
-        expect(sql).toMatch(/GROUP BY costType[\s,]+time_dimension/);
+        expect(sql).toMatch(/\bgroup by costType[\s,]+time_dimension\b/i);
 
         const result = await executeQuery(
           projectId,
@@ -4246,7 +4316,7 @@ describe("queryBuilder", () => {
       },
     );
 
-    maybeItWithEventsTable(
+    isEventsTableV2Enabled(
       "should respect type filter with pairExpand dimensions",
       async () => {
         const projectId = randomUUID();
@@ -4296,7 +4366,7 @@ describe("queryBuilder", () => {
       },
     );
 
-    maybeItWithEventsTable(
+    isEventsTableV2Enabled(
       "should aggregate cost_details by type correctly via two-level query path",
       async () => {
         // Forces the two-level path by passing useSingleLevelOptimization=false.
@@ -4349,7 +4419,7 @@ describe("queryBuilder", () => {
       },
     );
 
-    maybeItWithEventsTable(
+    isEventsTableV2Enabled(
       "should auto-include costType dimension when only costByType measure is requested",
       async () => {
         // Verifies requiresDimension: the query builder must inject the costType
@@ -4612,6 +4682,32 @@ describe("validateQuery", () => {
     const result = validateQuery(query, "v2");
 
     expect(result).toEqual({ valid: true });
+  });
+
+  it("allows a high cardinality time series breakdown only while a same-field filter bounds it to few values", () => {
+    const breakdown = (count: number): QueryType => ({
+      ...baseQuery,
+      dimensions: [{ field: "traceId" }],
+      timeDimension: { granularity: "day" },
+      filters: [
+        {
+          column: "traceId",
+          operator: "any of",
+          value: Array.from({ length: count }, (_, index) => `trace-${index}`),
+          type: "stringOptions",
+        },
+      ],
+    });
+
+    expect(
+      validateQuery(breakdown(MAX_TIME_SERIES_BREAKDOWN_VALUES), "v2"),
+    ).toEqual({ valid: true });
+    expect(
+      validateQuery(breakdown(MAX_TIME_SERIES_BREAKDOWN_VALUES + 1), "v2"),
+    ).toMatchObject({
+      valid: false,
+      highCardinality: { code: "time_dimension", dimensions: ["traceId"] },
+    });
   });
 
   it("should return invalid when high cardinality entityDimension is unbounded", () => {
@@ -4940,9 +5036,9 @@ describe("query builder measure-aggregation validation", () => {
     const result = await queryBuilder.build(query, randomUUID());
 
     expect(result.query).toContain("as entity_dimension");
-    expect(result.query).toContain("GROUP BY entity_dimension");
+    expect(result.query).toMatch(/\bgroup by entity_dimension\b/i);
     expect(result.query).not.toContain("time_dimension");
-    expect(result.query).not.toContain("WITH FILL");
+    expect(result.query).not.toMatch(/\bwith fill\b/i);
   });
 
   it("should include declared relation for relation-backed entity dimensions", async () => {
@@ -4961,12 +5057,10 @@ describe("query builder measure-aggregation validation", () => {
     const queryBuilder = new QueryBuilder(undefined, "v2");
     const result = await queryBuilder.build(query, randomUUID());
 
-    expect(result.query).toContain(
-      "INNER JOIN events_core AS events_observations",
-    );
-    expect(result.query).toContain("events_observations.experiment_name");
+    expect(result.query).toMatch(/inner join events_core as e\b/i);
+    expect(result.query).toContain("e.experiment_name");
     expect(result.query).toContain("as entity_dimension");
-    expect(result.query).toContain("GROUP BY entity_dimension");
+    expect(result.query).toMatch(/group by entity_dimension/i);
   });
 
   it("should build run-level score entity queries without joining events", async () => {
@@ -5006,7 +5100,7 @@ describe("query builder measure-aggregation validation", () => {
 
     expect(result.query).toContain("scores.dataset_run_id");
     expect(result.query).toContain("entity_dimension");
-    expect(result.query).not.toContain("JOIN events_core");
+    expect(result.query).not.toMatch(/join events_core/i);
   });
 
   it("should reject queries with both timeDimension and entityDimension", async () => {
@@ -5116,30 +5210,64 @@ describe("query builder measure-aggregation validation", () => {
     expect(result.query).toBeDefined();
   });
 
+  describe("events_traces aggregation overrides", () => {
+    const isEventsTableV2Enabled =
+      env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true" ? it : it.skip;
+
+    isEventsTableV2Enabled(
+      "should return overridden and plain aggregations of one measure in one query",
+      async () => {
+        const projectId = randomUUID();
+        const now = Date.now() * 1000;
+        // Two traces of user-a, one of user-b: three distinct (trace, user)
+        // pairs, two distinct users.
+        await createEventsCh(
+          (["user-a", "user-a", "user-b"] as const).map((userId) =>
+            createEvent({
+              project_id: projectId,
+              trace_id: randomUUID(),
+              user_id: userId,
+              parent_span_id: "",
+              start_time: now,
+              end_time: now + 100_000,
+            }),
+          ),
+        );
+
+        const result = await executeQuery(
+          projectId,
+          {
+            view: "traces",
+            dimensions: [],
+            metrics: [
+              { measure: "uniqueUserIds", aggregation: "count" },
+              { measure: "uniqueUserIds", aggregation: "sum" },
+            ],
+            filters: [],
+            timeDimension: null,
+            fromTimestamp: new Date(Date.now() - 86400000).toISOString(),
+            toTimestamp: new Date(Date.now() + 86400000).toISOString(),
+            orderBy: null,
+          },
+          "v2",
+        );
+
+        expect(result).toHaveLength(1);
+        // `count` runs as `uniq` over each trace's user: distinct users.
+        expect(Number(result[0].count_uniqueUserIds)).toBe(2);
+        // `sum` adds each trace's distinct-user count.
+        expect(Number(result[0].sum_uniqueUserIds)).toBe(3);
+      },
+    );
+  });
+
   describe("events_traces traceName filter", () => {
     const isEventsTableV2Enabled =
       env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true" ? it : it.skip;
-    let hasLegacyEventsTable = false;
-
-    beforeAll(async () => {
-      if (env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN !== "true") return;
-
-      try {
-        const result = await clickhouseClient().query({
-          query: "EXISTS TABLE default.events",
-          format: "TabSeparated",
-        });
-        hasLegacyEventsTable = (await result.text()).trim() === "1";
-      } catch {
-        hasLegacyEventsTable = false;
-      }
-    });
 
     isEventsTableV2Enabled(
       "should filter events_traces by traceName using aggregation logic",
       async () => {
-        if (!hasLegacyEventsTable) return;
-
         const projectId = randomUUID();
         const traceId1 = randomUUID();
         const traceId2 = randomUUID();
@@ -5207,8 +5335,6 @@ describe("query builder measure-aggregation validation", () => {
     isEventsTableV2Enabled(
       "should filter events_traces by traceName column via resolveDimension fallback to name filterSql",
       async () => {
-        if (!hasLegacyEventsTable) return;
-
         const projectId = randomUUID();
         const traceId1 = randomUUID();
         const traceId2 = randomUUID();
@@ -5265,8 +5391,6 @@ describe("query builder measure-aggregation validation", () => {
     isEventsTableV2Enabled(
       "should filter events_traces by name filterSql combined with a regular dimension filter",
       async () => {
-        if (!hasLegacyEventsTable) return;
-
         const projectId = randomUUID();
         const traceId1 = randomUUID();
         const traceId2 = randomUUID();
@@ -5377,8 +5501,10 @@ describe("query builder measure-aggregation validation", () => {
         randomUUID(),
       );
 
-      expect(sql).toContain("FROM events_full events_traces");
-      expect(sql).not.toContain("events_core");
+      expect(sql).toMatch(/\bfrom events_full as e\b/i);
+      // The root-event subquery reads no truncated column, so it stays on
+      // events_core.
+      expect(sql).toMatch(/\bin \(select e\.trace_id from events_core as e\b/i);
     });
 
     it("reads events_full when a metadata filter is present (observations view)", async () => {
@@ -5388,7 +5514,7 @@ describe("query builder measure-aggregation validation", () => {
         randomUUID(),
       );
 
-      expect(sql).toContain("FROM events_full events_observations");
+      expect(sql).toMatch(/\bfrom events_full\b/i);
       expect(sql).not.toContain("events_core");
     });
 
@@ -5405,7 +5531,7 @@ describe("query builder measure-aggregation validation", () => {
       ];
       const { query: sql } = await builder.build(query, randomUUID());
 
-      expect(sql).toContain("FROM events_core events_traces");
+      expect(sql).toMatch(/\bfrom events_core as e\b/i);
       expect(sql).not.toContain("events_full");
     });
 
@@ -5452,8 +5578,305 @@ describe("query builder measure-aggregation validation", () => {
     );
   });
 
+  describe("v2 score views read trace attributes across all spans", () => {
+    const isEventsTableV2Enabled =
+      env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true" ? it : it.skip;
+
+    const span = (
+      projectId: string,
+      traceId: string,
+      overrides: Partial<Parameters<typeof createEvent>[0]> = {},
+    ) =>
+      createEvent({
+        project_id: projectId,
+        trace_id: traceId,
+        parent_span_id: "child-of-something",
+        start_time: Date.now(),
+        ...overrides,
+      });
+
+    const scoreOn = (projectId: string, traceId: string) =>
+      createTraceScore({
+        project_id: projectId,
+        trace_id: traceId,
+        name: "trace-attr-score",
+        value: 1,
+        data_type: "NUMERIC",
+        timestamp: Date.now(),
+      });
+
+    const scoreQuery = (
+      overrides: Pick<QueryType, "dimensions" | "filters">,
+    ): QueryType => ({
+      view: "scores-numeric",
+      metrics: [{ measure: "count", aggregation: "count" }],
+      timeDimension: null,
+      fromTimestamp: new Date(Date.now() - 86400000).toISOString(),
+      toTimestamp: new Date(Date.now() + 86400000).toISOString(),
+      orderBy: null,
+      ...overrides,
+    });
+
+    const tagFilter = (operator: "any of" | "none of", value: string[]) => ({
+      column: "tags",
+      operator,
+      value,
+      type: "arrayOptions" as const,
+    });
+
+    const count = (rows: Array<Record<string, unknown>>) =>
+      rows.reduce((sum, row) => sum + Number(row.count_count), 0);
+
+    isEventsTableV2Enabled(
+      "matches an app root whose parent span id is set",
+      async () => {
+        const projectId = randomUUID();
+        const traceId = randomUUID();
+        await createEventsCh([
+          span(projectId, traceId, {
+            is_app_root: true,
+            trace_name: "app-root-trace",
+            tags: ["app-root-tag"],
+          }),
+        ]);
+        await createScoresCh([scoreOn(projectId, traceId)]);
+
+        const filtered = await executeQuery(
+          projectId,
+          scoreQuery({
+            dimensions: [],
+            filters: [tagFilter("any of", ["app-root-tag"])],
+          }),
+          "v2",
+        );
+        const grouped = await executeQuery(
+          projectId,
+          scoreQuery({ dimensions: [{ field: "traceName" }], filters: [] }),
+          "v2",
+        );
+
+        expect(count(filtered)).toBe(1);
+        expect(grouped).toEqual([
+          expect.objectContaining({ traceName: "app-root-trace" }),
+        ]);
+        expect(count(grouped)).toBe(1);
+      },
+    );
+
+    isEventsTableV2Enabled(
+      "matches tags that only a child span carries",
+      async () => {
+        const projectId = randomUUID();
+        const traceId = randomUUID();
+        await createEventsCh([
+          span(projectId, traceId, { is_app_root: true, tags: [] }),
+          span(projectId, traceId, { tags: ["child-tag"] }),
+        ]);
+        await createScoresCh([scoreOn(projectId, traceId)]);
+
+        const filtered = await executeQuery(
+          projectId,
+          scoreQuery({
+            dimensions: [],
+            filters: [tagFilter("any of", ["child-tag"])],
+          }),
+          "v2",
+        );
+        const grouped = await executeQuery(
+          projectId,
+          scoreQuery({ dimensions: [{ field: "tags" }], filters: [] }),
+          "v2",
+        );
+
+        expect(count(filtered)).toBe(1);
+        expect(grouped).toEqual([
+          expect.objectContaining({ tags: ["child-tag"] }),
+        ]);
+      },
+    );
+
+    isEventsTableV2Enabled(
+      "groups two app roots into one trace with the union of their tags",
+      async () => {
+        const projectId = randomUUID();
+        const traceId = randomUUID();
+        await createEventsCh([
+          span(projectId, traceId, { is_app_root: true, tags: ["root-b"] }),
+          span(projectId, traceId, { is_app_root: true, tags: ["root-a"] }),
+        ]);
+        await createScoresCh([scoreOn(projectId, traceId)]);
+
+        const grouped = await executeQuery(
+          projectId,
+          scoreQuery({ dimensions: [{ field: "tags" }], filters: [] }),
+          "v2",
+        );
+        const filtered = await executeQuery(
+          projectId,
+          scoreQuery({
+            dimensions: [],
+            filters: [tagFilter("any of", ["root-b"])],
+          }),
+          "v2",
+        );
+
+        expect(grouped).toEqual([
+          expect.objectContaining({ tags: ["root-a", "root-b"] }),
+        ]);
+        expect(count(grouped)).toBe(1);
+        expect(count(filtered)).toBe(1);
+      },
+    );
+
+    isEventsTableV2Enabled(
+      "matches traces from an exporter that marks no span as root",
+      async () => {
+        const projectId = randomUUID();
+        const traceId = randomUUID();
+        await createEventsCh([
+          span(projectId, traceId, { trace_name: "exporter-trace" }),
+          span(projectId, traceId, { tags: ["exporter-tag"] }),
+        ]);
+        await createScoresCh([scoreOn(projectId, traceId)]);
+
+        const filtered = await executeQuery(
+          projectId,
+          scoreQuery({
+            dimensions: [{ field: "traceName" }],
+            filters: [tagFilter("any of", ["exporter-tag"])],
+          }),
+          "v2",
+        );
+
+        expect(filtered).toEqual([
+          expect.objectContaining({ traceName: "exporter-trace" }),
+        ]);
+        expect(count(filtered)).toBe(1);
+      },
+    );
+
+    isEventsTableV2Enabled(
+      "counts a score once when a synthetic trace row sits next to an app root",
+      async () => {
+        const projectId = randomUUID();
+        const traceId = randomUUID();
+        await createEventsCh([
+          span(projectId, traceId, {
+            parent_span_id: "",
+            trace_name: "dual-write-trace",
+            tags: [],
+          }),
+          span(projectId, traceId, {
+            is_app_root: true,
+            trace_name: "dual-write-trace",
+            tags: ["dual-tag"],
+          }),
+        ]);
+        await createScoresCh([scoreOn(projectId, traceId)]);
+
+        const result = await executeQuery(
+          projectId,
+          scoreQuery({
+            dimensions: [{ field: "traceName" }],
+            filters: [tagFilter("any of", ["dual-tag"])],
+          }),
+          "v2",
+        );
+
+        expect(result).toEqual([
+          expect.objectContaining({ traceName: "dual-write-trace" }),
+        ]);
+        expect(count(result)).toBe(1);
+      },
+    );
+
+    isEventsTableV2Enabled(
+      "excludes a trace from a negative tag filter when any span has the tag",
+      async () => {
+        const projectId = randomUUID();
+        const taggedTraceId = randomUUID();
+        const untaggedTraceId = randomUUID();
+        await createEventsCh([
+          span(projectId, taggedTraceId, { is_app_root: true }),
+          span(projectId, taggedTraceId, { tags: ["excluded-tag"] }),
+          span(projectId, untaggedTraceId, { is_app_root: true }),
+          span(projectId, untaggedTraceId, { tags: ["other-tag"] }),
+        ]);
+        await createScoresCh([
+          scoreOn(projectId, taggedTraceId),
+          scoreOn(projectId, untaggedTraceId),
+        ]);
+
+        const result = await executeQuery(
+          projectId,
+          scoreQuery({
+            dimensions: [{ field: "traceId" }],
+            filters: [tagFilter("none of", ["excluded-tag"])],
+          }),
+          "v2",
+        );
+
+        expect(result).toEqual([
+          expect.objectContaining({ traceId: untaggedTraceId }),
+        ]);
+      },
+    );
+
+    const seedSetAndEmpty = async (
+      projectId: string,
+      column: "tags" | "environment" | "observationName",
+    ) => {
+      const [setTraceId, emptyTraceId] = [randomUUID(), randomUUID()];
+      const [setScore, emptyScore] = [
+        scoreOn(projectId, setTraceId),
+        scoreOn(projectId, emptyTraceId),
+      ];
+      if (column === "tags") {
+        await createEventsCh([
+          span(projectId, setTraceId, { is_app_root: true, tags: ["x"] }),
+          span(projectId, emptyTraceId, { is_app_root: true, tags: [] }),
+        ]);
+      } else if (column === "environment") {
+        setScore.environment = "production";
+        emptyScore.environment = "";
+      } else {
+        const setSpan = span(projectId, setTraceId, { name: "gen" });
+        const emptySpan = span(projectId, emptyTraceId, { name: "" });
+        await createEventsCh([setSpan, emptySpan]);
+        setScore.observation_id = setSpan.span_id;
+        emptyScore.observation_id = emptySpan.span_id;
+      }
+      await createScoresCh([setScore, emptyScore]);
+    };
+
+    isEventsTableV2Enabled.each([
+      { column: "tags", operator: "is null" },
+      { column: "tags", operator: "is not null" },
+      { column: "environment", operator: "is null" },
+      { column: "environment", operator: "is not null" },
+      { column: "observationName", operator: "is null" },
+    ] as const)(
+      "matches only one of a set and an empty $column for $operator",
+      async ({ column, operator }) => {
+        const projectId = randomUUID();
+        await seedSetAndEmpty(projectId, column);
+
+        const result = await executeQuery(
+          projectId,
+          scoreQuery({
+            dimensions: [],
+            filters: [{ column, type: "null", operator, value: "" }],
+          }),
+          "v2",
+        );
+
+        expect(count(result)).toBe(1);
+      },
+    );
+  });
+
   describe("useFinal flag on events_core joins", () => {
-    it("should join the parentless trace event without FINAL in v2 scores-numeric view", async () => {
+    it("should join aggregated trace attributes without FINAL in v2 scores-numeric view", async () => {
       const projectId = randomUUID();
       const builder = new QueryBuilder(undefined, "v2");
       const { query: compiledQuery } = await builder.build(
@@ -5472,14 +5895,11 @@ describe("query builder measure-aggregation validation", () => {
         projectId,
       );
 
-      // events_core should be joined without FINAL (useFinal: false)
-      expect(compiledQuery).toContain("JOIN events_core");
-      expect(compiledQuery).not.toContain(
-        "JOIN events_core AS events_traces FINAL",
-      );
-      expect(compiledQuery).toContain("AND events_traces.parent_span_id = ''");
-      // scores base CTE should still use FINAL
-      expect(compiledQuery).toContain("scores scores_numeric FINAL");
+      expect(compiledQuery).toContain("from events_core");
+      expect(compiledQuery).toMatch(/\) as events_traces on /i);
+      expect(compiledQuery).not.toMatch(/events_core( as \w+)? final/i);
+      // the scores base table still reads FINAL
+      expect(compiledQuery).toMatch(/from scores final\b/i);
     });
 
     it("should omit FINAL for events_observations join in v2 scores-categorical view", async () => {
@@ -5502,10 +5922,8 @@ describe("query builder measure-aggregation validation", () => {
       );
 
       // events_core should be joined without FINAL (useFinal: false)
-      expect(compiledQuery).toContain("JOIN events_core");
-      expect(compiledQuery).not.toContain(
-        "JOIN events_core AS events_observations FINAL",
-      );
+      expect(compiledQuery).toMatch(/join events_core as e\b/i);
+      expect(compiledQuery).not.toMatch(/join events_core as e final/i);
     });
 
     it("should keep FINAL for non-events_core joins in v1 scores view", async () => {
@@ -5534,7 +5952,7 @@ describe("query builder measure-aggregation validation", () => {
 
   describe("rootEventCondition threshold gating", () => {
     const rootEventSubqueryPrefix =
-      "IN (SELECT events_traces.trace_id FROM events_core events_traces";
+      "in (select e.trace_id from events_core as e";
     const tracesV2Query: QueryType = {
       view: "traces",
       dimensions: [{ field: "name" }],
@@ -5558,7 +5976,7 @@ describe("query builder measure-aggregation validation", () => {
         randomUUID(),
       );
       expect(sql).toContain(
-        "anyIf(toNullable(toDate(events_core.start_time)), (events_traces.parent_span_id = '' OR events_traces.is_app_root = true))",
+        "anyIf(toNullable(toDate(e.start_time)), (e.parent_span_id = '' or e.is_app_root = true))",
       );
       expect(sql).toContain(rootEventSubqueryPrefix);
     });

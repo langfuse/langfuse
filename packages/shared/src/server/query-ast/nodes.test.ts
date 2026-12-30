@@ -1,22 +1,44 @@
+// Pins tenancy injection and the custom AST nodes across query shapes.
+
 import {
   AliasNode,
+  BinaryOperationNode,
   CommonTableExpressionNode,
+  ExpressionWrapper,
   FromNode,
+  OperatorNode,
+  OrNode,
   SelectQueryNode,
+  ValueNode,
   WithNode,
   createQueryId,
   sql,
+  expressionBuilder,
   type KyselyPlugin,
+  type Expression,
   type OperationNode,
+  type SqlBool,
 } from "kysely";
 import { describe, expect, it } from "vitest";
 
-import { compileClickhouseQuery } from "./compile";
+import { compileClickhouseQuery, type ClickhouseCompilable } from "./compile";
 import { ClickHouseQueryCompiler } from "./compiler";
 import { CteNamePlugin } from "./ctes";
 import { getClickhouseKysely } from "./dialect";
 import { QueryCompileError, UnscopedRelationError } from "./errors";
-import { arrayJoin, limitBy, mapKeys, mapValues, useFinal } from "./extensions";
+import {
+  arrayJoin,
+  arrayMap,
+  groupingSets,
+  limitBy,
+  literal,
+  mapExists,
+  mapKeys,
+  mapValues,
+  tupleArrayField,
+  dedup,
+  withoutDedup,
+} from "./extensions";
 import {
   ArrayJoinNode,
   FinalTableNode,
@@ -24,15 +46,38 @@ import {
   finalTable,
   isClickHouseSelectQueryNode,
 } from "./nodes";
+import { applyPassOnly, renderPassOutput } from "./__tests__/passHarness";
+import { type ClickHouseDatabase } from "./schema";
+import { NameShadowingPlugin } from "./shadowing";
+import { DedupLoweringPlugin } from "./dedup";
 import { TenancyInjectionPlugin } from "./tenancy";
 import { defineView, fromView } from "./views";
+import { TEST_FIXTURE_REASON } from "./__tests__/testFixtureReason";
 
 const projectId = "proj-1";
+
+// An earlier pass that rejected the same shape would hide a tenancy gap.
+const tenancyOnly = (query: ClickhouseCompilable) =>
+  applyPassOnly(query, new TenancyInjectionPlugin(projectId));
+
+// `1 = 1`, a condition that reads no column.
+const oneIsOne = expressionBuilder<ClickHouseDatabase, "traces">()(
+  literal(1),
+  "=",
+  literal(1),
+);
+
+// `a or b` unbracketed; `eb.or` brackets its OR.
+const bareOr = (left: Expression<SqlBool>, right: Expression<SqlBool>) =>
+  new ExpressionWrapper<ClickHouseDatabase, "traces", SqlBool>(
+    OrNode.create(left.toOperationNode(), right.toOperationNode()),
+  );
 
 describe("tenancy injection", () => {
   it("requires a projectId at compile time", () => {
     const qb = getClickhouseKysely()
       .selectFrom("traces")
+      .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
       .select("environment")
       .where("project_id", "=", "proj-1");
 
@@ -49,6 +94,7 @@ describe("tenancy injection", () => {
   it("refuses an empty projectId", () => {
     const qb = getClickhouseKysely()
       .selectFrom("traces")
+      .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
       .select("environment")
       .where("project_id", "=", "proj-1");
 
@@ -73,6 +119,7 @@ describe("tenancy injection", () => {
   it("refuses kysely.compile() when the tenancy pass did not run", () => {
     const qb = getClickhouseKysely()
       .selectFrom("traces")
+      .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
       .select("environment")
       .where("project_id", "=", "proj-1");
 
@@ -91,9 +138,9 @@ describe("tenancy injection", () => {
     const qb = getClickhouseKysely()
       .selectFrom("events")
       .select("environment")
-      .where("project_id", "=", "proj-1");
+      .where("events.project_id", "=", "proj-1");
 
-    const { sql: compiled } = compileClickhouseQuery(qb, projectId);
+    const { sql: compiled } = renderPassOutput(tenancyOnly(qb));
     const matches = compiled.match(/project_id/gi) ?? [];
     expect(matches).toHaveLength(1);
   });
@@ -103,12 +150,8 @@ describe("tenancy injection", () => {
       .selectFrom(sql<{ environment: string }>`traces`.as("t"))
       .select("environment");
 
-    expect(() => compileClickhouseQuery(qb, projectId)).toThrow(
-      UnscopedRelationError,
-    );
-    expect(() => compileClickhouseQuery(qb, projectId)).toThrow(
-      /Raw SQL table sources are rejected/,
-    );
+    expect(() => tenancyOnly(qb)).toThrow(UnscopedRelationError);
+    expect(() => tenancyOnly(qb)).toThrow(/Raw SQL table sources are rejected/);
   });
 
   it("rejects aliased raw SQL that would introduce an unscoped relation", () => {
@@ -116,9 +159,7 @@ describe("tenancy injection", () => {
       .selectFrom(sql<{ environment: string }>`(SELECT * FROM traces)`.as("t"))
       .selectAll();
 
-    expect(() => compileClickhouseQuery(qb, projectId)).toThrow(
-      UnscopedRelationError,
-    );
+    expect(() => tenancyOnly(qb)).toThrow(UnscopedRelationError);
   });
 
   it.each(["remote", "clusterAllReplicas", "merge"])(
@@ -134,9 +175,7 @@ describe("tenancy injection", () => {
         )
         .select("t.environment");
 
-      expect(() => compileClickhouseQuery(qb, projectId)).toThrow(
-        UnscopedRelationError,
-      );
+      expect(() => tenancyOnly(qb)).toThrow(UnscopedRelationError);
     },
   );
 
@@ -154,9 +193,7 @@ describe("tenancy injection", () => {
         )
         .select("t.id");
 
-      expect(() => compileClickhouseQuery(qb, projectId)).toThrow(
-        UnscopedRelationError,
-      );
+      expect(() => tenancyOnly(qb)).toThrow(UnscopedRelationError);
     },
   );
 
@@ -187,47 +224,17 @@ describe("tenancy injection", () => {
     const qb = getClickhouseKysely()
       .withPlugin(rewrap)
       .selectFrom("scores as s")
+      .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
       .select("s.id");
 
-    expect(() => compileClickhouseQuery(qb, projectId)).toThrow(
-      UnscopedRelationError,
-    );
-  });
-
-  it("rejects raw SQL fragments in SELECT and WHERE, not only FROM/JOIN", () => {
-    const selectRaw = getClickhouseKysely()
-      .selectFrom("events_truncated")
-      .select(
-        sql<string>`(SELECT environment FROM traces LIMIT 1)`.as("stolen"),
-      );
-
-    const whereRaw = getClickhouseKysely()
-      .selectFrom("events_truncated")
-      .select("environment")
-      .where(sql<boolean>`id IN (SELECT id FROM traces)`);
-
-    expect(() => compileClickhouseQuery(selectRaw, projectId)).toThrow(
-      UnscopedRelationError,
-    );
-    expect(() => compileClickhouseQuery(whereRaw, projectId)).toThrow(
-      UnscopedRelationError,
-    );
-  });
-
-  it("rejects a table reference inside raw SQL outside FROM/JOIN", () => {
-    // `s.trace_id IN traces` reads every row of `traces`, unscoped.
-    const qb = getClickhouseKysely()
-      .selectFrom("scores as s")
-      .select("s.id")
-      .where(sql<boolean>`s.trace_id IN ${sql.table("traces")}`);
-
-    expect(() => compileClickhouseQuery(qb, projectId)).toThrow(
-      /A table reference inside raw SQL/,
-    );
+    expect(() => tenancyOnly(qb)).toThrow(UnscopedRelationError);
   });
 
   it("does not treat a copied langfuseTenancy property as a valid stamp", () => {
-    const qb = getClickhouseKysely().selectFrom("traces").select("environment");
+    const qb = getClickhouseKysely()
+      .selectFrom("traces")
+      .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+      .select("environment");
     const forged = {
       ...qb.toOperationNode(),
       langfuseTenancy: { projectId: "proj-1" },
@@ -251,13 +258,271 @@ describe("tenancy injection", () => {
     const stampedByProperty = getClickhouseKysely()
       .withPlugin(fakeStamp)
       .selectFrom("traces")
+      .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
       .select("environment");
     expect(() => stampedByProperty.compile()).toThrow(QueryCompileError);
+  });
+
+  it("refuses to compile the WHERE of a select the tenancy pass did not stamp", () => {
+    const unstamped = getClickhouseKysely()
+      .selectFrom("traces as t")
+      .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+      .where("t.environment", "=", "x")
+      .toOperationNode();
+    expect(() =>
+      new ClickHouseQueryCompiler("f_").compileCondition(unstamped),
+    ).toThrow(/tenancy injection pass was not applied/);
+  });
+
+  it("keeps a caller's top-level OR inside the tenancy scope in WHERE and JOIN ON", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("traces as t")
+      .$call(withoutDedup(["traces", "scores"], TEST_FIXTURE_REASON))
+      .innerJoin("scores as s", (join) =>
+        join.on((eb) =>
+          bareOr(eb("s.trace_id", "=", eb.ref("t.id")), oneIsOne),
+        ),
+      )
+      .select("t.id")
+      .where(bareOr(oneIsOne, oneIsOne));
+
+    expect(compileClickhouseQuery(qb, projectId).sql).toMatchInlineSnapshot(
+      `"select t.id from traces as t inner join scores as s on (s.trace_id = t.id or 1 = 1) and s.project_id = {p1:String} where t.project_id = {p1:String} and (1 = 1 or 1 = 1)"`,
+    );
+  });
+
+  it("does not count a project_id conjunct as coverage when a sibling OR escapes it", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("traces as t")
+      .$call(withoutDedup(["traces", "scores"], TEST_FIXTURE_REASON))
+      .innerJoin("scores as s", (join) =>
+        join
+          .on((eb) => bareOr(eb("s.trace_id", "=", eb.ref("t.id")), oneIsOne))
+          .on("s.project_id", "=", projectId),
+      )
+      .select("t.id")
+      .where(bareOr(oneIsOne, oneIsOne))
+      .where("t.project_id", "=", projectId);
+
+    expect(renderPassOutput(tenancyOnly(qb)).sql).toMatchInlineSnapshot(
+      `"select t.id from traces as t inner join scores as s on (s.trace_id = t.id or 1 = 1 and s.project_id = {p1:String}) and s.project_id = {p1:String} where t.project_id = {p1:String} and (1 = 1 or 1 = 1 and t.project_id = {p1:String})"`,
+    );
+  });
+
+  it("scopes a read inside a grouping set key", () => {
+    const db = getClickhouseKysely();
+    const qb = db
+      .selectFrom("traces as t")
+      .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+      .select("t.id")
+      .groupBy((eb) => [
+        groupingSets([
+          [
+            eb.ref("t.id"),
+            db
+              .selectFrom("scores as s")
+              .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+              .select("s.name")
+              .limit(1),
+          ],
+        ]),
+      ]);
+
+    expect(renderPassOutput(tenancyOnly(qb)).sql).toMatchInlineSnapshot(
+      `"select t.id from traces as t where t.project_id = {p1:String} group by grouping sets ((t.id, (select s.name from scores as s where s.project_id = {p1:String} limit {p2:Int64})))"`,
+    );
+  });
+
+  it("qualifies an injected project_id by table name on a join of unaliased tables", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("traces")
+      .$call(withoutDedup(["traces", "scores"], TEST_FIXTURE_REASON))
+      .innerJoin("scores", (join) =>
+        join
+          .onRef("scores.trace_id", "=", "traces.id")
+          .on("scores.project_id", "=", projectId),
+      )
+      .select("traces.id")
+      .where((eb) => bareOr(eb("traces.project_id", "=", projectId), oneIsOne));
+
+    expect(renderPassOutput(tenancyOnly(qb)).sql).toMatchInlineSnapshot(
+      `"select traces.id from traces inner join scores on scores.trace_id = traces.id and scores.project_id = {p1:String} where traces.project_id = {p1:String} and (traces.project_id = {p1:String} or 1 = 1)"`,
+    );
+  });
+
+  it("qualifies the project_id injected into an unaliased join next to a subquery", () => {
+    // ClickHouse binds a bare `project_id` to the left-most relation that has
+    // one — here the subquery `s` — so a bare injected predicate would not
+    // scope `scores`.
+    const db = getClickhouseKysely();
+    const qb = db
+      .selectFrom(
+        db
+          .selectFrom("traces")
+          .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+          .select(["id", "project_id"])
+          .as("s"),
+      )
+      .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+      .innerJoin("scores", (join) => join.onRef("scores.trace_id", "=", "s.id"))
+      .select("scores.value");
+
+    expect(compileClickhouseQuery(qb, projectId).sql).toContain(
+      "on scores.trace_id = s.id and scores.project_id = {p1:String}",
+    );
+  });
+
+  it("injects the project scope into the ON clause of a LEFT join", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("traces as t")
+      .$call(withoutDedup(["traces", "scores"], TEST_FIXTURE_REASON))
+      .leftJoin("scores as s", (join) => join.onRef("s.trace_id", "=", "t.id"))
+      .select("t.id");
+
+    expect(compileClickhouseQuery(qb, projectId).sql).toMatchInlineSnapshot(
+      `"select t.id from traces as t left join scores as s on s.trace_id = t.id and s.project_id = {p1:String} where t.project_id = {p1:String}"`,
+    );
+  });
+
+  it("gives an inner join written without ON the project scope as its ON", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("traces as t")
+      .$call(withoutDedup(["traces", "scores"], TEST_FIXTURE_REASON))
+      .innerJoin("scores as s", (join) => join)
+      .select("t.id");
+
+    expect(renderPassOutput(tenancyOnly(qb)).sql).toContain(
+      "inner join scores as s on s.project_id = {p1:String}",
+    );
+  });
+
+  it("scopes a RIGHT join's table in WHERE when the caller scoped it only in ON", () => {
+    // A right join keeps the joined table's rows that fail its ON, so the
+    // caller's ON scope filters nothing; it stays, and the pass adds the WHERE
+    // scope that does filter the table.
+    const db = getClickhouseKysely();
+    const qb = db
+      .selectFrom(
+        db
+          .selectFrom("traces")
+          .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+          .select(["id", "project_id"])
+          .as("s"),
+      )
+      .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+      .rightJoin("scores", (join) =>
+        join
+          .onRef("scores.trace_id", "=", "s.id")
+          .on("scores.project_id", "=", projectId),
+      )
+      .select("scores.value");
+
+    expect(compileClickhouseQuery(qb, projectId).sql).toMatchInlineSnapshot(
+      `"select scores.value from (select id, project_id from traces where traces.project_id = {p1:String}) as s right join scores on scores.trace_id = s.id and scores.project_id = {p1:String} where scores.project_id = {p1:String}"`,
+    );
+  });
+
+  it("leaves an inner join's ON alone when the caller's WHERE scopes its table", () => {
+    const db = getClickhouseKysely();
+    const qb = db
+      .selectFrom("traces as t")
+      .$call(withoutDedup(["traces", "scores"], TEST_FIXTURE_REASON))
+      .innerJoin("scores as s", (join) => join.onRef("s.trace_id", "=", "t.id"))
+      .where("s.project_id", "=", projectId)
+      .select("s.value");
+
+    expect(compileClickhouseQuery(qb, projectId).sql).toMatchInlineSnapshot(
+      `"select s.value from traces as t inner join scores as s on s.trace_id = t.id where t.project_id = {p1:String} and s.project_id = {p1:String}"`,
+    );
+  });
+
+  it("accepts a RIGHT join whose joined table WHERE scopes", () => {
+    const db = getClickhouseKysely();
+    const qb = db
+      .selectFrom(
+        db
+          .selectFrom("traces")
+          .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+          .select(["id", "project_id"])
+          .as("s"),
+      )
+      .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+      .rightJoin("scores", (join) => join.onRef("scores.trace_id", "=", "s.id"))
+      .where("scores.project_id", "=", projectId)
+      .select("scores.value");
+
+    expect(compileClickhouseQuery(qb, projectId).sql).toMatchInlineSnapshot(
+      `"select scores.value from (select id, project_id from traces where traces.project_id = {p1:String}) as s right join scores on scores.trace_id = s.id where scores.project_id = {p1:String}"`,
+    );
+  });
+
+  it("rejects every join type but inner, left, right and full, tenanted or not", () => {
+    // ClickHouse has no `CROSS JOIN … ON`, so there is nowhere to inject, and
+    // no lateral join at all.
+    const db = getClickhouseKysely();
+    const sub = () =>
+      db
+        .selectFrom("traces")
+        .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+        .select(["id", "project_id"])
+        .as("s");
+    const tenanted = db
+      .selectFrom(sub())
+      .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+      .crossJoin("scores")
+      .select("scores.value");
+    const subqueryOnly = db
+      .selectFrom("traces as t")
+      .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+      .crossJoin(sub())
+      .select("t.id");
+    const lateral = db
+      .selectFrom("traces as t")
+      .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+      .crossJoinLateral(sub())
+      .select("t.id");
+
+    expect(() => tenancyOnly(tenanted)).toThrow(UnscopedRelationError);
+    expect(() => tenancyOnly(subqueryOnly)).toThrow(UnscopedRelationError);
+    expect(() => tenancyOnly(lateral)).toThrow("LateralCrossJoin is rejected");
+  });
+
+  it("rejects a select with more than one FROM item", () => {
+    // ClickHouse reads `from a, b` as a cross join.
+    const db = getClickhouseKysely();
+    const qb = db
+      .selectFrom([
+        "traces as t",
+        db
+          .selectFrom("scores")
+          .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+          .select(["trace_id"])
+          .as("s"),
+      ])
+      .select("t.id");
+
+    expect(() => tenancyOnly(qb)).toThrow(
+      "A select with 2 FROM items is rejected",
+    );
+  });
+
+  it("does not count a bare project_id that a SELECT alias shadows as coverage", () => {
+    // ClickHouse resolves a bare name to a SELECT alias before a table column.
+    const qb = getClickhouseKysely()
+      .selectFrom("traces")
+      .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+      .select((eb) => ["id", eb.val(projectId).as("project_id")])
+      .where("project_id", "=", projectId);
+
+    expect(renderPassOutput(tenancyOnly(qb)).sql).toContain(
+      "where traces.project_id = {p1:String}",
+    );
   });
 
   it("qualifies every project_id on a two-table JOIN", () => {
     const qb = getClickhouseKysely()
       .selectFrom("observations as o")
+      .$call(withoutDedup(["observations", "traces"], TEST_FIXTURE_REASON))
       .innerJoin("traces as t", (join) =>
         join
           .onRef("o.trace_id", "=", "t.id")
@@ -290,20 +555,6 @@ describe("tenancy injection", () => {
     expect(matches.length).toBeGreaterThanOrEqual(2);
   });
 
-  it("does not let one unqualified project_id cover multiple tenanted JOIN relations", () => {
-    const qb = getClickhouseKysely()
-      .selectFrom("observations as o")
-      .innerJoin("traces as t", (join) => join.onRef("o.trace_id", "=", "t.id"))
-      .select("o.environment")
-      // Unqualified, and ambiguous across two tenanted tables — must not be
-      // treated as scoping either relation.
-      .where("project_id", "=", "proj-1");
-
-    const { sql: compiled } = compileClickhouseQuery(qb, projectId);
-    expect(compiled).toMatch(/o\.project_id/i);
-    expect(compiled).toMatch(/t\.project_id/i);
-  });
-
   it("scopes an aliased relation whose alias collides with another table's physical name", () => {
     // `scores AS traces` aliases one tenanted table to the *physical name* of
     // another tenanted table (`traces`). A qualified `traces.project_id`
@@ -312,27 +563,48 @@ describe("tenancy injection", () => {
     // an alias/table-name collision that previously left `t` unscoped.
     const qb = getClickhouseKysely()
       .selectFrom("scores as traces")
+      .$call(withoutDedup(["scores", "traces"], TEST_FIXTURE_REASON))
       .innerJoin("traces as t", (join) => join.onRef("traces.id", "=", "t.id"))
       .select("t.environment")
       .where("traces.project_id", "=", "proj-1");
 
-    const { sql: compiled } = compileClickhouseQuery(qb, projectId);
+    const { sql: compiled } = renderPassOutput(tenancyOnly(qb));
     expect(compiled).toMatch(/t\.project_id/i);
     const matches = compiled.match(/project_id/gi) ?? [];
     expect(matches.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("rejects a select whose FROM and JOIN items share a name", () => {
+    // ClickHouse binds `traces.` to the alias `scores as traces`, so one
+    // `traces.project_id` predicate would leave the physical `traces` unscoped.
+    const qb = getClickhouseKysely()
+      .selectFrom("traces")
+      .$call(withoutDedup(["traces", "scores"], TEST_FIXTURE_REASON))
+      .innerJoin("scores as traces", (join) =>
+        join.on("traces.trace_id", "=", "t1"),
+      )
+      .select("traces.id");
+
+    // The CTE pass owns the rule, so it is checked with that pass alone.
+    expect(() => applyPassOnly(qb, new CteNamePlugin())).toThrow(
+      `FROM/JOIN name "traces" names two relations`,
+    );
   });
 
   describe("CTE names", () => {
     const db = getClickhouseKysely();
     // Knows the CTE names `a` and `b` as tables, so a body can read a name
     // before its CTE is declared without a cast.
-    const loose = db.withTables<{
+    const loose = db.$extendTables<{
       a: { id: string };
       b: { id: string };
     }>();
     const compile = (
       query: Parameters<typeof compileClickhouseQuery>[0],
     ): string => compileClickhouseQuery(query, projectId).sql;
+    // A rejection of the CTE pass's own name rules, with no other pass run.
+    const checkNames = (query: Parameters<typeof compileClickhouseQuery>[0]) =>
+      applyPassOnly(query, new CteNamePlugin());
 
     // Every pass treats a FROM/JOIN of a registry name as that table, so a
     // CTE of that name is rejected whether or not the query reads it. One
@@ -341,10 +613,16 @@ describe("tenancy injection", () => {
       "rejects a CTE named like the registry table %s",
       (name) => {
         expect(() =>
-          compile(
+          checkNames(
             db
-              .with(name, (qb) => qb.selectFrom("scores").select("trace_id"))
+              .with(name, (qb) =>
+                qb
+                  .selectFrom("scores")
+                  .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+                  .select("trace_id"),
+              )
               .selectFrom("scores")
+              .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
               .select("id"),
           ),
         ).toThrow(`A CTE cannot be named "${name}"`);
@@ -354,14 +632,18 @@ describe("tenancy injection", () => {
     it("rejects a nested WITH named like a registry table", () => {
       // The WITH is declared in a FROM subquery, not at the root.
       expect(() =>
-        compile(
+        checkNames(
           db
             .selectFrom(
               db
                 .with("traces", (qb) =>
-                  qb.selectFrom("scores").select("trace_id as id"),
+                  qb
+                    .selectFrom("scores")
+                    .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+                    .select("trace_id as id"),
                 )
                 .selectFrom("traces")
+                .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
                 .select("id")
                 .as("sub"),
             )
@@ -373,9 +655,12 @@ describe("tenancy injection", () => {
     it("rejects a view named like a registry table", () => {
       // `fromView` declares the view as a CTE of its name.
       const view = defineView("traces")<{ id: string }>(() =>
-        db.selectFrom("scores").select("trace_id as id"),
+        db
+          .selectFrom("scores")
+          .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+          .select("trace_id as id"),
       );
-      expect(() => compile(fromView(view).select("id"))).toThrow(
+      expect(() => checkNames(fromView(view).select("id"))).toThrow(
         `A CTE cannot be named "traces"`,
       );
     });
@@ -386,8 +671,18 @@ describe("tenancy injection", () => {
         "a sibling",
         () =>
           loose
-            .with("a", (qb) => qb.selectFrom("scores").select("id"))
-            .with("a", (qb) => qb.selectFrom("traces").select("id"))
+            .with("a", (qb) =>
+              qb
+                .selectFrom("scores")
+                .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+                .select("id"),
+            )
+            .with("a", (qb) =>
+              qb
+                .selectFrom("traces")
+                .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+                .select("id"),
+            )
             .selectFrom("a")
             .select("id"),
       ],
@@ -396,10 +691,20 @@ describe("tenancy injection", () => {
         "an enclosing select's CTE",
         () =>
           loose
-            .with("a", (qb) => qb.selectFrom("scores").select("id"))
+            .with("a", (qb) =>
+              qb
+                .selectFrom("scores")
+                .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+                .select("id"),
+            )
             .selectFrom(
               loose
-                .with("a", (qb) => qb.selectFrom("traces").select("id"))
+                .with("a", (qb) =>
+                  qb
+                    .selectFrom("traces")
+                    .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+                    .select("id"),
+                )
                 .selectFrom("a")
                 .select("id")
                 .as("sub"),
@@ -407,13 +712,18 @@ describe("tenancy injection", () => {
             .select("sub.id"),
       ],
     ])("rejects a CTE that reuses the name of %s", (_, build) => {
-      expect(() => compile(build())).toThrow(`CTE "a" is declared twice`);
+      expect(() => checkNames(build())).toThrow(`CTE "a" is declared twice`);
     });
 
     it("accepts the same CTE name in two separate subqueries", () => {
       // Neither `x` is in scope of the other.
       const sub = db
-        .with("x", (qb) => qb.selectFrom("traces").select("id"))
+        .with("x", (qb) =>
+          qb
+            .selectFrom("traces")
+            .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+            .select("id"),
+        )
         .selectFrom("x")
         .select("id");
       expect(
@@ -424,7 +734,7 @@ describe("tenancy injection", () => {
             .select("l.id"),
         ),
       ).toBe(
-        "select l.id from (with x as (select id from traces where project_id = {p1:String}) select id from x) as l inner join (with x as (select id from traces where project_id = {p1:String}) select id from x) as r on l.id = r.id",
+        "select l.id from (with x as (select id from traces where traces.project_id = {p1:String}) select id from x) as l inner join (with x as (select id from traces where traces.project_id = {p1:String}) select id from x) as r on l.id = r.id",
       );
     });
 
@@ -447,6 +757,7 @@ describe("tenancy injection", () => {
             .with("a", (qb) =>
               qb
                 .selectFrom("traces")
+                .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
                 .select("id")
                 .where("id", "in", (eb) => eb.selectFrom("a").select("id")),
             )
@@ -468,6 +779,7 @@ describe("tenancy injection", () => {
             .with("a", (qb) =>
               qb
                 .selectFrom("traces as t")
+                .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
                 .innerJoin("a", "a.id", "t.id")
                 .select("t.id"),
             )
@@ -479,7 +791,12 @@ describe("tenancy injection", () => {
         () =>
           loose
             .with("a", (qb) => qb.selectFrom("b").select("id"))
-            .with("b", (qb) => qb.selectFrom("traces").select("id"))
+            .with("b", (qb) =>
+              qb
+                .selectFrom("traces")
+                .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+                .select("id"),
+            )
             .selectFrom("a")
             .select("id"),
       ],
@@ -500,7 +817,12 @@ describe("tenancy injection", () => {
             .with("a", (qb) => qb.selectFrom("b").select("id"))
             .selectFrom(
               loose
-                .with("b", (qb) => qb.selectFrom("traces").select("id"))
+                .with("b", (qb) =>
+                  qb
+                    .selectFrom("traces")
+                    .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+                    .select("id"),
+                )
                 .selectFrom("a")
                 .select("id")
                 .as("sub"),
@@ -508,14 +830,14 @@ describe("tenancy injection", () => {
             .select("sub.id"),
       ],
     ])("rejects a CTE body that reads %s", (_, build) => {
-      expect(() => compile(build())).toThrow(UnscopedRelationError);
-      expect(() => compile(build())).toThrow(
+      expect(() => checkNames(build())).toThrow(UnscopedRelationError);
+      expect(() => checkNames(build())).toThrow(
         "is neither a registry table nor a CTE in scope",
       );
     });
 
     it("rejects a CTE body that reads itself through FINAL", () => {
-      // `useFinal` takes registry tables only, so the FINAL read is built by
+      // `dedup` takes registry tables only, so the FINAL read is built by
       // hand. FinalTableNode is outside Kysely's node union, hence the cast.
       const node = loose
         .with("a", (qb) => qb.selectFrom("a").select("id"))
@@ -557,8 +879,14 @@ describe("tenancy injection", () => {
         expect(() =>
           compile(
             db
-              .with(name, (qb) => qb.selectFrom("scores").select("trace_id"))
+              .with(name, (qb) =>
+                qb
+                  .selectFrom("scores")
+                  .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+                  .select("trace_id"),
+              )
               .selectFrom("scores")
+              .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
               .select("id"),
           ),
         ).toThrow("is not a plain identifier");
@@ -568,46 +896,52 @@ describe("tenancy injection", () => {
     it("accepts a nested WITH that reuses the name of the CTE whose body it is in", () => {
       // Inside its own body `a` is not in scope, so the nested `a` is the
       // only `a` the body can read.
-      expect(
-        compile(
+      const query = loose
+        .with("a", () =>
           loose
-            .with("a", () =>
-              loose
-                .with("a", (qb) => qb.selectFrom("traces").select("id"))
-                .selectFrom("a")
+            .with("a", (qb) =>
+              qb
+                .selectFrom("traces")
+                .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
                 .select("id"),
             )
             .selectFrom("a")
             .select("id"),
-        ),
-      ).toBe(
-        "with a as (with a as (select id from traces where project_id = {p1:String}) select id from a) select id from a",
+        )
+        .selectFrom("a")
+        .select("id");
+      expect(() => checkNames(query)).not.toThrow();
+      expect(compile(query)).toBe(
+        "with a as (with a as (select id from traces where traces.project_id = {p1:String}) select id from a) select id from a",
       );
     });
 
     it("accepts reads of an earlier sibling, an enclosing CTE and a CTE of the body's own WITH", () => {
-      expect(
-        compile(
-          db
-            .with("x", (qb) => qb.selectFrom("traces").select("id"))
-            .with("y", (qb) =>
-              qb
-                .selectFrom("x")
-                .select("id")
-                .where(
-                  "id",
-                  "in",
-                  qb
-                    .with("z", (inner) => inner.selectFrom("x").select("id"))
-                    .selectFrom("z")
-                    .select("id"),
-                ),
-            )
-            .selectFrom("y")
+      const query = db
+        .with("x", (qb) =>
+          qb
+            .selectFrom("traces")
+            .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
             .select("id"),
-        ),
-      ).toBe(
-        "with x as (select id from traces where project_id = {p1:String}), y as (select id from x where id in (with z as (select id from x) select id from z)) select id from y",
+        )
+        .with("y", (qb) =>
+          qb
+            .selectFrom("x")
+            .select("id")
+            .where(
+              "id",
+              "in",
+              qb
+                .with("z", (inner) => inner.selectFrom("x").select("id"))
+                .selectFrom("z")
+                .select("id"),
+            ),
+        )
+        .selectFrom("y")
+        .select("id");
+      expect(() => checkNames(query)).not.toThrow();
+      expect(compile(query)).toBe(
+        "with x as (select id from traces where traces.project_id = {p1:String}), y as (select id from x where id in (with z as (select id from x) select id from z)) select id from y",
       );
     });
 
@@ -615,10 +949,14 @@ describe("tenancy injection", () => {
       // The registry describes `traces`, not `default.traces` or
       // `otherdb.traces`; the read is in a CTE body, so the walk reaches it.
       const build = () =>
-        compile(
+        checkNames(
           db
             .with("a", (qb) =>
-              qb.withSchema("otherdb").selectFrom("traces").select("id"),
+              qb
+                .withSchema("otherdb")
+                .selectFrom("traces")
+                .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+                .select("id"),
             )
             .selectFrom("a")
             .select("id"),
@@ -646,17 +984,22 @@ describe("tenancy injection", () => {
     });
 
     it("accepts a CTE named like an Object prototype key", () => {
-      // The registry lookups of the soft-delete and dedup passes must not
-      // find `Object.prototype.constructor` for it.
+      // The dedup pass's registry lookup must not find
+      // `Object.prototype.constructor` for it.
       expect(
         compile(
           db
-            .with("constructor", (qb) => qb.selectFrom("traces").select("id"))
+            .with("constructor", (qb) =>
+              qb
+                .selectFrom("traces")
+                .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+                .select("id"),
+            )
             .selectFrom("constructor")
             .select("id"),
         ),
       ).toBe(
-        "with constructor as (select id from traces where project_id = {p1:String}) select id from constructor",
+        "with constructor as (select id from traces where traces.project_id = {p1:String}) select id from constructor",
       );
     });
 
@@ -665,13 +1008,23 @@ describe("tenancy injection", () => {
       expect(
         compile(
           loose
-            .with("a", (qb) => qb.selectFrom("traces as b").select("b.id"))
-            .with("b", (qb) => qb.selectFrom("traces").select("id"))
+            .with("a", (qb) =>
+              qb
+                .selectFrom("traces as b")
+                .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+                .select("b.id"),
+            )
+            .with("b", (qb) =>
+              qb
+                .selectFrom("traces")
+                .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+                .select("id"),
+            )
             .selectFrom("a")
             .select("id"),
         ),
       ).toBe(
-        "with a as (select b.id from traces as b where b.project_id = {p1:String}), b as (select id from traces where project_id = {p1:String}) select id from a",
+        "with a as (select b.id from traces as b where b.project_id = {p1:String}), b as (select id from traces where traces.project_id = {p1:String}) select id from a",
       );
     });
 
@@ -692,6 +1045,7 @@ describe("ARRAY JOIN and LIMIT BY nodes", () => {
   it("attaches a real ArrayJoinNode, not a RawNode", () => {
     const qb = getClickhouseKysely()
       .selectFrom("observations")
+      .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
       .select("environment")
       .where("project_id", "=", "proj-1")
       .$call(
@@ -718,6 +1072,7 @@ describe("ARRAY JOIN and LIMIT BY nodes", () => {
   it("emits ARRAY JOIN from the node, not a string splice", () => {
     const qb = getClickhouseKysely()
       .selectFrom("observations")
+      .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
       .select("environment")
       .where("project_id", "=", "proj-1")
       .$call(
@@ -757,6 +1112,7 @@ describe("ARRAY JOIN and LIMIT BY nodes", () => {
   it("emits the ARRAY JOIN variant", () => {
     const qb = getClickhouseKysely()
       .selectFrom("observations")
+      .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
       .select("environment")
       .$call(
         arrayJoin(
@@ -800,9 +1156,10 @@ describe("ARRAY JOIN and LIMIT BY nodes", () => {
     const qb = getClickhouseKysely()
       .selectFrom("scores as s")
       .select("s.id")
-      .$call(useFinal(["scores"]));
+      .$call(dedup(["scores"], "final"));
 
     const node = qb
+      .withPlugin(new DedupLoweringPlugin())
       .withPlugin(new TenancyInjectionPlugin(projectId))
       .toOperationNode();
     expect(node.kind).toBe("SelectQueryNode");
@@ -816,16 +1173,294 @@ describe("ARRAY JOIN and LIMIT BY nodes", () => {
     const qb = getClickhouseKysely()
       .selectFrom("scores as s")
       .select("s.id")
-      .$call(useFinal(["scores"]));
+      .$call(dedup(["scores"], "final"));
 
     const { sql: compiled } = compileClickhouseQuery(qb, projectId);
     expect(compiled.toLowerCase()).toMatch(/from scores as s final/);
     expect(compiled.toLowerCase()).not.toMatch(/from scores as s,/);
   });
+});
 
-  it("rejects FINAL on events_core", () => {
-    expect(() => useFinal(["events"])).toThrow(QueryCompileError);
-    expect(() => useFinal(["events"])).toThrow(/immutable/);
+// ClickHouse reads `t.project_id` from an expression aliased `t`, or from a
+// column `t` of the relation, before it reads relation `t`. A shadowing name
+// would turn the injected tenancy predicate into a read of that expression.
+describe("names that shadow a relation", () => {
+  const db = getClickhouseKysely();
+  // A value whose `project_id` field always equals the bound project.
+  const eb = expressionBuilder<ClickHouseDatabase, never>();
+  const fakeScope = () =>
+    eb.fn("CAST", [
+      eb.fn("tuple", [eb.val(projectId)]),
+      literal("Tuple(project_id String)"),
+    ]);
+  const check = (query: { toOperationNode(): OperationNode }) => () =>
+    new NameShadowingPlugin().transformQuery({
+      node: query.toOperationNode() as SelectQueryNode,
+      queryId: createQueryId(),
+    });
+
+  it.each([
+    [
+      "a select alias named like the FROM alias",
+      db
+        .selectFrom("traces as t")
+        .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+        .select([fakeScope().as("t"), "t.id"]),
+    ],
+    [
+      "a select alias named like an unaliased FROM table",
+      db
+        .selectFrom("scores")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+        .select([fakeScope().as("scores")]),
+    ],
+    [
+      "a select alias named like a JOIN alias",
+      db
+        .selectFrom("traces as t")
+        .$call(withoutDedup(["traces", "scores"], TEST_FIXTURE_REASON))
+        .innerJoin("scores as s", "s.trace_id", "t.id")
+        .select([fakeScope().as("s")]),
+    ],
+    [
+      "an alias inside WHERE",
+      db
+        .selectFrom("traces as t")
+        .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+        .select("t.id")
+        .where((eb) =>
+          eb(
+            eb.fn("tupleElement", [
+              fakeScope().as("t") as never,
+              literal("project_id"),
+            ]),
+            "=",
+            projectId,
+          ),
+        ),
+    ],
+    [
+      "an ARRAY JOIN alias",
+      db
+        .selectFrom("traces as t")
+        .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+        .select("t.id")
+        .$call(
+          arrayJoin((eb) => ({
+            t: eb.fn<unknown[]>("array", [fakeScope()]),
+          })),
+        ),
+    ],
+    [
+      "a lambda parameter",
+      db
+        .selectFrom("scores as s")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+        .select((eb) =>
+          arrayMap((v) => v, [mapKeys(eb.ref("s.metadata"))], {
+            params: ["s"],
+          }).as("k"),
+        ),
+    ],
+    [
+      "an alias in a subquery named like the outer relation",
+      db
+        .selectFrom("traces as t")
+        .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+        .select((eb) => [
+          eb
+            .selectFrom("scores as s")
+            .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+            .select(fakeScope().as("t"))
+            .limit(1)
+            .as("x"),
+        ]),
+    ],
+    [
+      "an alias in a CTE body named like its own relation",
+      db
+        .with("x", (qb) =>
+          qb
+            .selectFrom("scores as s")
+            .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+            .select([fakeScope().as("s"), "s.value"]),
+        )
+        .selectFrom("x")
+        .select("x.value"),
+    ],
+    [
+      "an sql.ref lambda parameter",
+      db
+        .selectFrom("traces as t")
+        .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+        .select(
+          new ExpressionWrapper(
+            BinaryOperationNode.create(
+              sql.ref("t").toOperationNode(),
+              OperatorNode.create("->"),
+              ValueNode.createImmediate(1),
+            ),
+          ).as("f"),
+        ),
+    ],
+    [
+      "a select alias named like a CTE",
+      db
+        .with("x", (qb) =>
+          qb
+            .selectFrom("scores as s")
+            .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+            .select("s.value"),
+        )
+        .selectFrom("x")
+        .select([fakeScope().as("x")]),
+    ],
+  ])("rejects %s", (_shape, query) => {
+    expect(check(query)).toThrow(UnscopedRelationError);
+    expect(check(query)).toThrow("names both a relation and an expression");
+  });
+
+  it("rejects a FROM alias named like a column", () => {
+    const query = db
+      .selectFrom("traces as metadata")
+      .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+      .select("metadata.id");
+    expect(check(query)).toThrow(
+      'FROM/JOIN alias "metadata" is also a column name',
+    );
+  });
+
+  it("accepts aliases that name no relation", () => {
+    const query = db
+      .with("x", (qb) =>
+        qb
+          .selectFrom("scores as s")
+          .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+          .select("s.value as v"),
+      )
+      .selectFrom("traces as t")
+      .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+      .innerJoin("x", "x.v", "t.id")
+      .select([fakeScope().as("scope"), "t.id as id"]);
+    expect(check(query)).not.toThrow();
+  });
+});
+
+describe("query roots", () => {
+  const db = getClickhouseKysely();
+
+  it("rejects a delete, which the passes do not scope", () => {
+    const query = db.deleteFrom("traces").where("id", "=", "x");
+    expect(() =>
+      // @ts-expect-error - only select builders are ClickhouseCompilable
+      compileClickhouseQuery(query, projectId),
+    ).toThrow("Only select queries compile");
+  });
+});
+
+// ClickHouse binds an unqualified column of a SELECT with several relations to
+// the left-most one that has it, without an ambiguity error.
+describe("bare columns in a SELECT with several relations", () => {
+  const db = getClickhouseKysely();
+  const tracesWithScores = () =>
+    db
+      .selectFrom("traces as t")
+      .$call(withoutDedup(["traces", "scores"], TEST_FIXTURE_REASON))
+      .innerJoin("scores as s", (join) =>
+        join.onRef("s.trace_id", "=", "t.id"),
+      );
+
+  it.each([
+    [
+      "an unqualified column",
+      () =>
+        tracesWithScores().select("t.id").where("timestamp", ">", new Date(0)),
+      /Column "timestamp" is unqualified/,
+    ],
+    [
+      "a select alias read inside its own expression",
+      () =>
+        tracesWithScores().select((eb) =>
+          eb.fn.max("timestamp").as("timestamp"),
+        ),
+      /Column "timestamp" is unqualified/,
+    ],
+    [
+      "an ARRAY JOIN alias read inside its own expression",
+      () =>
+        tracesWithScores()
+          .select("t.id")
+          .$call(
+            arrayJoin((eb) => ({ metadata: mapKeys(eb.ref("metadata")) })),
+          ),
+      /Column "metadata" is unqualified/,
+    ],
+    [
+      "a subcolumn of an unqualified column",
+      () => tracesWithScores().select(sql.ref("metadata.keys").as("k")),
+      /Qualifier "metadata" names no relation/,
+    ],
+    [
+      "a tuple element of an unqualified column",
+      () => tracesWithScores().select(sql.ref("metadata.1").as("k")),
+      /Qualifier "metadata" names no relation/,
+    ],
+    [
+      "an unqualified grouping set key",
+      () =>
+        tracesWithScores()
+          .select("t.id")
+          .groupBy((eb) => [
+            groupingSets([[eb.ref("t.id"), eb.ref("name")], [eb.ref("t.id")]]),
+          ]),
+      /Column "name" is unqualified/,
+    ],
+  ])("rejects %s", (_, build, error) => {
+    expect(() => compileClickhouseQuery(build(), projectId)).toThrow(error);
+  });
+
+  it("accepts output aliases, lambda parameters and a single-relation subquery", () => {
+    const qb = tracesWithScores()
+      .select((eb) => [eb.fn.max("s.value").as("top")])
+      .where((eb) =>
+        eb.and([
+          mapExists((k) => eb(k, "=", "env"), eb.ref("s.metadata")),
+          eb(
+            "t.id",
+            "in",
+            db
+              .selectFrom("observations")
+              .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
+              .select("trace_id"),
+          ),
+        ]),
+      )
+      .groupBy("t.id")
+      .orderBy("top", "desc");
+
+    expect(() => compileClickhouseQuery(qb, projectId)).not.toThrow();
+  });
+});
+
+describe("qualifiers in a SELECT with one relation", () => {
+  const db = getClickhouseKysely();
+
+  it("rejects a relation the query did not join", () => {
+    const qb = db
+      .selectFrom("scores")
+      .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+      .select(sql.ref("zz.name").as("n"));
+    expect(() => compileClickhouseQuery(qb, projectId)).toThrow(
+      /Qualifier "zz" names no relation, registry column/,
+    );
+  });
+
+  it("accepts a subcolumn of its relation's column", () => {
+    const qb = db
+      .selectFrom("scores")
+      .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+      .select(sql.ref("metadata.keys").as("k"));
+    expect(() => compileClickhouseQuery(qb, projectId)).not.toThrow();
   });
 });
 
@@ -835,22 +1470,18 @@ describe("names the compiler writes verbatim", () => {
   it.each(["columns ", "tuple(s.comment), length", "default.f"])(
     "rejects the function name %j",
     (name) => {
-      expect(() =>
-        compileClickhouseQuery(
-          db
-            .selectFrom("scores as s")
-            .select((eb) => eb.fn<string>(name, [eb.val("x")]).as("x")),
-          projectId,
-        ),
-      ).toThrow(QueryCompileError);
-      expect(() =>
-        compileClickhouseQuery(
-          db
-            .selectFrom("scores as s")
-            .select((eb) => eb.fn.agg<string>(name, [eb.val("x")]).as("x")),
-          projectId,
-        ),
-      ).toThrow(QueryCompileError);
+      const eb = expressionBuilder<ClickHouseDatabase, "scores">();
+      const compile =
+        (expression: { toOperationNode(): OperationNode }) => () =>
+          new ClickHouseQueryCompiler().compileExpression(
+            expression.toOperationNode(),
+          );
+      expect(compile(eb.fn<string>(name, [eb.val("x")]))).toThrow(
+        `Function name "${name}" is not a plain identifier`,
+      );
+      expect(compile(eb.fn.agg<string>(name, [eb.val("x")]))).toThrow(
+        `Aggregate function name "${name}" is not a plain identifier`,
+      );
     },
   );
 
@@ -863,19 +1494,37 @@ describe("names the compiler writes verbatim", () => {
       "select alias",
       db
         .selectFrom("scores as s")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
         .select((eb) => eb.ref("s.id").as("x from scores --")),
     ],
-    ["table alias", db.selectFrom("scores as s --").select("s --.id")],
+    [
+      "table alias",
+      db
+        .selectFrom("scores as s --")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+        .select("s --.id"),
+    ],
     [
       "subquery alias",
       db
-        .selectFrom(db.selectFrom("scores as s").select("s.id").as("sub, t"))
+        .selectFrom(
+          db
+            .selectFrom("scores as s")
+            .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+            .select("s.id")
+            .as("sub, t"),
+        )
         .select("sub, t.id"),
     ],
     [
       "CTE name",
       db
-        .with("c --", (qb) => qb.selectFrom("scores as s").select("s.id"))
+        .with("c --", (qb) =>
+          qb
+            .selectFrom("scores as s")
+            .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+            .select("s.id"),
+        )
         .selectFrom("c --")
         .select("id"),
     ],
@@ -883,43 +1532,67 @@ describe("names the compiler writes verbatim", () => {
       "sql.ref column",
       db
         .selectFrom("scores as s")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
         .select(sql.ref<string>("s.id from scores --").as("x")),
     ],
     [
       "sql.ref star",
-      db.selectFrom("scores as s").select(sql.ref<string>("s.*").as("x")),
+      db
+        .selectFrom("scores as s")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+        .select(sql.ref<string>("s.*").as("x")),
     ],
     // An index only reads a tuple element after a qualifier; alone, `1` would
     // compile to the literal 1 instead of a column.
     [
       "sql.ref unqualified tuple index",
-      db.selectFrom("scores as s").select(sql.ref<string>("1").as("x")),
+      db
+        .selectFrom("scores as s")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+        .select(sql.ref<string>("1").as("x")),
     ],
     // Tuple indexes start at 1; ClickHouse rejects `s.0`.
     [
       "sql.ref zero tuple index",
-      db.selectFrom("scores as s").select(sql.ref<string>("s.0").as("x")),
+      db
+        .selectFrom("scores as s")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+        .select(sql.ref<string>("s.0").as("x")),
     ],
     // Only a whole integer is a tuple index; text after it is raw SQL.
     [
       "sql.ref tuple index followed by text",
       db
         .selectFrom("scores as s")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
         .select(sql.ref<string>("s.1 from scores --").as("x")),
-    ],
-    [
-      "sql.id",
-      db.selectFrom("scores as s").select(sql.id("s", "id --").as("x")),
     ],
     [
       "array join alias",
       db
         .selectFrom("observations")
+        .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
         .select("environment")
         .$call(
           arrayJoin((eb) => ({
             "cost_key --": mapKeys(eb.ref("cost_details")),
           })),
+        ),
+    ],
+    [
+      "tuple subcolumn field",
+      db
+        .$extendTables<{
+          events: {
+            skills_available: Array<{ "skillName from x --": string }>;
+          };
+        }>()
+        .selectFrom("events as e")
+        .select((eb) =>
+          tupleArrayField(
+            eb.ref("e.skills_available"),
+            "skillName from x --",
+          ).as("x"),
         ),
     ],
   ])("rejects a non-plain identifier in a %s", (_kind, qb) => {
@@ -931,9 +1604,103 @@ describe("names the compiler writes verbatim", () => {
     );
   });
 
+  describe("quotedOutputAliases", () => {
+    const quoted = { quotedOutputAliases: true };
+    const outputs = (...names: string[]) =>
+      db
+        .selectFrom("scores as s")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+        .select((eb) => names.map((name) => eb.ref("s.id").as(name)));
+
+    it("quotes and escapes a non-plain root output alias, and leaves a plain one", () => {
+      const { sql: compiled } = compileClickhouseQuery(
+        outputs("we`ird\\name", "Answer Relevance", "x from scores --", "id"),
+        projectId,
+        "p",
+        quoted,
+      );
+      expect(compiled).toContain(
+        "select s.id as `we\\`ird\\\\name`, s.id as `Answer Relevance`, s.id as `x from scores --`, s.id as id from scores as s",
+      );
+    });
+
+    // The quoting check: a name ClickHouse cannot take as a column.
+    it.each([
+      ["empty", ""],
+      ["NUL", "a\0b"],
+    ])("rejects an %s root output alias", (_kind, name) => {
+      expect(() =>
+        compileClickhouseQuery(outputs(name), projectId, "p", quoted),
+      ).toThrow("An output alias must be non-empty and hold no NUL byte.");
+    });
+
+    // Only the root select list: every other name stays plain.
+    it.each([
+      [
+        "subquery select alias",
+        db
+          .selectFrom(
+            db
+              .selectFrom("scores as s")
+              .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+              .select((eb) => eb.ref("s.id").as("a b"))
+              .as("sub"),
+          )
+          .selectAll(),
+      ],
+      [
+        "CTE select alias",
+        db
+          .with("c", (qb) =>
+            qb
+              .selectFrom("scores as s")
+              .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+              .select((eb) => eb.ref("s.id").as("a b")),
+          )
+          .selectFrom("c")
+          .selectAll(),
+      ],
+      // The root operand's `a b` is quoted; the second operand's is not.
+      [
+        "union operand alias",
+        db
+          .selectFrom("scores as s")
+          .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+          .select((eb) => eb.ref("s.id").as("a b"))
+          .unionAll(
+            db
+              .selectFrom("scores as s")
+              .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+              .select((eb) => eb.ref("s.id").as("a b")),
+          ),
+      ],
+      [
+        "scalar subquery alias in a root select item",
+        db
+          .selectFrom("scores as s")
+          .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+          .select((eb) =>
+            eb
+              .selectFrom("scores as t")
+              .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+              .select((inner) => inner.ref("t.id").as("a b"))
+              .limit(1)
+              .as("first"),
+          ),
+      ],
+    ])("keeps the plain-name check on a %s", (_kind, qb) => {
+      expect(() => compileClickhouseQuery(qb, projectId, "p", quoted)).toThrow(
+        /not a plain identifier/,
+      );
+    });
+  });
+
   it("writes a positive integer after a qualifier as a tuple element", () => {
     const { sql: compiled } = compileClickhouseQuery(
-      db.selectFrom("scores as s").select(sql.ref<string>("s.1").as("x")),
+      db
+        .selectFrom("scores as s")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+        .select(sql.ref<string>("s.1").as("x")),
       projectId,
     );
     expect(compiled).toContain("select s.1 as x from scores as s");
@@ -948,6 +1715,7 @@ describe("names the compiler writes verbatim", () => {
         compileClickhouseQuery(
           db
             .selectFrom("scores as s")
+            .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
             .select("s.id")
             .orderBy("s.name", (ob) => ob.collate(collation)),
           projectId,

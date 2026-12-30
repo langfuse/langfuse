@@ -21,6 +21,7 @@ import {
   EvalTemplateType,
   JobConfigState,
   normalizeEvaluationRuleTarget,
+  type ObservationEvalTargetObject,
 } from "@langfuse/shared";
 import Decimal from "decimal.js";
 import {
@@ -609,9 +610,7 @@ export const handleBatchActionJob = async (
           ...rule,
           ruleId: rule.id,
           ...normalizeEvaluationRuleTarget({
-            targetObject: rule.targetObject as
-              | typeof EvalTargetObject.EVENT
-              | typeof EvalTargetObject.EXPERIMENT,
+            targetObject: rule.targetObject as ObservationEvalTargetObject,
             filter: [],
           }),
           sampling: new Decimal(sampling),
@@ -641,24 +640,24 @@ export const handleBatchActionJob = async (
       filter: convertDatesInFiltersFromStrings(query.filter ?? []),
     });
 
-    const dbReadStream = await getEventsStreamForEval({
-      projectId,
-      cutoffCreatedAt: new Date(cutoffCreatedAt),
-      filter,
-      searchQuery: query.searchQuery ?? undefined,
-      searchType: query.searchType ?? ["id", "content"],
-      rowLimit: Math.min(
-        rowLimit,
-        env.LANGFUSE_MAX_HISTORIC_EVAL_CREATION_LIMIT,
-      ),
-    });
-
     await processBatchedObservationEval({
       projectId,
       batchActionId,
       evaluators,
       evaluatorLabels,
-      observationStream: dbReadStream,
+      rowLimit: Math.min(
+        rowLimit,
+        env.LANGFUSE_MAX_HISTORIC_EVAL_CREATION_LIMIT,
+      ),
+      openObservationStream: (resume) =>
+        getEventsStreamForEval({
+          projectId,
+          cutoffCreatedAt: new Date(cutoffCreatedAt),
+          filter,
+          searchQuery: query.searchQuery ?? undefined,
+          searchType: query.searchType ?? ["id", "content"],
+          ...resume,
+        }),
     });
   }
 

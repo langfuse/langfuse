@@ -1,9 +1,16 @@
 import { useMemo } from "react";
-import type { FilterState } from "@langfuse/shared";
+import {
+  isTranscriptTargetObject,
+  type EvalTargetObject,
+  type FilterState,
+} from "@langfuse/shared";
 
-import type { FieldRegistry } from "@/src/features/search-bar";
 import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import {
+  RULE_SAMPLE_FIELD_REGISTRY,
+  TRANSCRIPT_SAMPLE_FIELD_REGISTRIES,
+} from "@/src/features/evals/v2/constants/evaluatorSearchRegistry";
 import {
   SampleObservationSelectorBase,
   type SampleObservation,
@@ -20,7 +27,12 @@ const addRuleTagAlias: Parameters<
 >[0]["mapObservedOptions"] = (observed) =>
   observed === undefined
     ? undefined
-    : { ...observed, tags: observed.traceTags ?? [] };
+    : {
+        ...observed,
+        ...(observed.traceTags !== undefined
+          ? { tags: observed.traceTags }
+          : {}),
+      };
 
 const resolveSelection: Parameters<
   typeof SampleObservationSelectorBase
@@ -37,20 +49,26 @@ export function RuleSampleObservationSelector({
   filterState,
   onFilterStateChange,
   tableName,
-  registry,
   selectedObservationId,
   onSelect,
   onOpenTrace,
+  targetObject,
+  filterTitle,
+  filterDescription,
+  filterTooltip,
 }: {
   projectId: string;
   timeRange: AbsoluteTimeRange | null;
   filterState: FilterState;
   onFilterStateChange: (filters: FilterState) => void;
   tableName: string;
-  registry: FieldRegistry;
   selectedObservationId: string | null;
   onSelect: (observation: SampleObservation | null) => void;
   onOpenTrace: (observation: SampleObservation) => void;
+  targetObject: EvalTargetObject;
+  filterTitle: string;
+  filterDescription: string;
+  filterTooltip: string;
 }) {
   const previewFilters = useMemo(
     () => toEventsPreviewFilters(filterState),
@@ -65,19 +83,25 @@ export function RuleSampleObservationSelector({
       onFilterStateChange={onFilterStateChange}
       previewFilters={previewFilters}
       tableName={tableName}
-      registry={registry}
+      registry={
+        isTranscriptTargetObject(targetObject)
+          ? TRANSCRIPT_SAMPLE_FIELD_REGISTRIES[targetObject]
+          : RULE_SAMPLE_FIELD_REGISTRY
+      }
       selectedObservationId={selectedObservationId}
       onSelect={onSelect}
       onOpenTrace={onOpenTrace}
       leadingColumns={[]}
       resolveSelection={resolveSelection}
       getRowClassName={undefined}
-      filterDescription="Define which incoming observations match this rule."
-      filterTooltip="Only new observations matching these filters are evaluated by this rule."
+      targetObject={targetObject}
+      filterTitle={filterTitle}
+      filterDescription={filterDescription}
+      filterTooltip={filterTooltip}
       matchingDescription="The first match is used to preview attached evaluator mappings."
       matchingTooltip="Observations matching the rule filters over the last seven days."
       formatCount={(count) =>
-        `(${compactNumberFormatter(count)} ${count === 1 ? "match" : "matches"})`
+        `(${formatNumber(count, { notation: "compact" })} ${count === 1 ? "match" : "matches"})`
       }
       mapObservedOptions={addRuleTagAlias}
     />

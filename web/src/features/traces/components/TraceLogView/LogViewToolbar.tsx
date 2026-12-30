@@ -1,4 +1,4 @@
-/* eslint-disable no-nested-ternary, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
+/* eslint-disable no-nested-ternary */
 /**
  * LogViewToolbar - Controls for log view search and actions.
  *
@@ -8,7 +8,7 @@
  * - Large Trace indicator for virtualized mode
  */
 
-import { memo, useState } from "react";
+import { memo } from "react";
 import {
   FoldVertical,
   UnfoldVertical,
@@ -19,11 +19,8 @@ import {
 } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
 import { Command, CommandInput } from "@/src/components/ui/command";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 import { cn } from "@/src/utils/tailwind";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
@@ -52,6 +49,8 @@ export interface LogViewToolbarProps {
   isCopyOrDownloadCacheOnly?: boolean;
   /** Callback to copy JSON */
   onCopyJson?: () => void;
+  /** Outcome of the latest copy action */
+  copyStatus?: "idle" | "copied" | "failed";
   currentView?: JsonViewPreference;
   /** Whether indent visualization is enabled */
   indentEnabled?: boolean;
@@ -78,6 +77,7 @@ export const LogViewToolbar = memo(function LogViewToolbar({
   onToggleExpandAll,
   allRowsExpanded,
   onCopyJson,
+  copyStatus = "idle",
   isCopyOrDownloadLoading = false,
   isCopyOrDownloadCacheOnly = false,
   currentView = "pretty",
@@ -87,15 +87,28 @@ export const LogViewToolbar = memo(function LogViewToolbar({
   showMilliseconds = false,
   onToggleMilliseconds,
 }: LogViewToolbarProps) {
-  const [isCopied, setIsCopied] = useState(false);
+  const isCopied = copyStatus === "copied";
+  const isCopyFailed = copyStatus === "failed";
 
   const handleCopyClick = () => {
     if (isCopyOrDownloadLoading) return;
-
-    setIsCopied(true);
     onCopyJson?.();
-    setTimeout(() => setIsCopied(false), 1000);
   };
+
+  const expandLabel = (() => {
+    if (isVirtualized) return "Disabled for large traces";
+    if (allRowsExpanded) return "Collapse all";
+    return "Expand all";
+  })();
+  const copyLabel = (() => {
+    if (isCopyOrDownloadLoading) return "Loading data...";
+    if (isCopied) {
+      return isCopyOrDownloadCacheOnly ? "Copied (cache only)" : "Copied";
+    }
+    if (isCopyFailed) return "Couldn't copy";
+    if (isCopyOrDownloadCacheOnly) return "Copy as JSON (cache only)";
+    return "Copy as JSON";
+  })();
 
   return (
     <div className="bg-background flex h-9 shrink-0 items-center gap-1.5 border-b px-2">
@@ -214,12 +227,20 @@ export const LogViewToolbar = memo(function LogViewToolbar({
 
         {/* Expand/Collapse All - show disabled with tooltip when virtualized */}
         {currentView !== "json" && onToggleExpandAll && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span>
+          <Tooltip label={expandLabel}>
+            {({ getTriggerProps }) => (
+              <span
+                {...getTriggerProps()}
+                tabIndex={isVirtualized ? 0 : undefined}
+                role={isVirtualized ? "button" : undefined}
+                aria-disabled={isVirtualized ? true : undefined}
+                aria-label={isVirtualized ? expandLabel : undefined}
+              >
                 <Button
                   variant="ghost"
                   size="icon"
+                  aria-label={expandLabel}
+                  aria-hidden={isVirtualized ? true : undefined}
                   className={cn(
                     "h-7 w-7",
                     isVirtualized && "cursor-not-allowed opacity-50",
@@ -234,75 +255,74 @@ export const LogViewToolbar = memo(function LogViewToolbar({
                   )}
                 </Button>
               </span>
-            </TooltipTrigger>
-            <TooltipContent>
-              {isVirtualized
-                ? "Disabled for large traces"
-                : allRowsExpanded
-                  ? "Collapse all"
-                  : "Expand all"}
-            </TooltipContent>
+            )}
           </Tooltip>
         )}
 
         {/* Copy JSON */}
         {onCopyJson && (
-          <HoverCard
-            openDelay={200}
-            enabled={isCopyOrDownloadCacheOnly && !isCopyOrDownloadLoading}
-            sideOffset={8}
-            content={
-              <div className="w-64 p-3 text-sm">
-                <p className="font-bold">Cache-only mode</p>
-                <p className="text-muted-foreground mt-1">
-                  For large traces, only expanded observations include full I/O
-                  data.
-                </p>
-                {loadedObservationCount !== undefined &&
-                  observationCount !== undefined && (
-                    <p className="text-muted-foreground mt-1.5">
-                      <span className="font-bold">
-                        {loadedObservationCount} of {observationCount}
-                      </span>{" "}
-                      observations loaded
-                    </p>
-                  )}
-              </div>
-            }
-          >
-            {({ getTriggerProps }) => (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-7 w-7"
-                    {...getTriggerProps({
-                      onClick: isCopyOrDownloadLoading
-                        ? undefined
-                        : handleCopyClick,
-                    })}
-                    disabled={isCopyOrDownloadLoading}
-                  >
-                    {isCopyOrDownloadLoading ? (
-                      <Spinner size="xs" />
-                    ) : isCopied ? (
-                      <Check size="base" color="default" />
-                    ) : (
-                      <Copy size="base" color="default" />
+          <div className="flex items-center gap-1">
+            <FormError
+              announce
+              message={
+                isCopyFailed && !isCopyOrDownloadLoading
+                  ? "Couldn't copy"
+                  : undefined
+              }
+            />
+            <HoverCard
+              openDelay={200}
+              enabled={isCopyOrDownloadCacheOnly && !isCopyOrDownloadLoading}
+              sideOffset={8}
+              content={
+                <div className="w-64 p-3 text-sm">
+                  <p className="font-bold">Cache-only mode</p>
+                  <p className="text-muted-foreground mt-1">
+                    For large traces, only expanded observations include full
+                    I/O data.
+                  </p>
+                  {loadedObservationCount !== undefined &&
+                    observationCount !== undefined && (
+                      <p className="text-muted-foreground mt-1.5">
+                        <span className="font-bold">
+                          {loadedObservationCount} of {observationCount}
+                        </span>{" "}
+                        observations loaded
+                      </p>
                     )}
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>
-                  {isCopyOrDownloadLoading
-                    ? "Loading data..."
-                    : isCopyOrDownloadCacheOnly
-                      ? "Copy as JSON (cache only)"
-                      : "Copy as JSON"}
-                </TooltipContent>
-              </Tooltip>
-            )}
-          </HoverCard>
+                </div>
+              }
+            >
+              {({ getTriggerProps: getHoverCardTriggerProps }) => (
+                <Tooltip label={copyLabel}>
+                  {({ getTriggerProps }) => (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={copyLabel}
+                      className="h-7 w-7"
+                      {...getTriggerProps(
+                        getHoverCardTriggerProps({
+                          onClick: isCopyOrDownloadLoading
+                            ? undefined
+                            : handleCopyClick,
+                        }),
+                      )}
+                      disabled={isCopyOrDownloadLoading}
+                    >
+                      {isCopyOrDownloadLoading ? (
+                        <Spinner size="xs" />
+                      ) : isCopied ? (
+                        <Check size="base" color="default" />
+                      ) : (
+                        <Copy size="base" color="default" />
+                      )}
+                    </Button>
+                  )}
+                </Tooltip>
+              )}
+            </HoverCard>
+          </div>
         )}
       </div>
     </div>

@@ -53,6 +53,7 @@ should emit an event — do not skip the question silently.
   at the moment of the action matters (Rule 4). For org/project-level
   segmentation, PostHog group analytics is the documented mechanism — see
   [references/posthog-code-patterns.md](references/posthog-code-patterns.md) §4.
+  Groups are off on Cloud (removed for cost), so the capture hook adds the page's `organizationId` and `projectId` to every typed event and in-app page view instead (the `analyticsScope` module), read per tab when the event is sent; an event's own value wins. A full load's first page view comes from posthog-js and has neither.
 - **Server-side events are separate.** A few server paths capture via
   `ServerPosthog` (e.g. `cloud_signup_complete`, playground analytics) with
   event names distinct from any frontend event — keep it that way; reusing a

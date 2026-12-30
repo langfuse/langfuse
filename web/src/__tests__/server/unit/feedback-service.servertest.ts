@@ -39,7 +39,7 @@ vi.mock("@/src/features/public-api/server/RateLimitService", () => ({
 import {
   isProductFeedbackAvailable,
   submitFeedback,
-} from "@/src/features/feedback/server";
+} from "@/src/features/feedback/server/FeedbackService";
 import { feedbackFeature } from "@/src/features/mcp/server/feedback";
 import { getMcpServerInstructions } from "@/src/features/mcp/server/mcpServer";
 import { PostFeedbackBody } from "@/src/features/public-api/types/feedback";
@@ -47,12 +47,12 @@ import { PostFeedbackBody } from "@/src/features/public-api/types/feedback";
 const scope = {
   projectId: "project-1",
   orgId: "org-1",
-  accessLevel: "project",
   plan: "cloud:pro",
   rateLimitOverrides: [],
   apiKeyId: "api-key-1",
   publicKey: "pk-test",
   isIngestionSuspended: false,
+  accessAuditLogEnabled: false,
 } as ApiAccessScope;
 
 type SlackBlockForTest = {

@@ -95,6 +95,7 @@ export async function applyObservationFieldOverflow(
           recordDistribution(
             "langfuse.ingestion.observation_field_overflow.processing_duration_ms",
             Date.now() - startedAt,
+            { implementation: "ts" },
           );
         }
       },

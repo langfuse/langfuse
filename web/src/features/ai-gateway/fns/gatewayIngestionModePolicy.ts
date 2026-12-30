@@ -1,3 +1,4 @@
+/* eslint-disable @repo/export-rules */
 import type { GatewayIngestionMode } from "@langfuse/shared";
 
 import { env } from "@/src/env.mjs";
@@ -30,8 +31,5 @@ export function getCapturingGatewayIngestionModes() {
   );
 }
 
-export function getGatewayIngestionProjectDeletionMessage() {
-  return isGatewayIngestionModeAvailable("NONE")
-    ? "This project is used as the AI Gateway ingestion project. Select another ingestion project or set the ingestion mode to None before deleting it."
-    : "This project is used as the AI Gateway ingestion project. Select another ingestion project before deleting it.";
-}
+export const GATEWAY_INGESTION_PROJECT_TRANSFER_MESSAGE =
+  "This project is the organization's AI Gateway ingestion project. Select another ingestion project in AI Gateway settings before transferring it.";

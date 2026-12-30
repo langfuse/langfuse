@@ -1,12 +1,16 @@
-import { shouldSkipScoresDedup } from "../queries/clickhouse-sql/query-options";
-import { ScoreDataTypeType, ScoreDomain, ScoreSourceType } from "../../domain";
+import { shouldSkipScoresDedup } from "../clickhouse/queryOptions";
+import {
+  ScoreDataTypeType,
+  ScoreDomain,
+  ScoreSourceType,
+} from "../../domain/scores";
 import { PreferredClickhouseService } from "../clickhouse/client";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { queryClickhouse } from "./clickhouse";
 import { ScoreRecordReadType } from "./definitions";
 import { convertClickhouseScoreToDomain } from "./scores_converters";
 
 /**
- * @internal
  * Internal utility function for getting scores by ID.
  * Do not use directly - use ScoresApiService or repository functions instead.
  */
@@ -57,7 +61,6 @@ export const _handleGetScoreById = async ({
 };
 
 /**
- * @internal
  * Internal utility function for getting scores by ID.
  * Do not use directly - use ScoresApiService or repository functions instead.
  */

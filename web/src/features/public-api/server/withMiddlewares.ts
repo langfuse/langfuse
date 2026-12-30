@@ -28,7 +28,6 @@ import { setRetryAfterHeader } from "@/src/features/public-api/server/writeError
 import { withDeprecationResponse } from "@/src/features/public-api/server/deprecations";
 import { env } from "@/src/env.mjs";
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- Used via typeof
 const httpMethods = ["GET", "POST", "PUT", "DELETE", "PATCH"] as const;
 export type HttpMethod = (typeof httpMethods)[number];
 /** RouteHandler is a method handler; `deprecation` marks it as a deprecated route. */
@@ -54,7 +53,7 @@ export const LEGACY_PUBLIC_API_OBSERVATIONS_CLICKHOUSE_RESOURCE_ERROR_MESSAGE =
     ClickHouseResourceError.ERROR_ADVICE_MESSAGE,
     "This legacy endpoint can be slow. Please migrate to the high-performance Observations API v2 at /api/public/v2/observations.",
     "This applies to Langfuse Cloud only until v4 is released in OSS.",
-    "Docs: https://langfuse.com/docs/api-and-data-platform/features/observations-api",
+    "Docs: https://langfuse.com/docs/api-and-data-platform/features/public-api#v2",
   ].join("\n");
 
 export const LEGACY_PUBLIC_API_METRICS_CLICKHOUSE_RESOURCE_ERROR_MESSAGE = [
@@ -130,8 +129,10 @@ export function withMiddlewares(
 
         if (error instanceof ClickHouseResourceError) {
           const errorMessage =
-            options?.clickHouseResourceErrorMessage ??
-            DEFAULT_CLICKHOUSE_RESOURCE_ERROR_MESSAGE;
+            error.errorType === "RESULT_SIZE"
+              ? error.adviceMessage
+              : (options?.clickHouseResourceErrorMessage ??
+                DEFAULT_CLICKHOUSE_RESOURCE_ERROR_MESSAGE);
 
           logger.warn("ClickHouse resource limit exceeded", {
             errorType: error.errorType,
@@ -149,7 +150,10 @@ export function withMiddlewares(
 
           return res.status(422).json({
             message: errorMessage,
-            error: "Request timed out",
+            error:
+              error.errorType === "RESULT_SIZE"
+                ? "Query result too large"
+                : "Request timed out",
           });
         }
 

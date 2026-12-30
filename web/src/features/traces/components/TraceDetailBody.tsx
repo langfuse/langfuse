@@ -1,10 +1,50 @@
 import { Trace, type TraceProps } from "@/src/features/traces/components/Trace";
+import { type RootIOStatus } from "@/src/features/events/hooks/useEventsTraceData";
 import { type useTraceDetailData } from "@/src/features/traces/hooks/useTraceDetailData";
 import { useLatched } from "@/src/hooks/useLatched";
+import { ObservabilityEntityDetailHeader } from "@/src/components/ObservabilityEntityDetailHeader/ObservabilityEntityDetailHeader";
+import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 
 type TraceDetailData = NonNullable<
   ReturnType<typeof useTraceDetailData>["data"]
 >;
+
+type TraceDetailErrorState =
+  | {
+      kind: "unavailable" | "error";
+      isRetrying: boolean;
+      onRetry: () => void;
+    }
+  | {
+      kind: "too-large";
+    };
+
+function renderTraceErrorContent(errorState: TraceDetailErrorState) {
+  if (errorState.kind === "unavailable") {
+    return (
+      <InlineErrorState
+        message="This trace isn't available"
+        description="It may still be processing or was deleted."
+        onRetry={errorState.onRetry}
+        isRetrying={errorState.isRetrying}
+      />
+    );
+  }
+  if (errorState.kind === "too-large") {
+    return (
+      <p role="status" className="text-muted-foreground text-center text-sm">
+        This trace is too large to show here
+      </p>
+    );
+  }
+  return (
+    <InlineErrorState
+      message="Couldn't load this trace"
+      onRetry={errorState.onRetry}
+      isRetrying={errorState.isRetrying}
+    />
+  );
+}
 
 /**
  * The trace detail body (`<Trace>`), shared by the peek and the standalone
@@ -20,16 +60,23 @@ export function TraceDetailBody({
   keySuffix,
   truncatedAtObservations,
   isPlaceholderData = false,
+  rootIOStatus,
+  errorState,
   layout,
+  header,
 }: {
   trace: TraceDetailData | undefined;
   context: NonNullable<TraceProps["context"]>;
   keySuffix?: string;
   layout?: TraceProps["layout"];
+  header: TraceProps["header"];
   /** Observation cap this trace was loaded under, when it hit it. */
   truncatedAtObservations?: number;
   /** `trace` is the previous trace, kept while the next one loads. */
   isPlaceholderData?: boolean;
+  rootIOStatus: RootIOStatus | undefined;
+  /** Inline unavailable, too-large, or error state rendered in place of the trace body. */
+  errorState?: TraceDetailErrorState;
 }) {
   // Held while placeholder: `keySuffix` already names the next item, and a key
   // mixing it with the previous trace's id would remount twice per switch.
@@ -37,7 +84,20 @@ export function TraceDetailBody({
     keySuffix ? `${trace?.id}-${keySuffix}` : trace?.id,
     isPlaceholderData,
   );
-  if (!trace) return <Trace isLoading context={context} layout={layout} />;
+  if (errorState && (!trace || isPlaceholderData)) {
+    return (
+      <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
+        <ObservabilityEntityDetailHeader {...header} metrics={[]} />
+        <div className="flex min-h-0 flex-1 items-center justify-center p-6">
+          {renderTraceErrorContent(errorState)}
+        </div>
+      </div>
+    );
+  }
+  if (!trace)
+    return (
+      <Trace isLoading context={context} layout={layout} header={header} />
+    );
   return (
     <Trace
       key={traceKey}
@@ -48,8 +108,10 @@ export function TraceDetailBody({
       projectId={trace.projectId}
       context={context}
       layout={layout}
+      header={header}
       truncatedAtObservations={truncatedAtObservations}
       isPlaceholderData={isPlaceholderData}
+      rootIOStatus={rootIOStatus}
     />
   );
 }

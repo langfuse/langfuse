@@ -12,15 +12,14 @@ import {
 } from "@/src/components/table/data-table-controls";
 import { StickySearchableTableFilterLayout } from "@/src/components/table/resizable-filter-layout";
 import { useEffect, useMemo, useState, useRef, useCallback } from "react";
-import {
-  useQueryFilterState,
-  useSidebarFilterState,
-} from "@/src/features/filters";
+import { useQueryFilterState } from "@/src/features/filters/hooks/useFilterState";
+import { useSidebarFilterState } from "@/src/features/filters/hooks/useSidebarFilterState";
 import { usePaginationState } from "@/src/hooks/usePaginationState";
 import { experimentsFieldRegistry } from "@/src/features/experiments/constants/experimentsSearchRegistry";
 import { awaitsDatasetNames } from "@/src/features/experiments/fns/awaitsDatasetNames";
 import { withDatasetNamesResolved } from "@/src/features/experiments/fns/datasetNameFilter";
-import { TableSearchBar, toObservedOptions } from "@/src/features/search-bar";
+import { TableSearchBar } from "@/src/features/search-bar/components/TableSearchBar";
+import { toObservedOptions } from "@/src/features/search-bar/lib/observed-options";
 import {
   getExperimentsFilterConfig,
   getExperimentsColumnName,
@@ -35,8 +34,8 @@ import {
   BatchActionType,
   buildExperimentPath,
 } from "@langfuse/shared";
-import { numberFormatter } from "@/src/utils/numbers";
-import { useOrderByState } from "@/src/features/orderBy";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { useOrderByState } from "@/src/features/orderBy/hooks/useOrderByState";
 import {
   customRowHeightMenu,
   isCompactRowHeight,
@@ -46,41 +45,41 @@ import {
 import { useTableDateRange } from "@/src/hooks/useTableDateRange";
 import { toAbsoluteTimeRange } from "@/src/utils/date-range-utils";
 import { TableHeaderControls } from "@/src/components/table/TableHeaderControls";
-import {
-  useColumnOrder,
-  useColumnVisibility,
-} from "@/src/features/column-visibility";
+import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
+import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
 import { GitCompareArrows, LightbulbIcon } from "@langfuse/icons";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
 import { createIOTableColumn } from "@/src/components/design-system/table/columns/createIOTableColumn";
 import Link from "next/link";
-import {
-  TableActionMenu,
-  type TableAction,
-  TableSelectionManager,
-} from "@/src/features/table";
+import { TableActionMenu } from "@/src/features/table/components/TableActionMenu";
+import { type TableAction } from "@/src/features/table/types";
+import { TableSelectionManager } from "@/src/features/table/components/TableSelectionManager";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { type VisibilityState } from "@tanstack/react-table";
 import { useStore } from "zustand";
 import { createIdTableColumn } from "@/src/components/design-system/table/columns/createIdTableColumn";
-import { Skeleton } from "@/src/components/ui/skeleton";
-import { useDetailPageLists } from "@/src/features/navigate-detail-pages";
+import { useDetailPageLists } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { useTableViewManager } from "@/src/components/table/table-view-presets/hooks/useTableViewManager";
 import { useTableViewFilterChange } from "@/src/components/table/table-view-presets/hooks/useTableViewFilterChange";
 import { useRouter } from "next/router";
 import {
   collectPresentScoreKeys,
-  collectScoreNameCoverage,
   revealScoreColumns,
   scoreFilters,
-  useScoreColumns,
-} from "@/src/features/scores";
+} from "@/src/features/scores/lib/scoreColumns";
+import { collectScoreNameCoverage } from "@/src/features/scores/lib/aggregateScores";
+import { useScoreColumns } from "@/src/features/scores/hooks/useScoreColumns";
 import { useExperimentsTableData } from "../../hooks/useExperimentsTableData";
 import { type ExperimentsTableRow, type ExperimentsTableProps } from "./types";
 import { useExperimentFilterOptions } from "../../hooks/useExperimentFilterOptions";
-import { RunEvaluationDialog } from "@/src/features/batch-actions";
-import { useHasProjectAccess } from "@/src/features/rbac";
+import { RunEvaluationDialog } from "@/src/features/batch-actions/components/RunEvaluationDialog/index";
+import {
+  formatQueuedEvaluationMessage,
+  QueuedEvaluationStatus,
+} from "@/src/features/batch-actions/components/QueuedEvaluationStatus";
+import { useExperimentLaunchStatus } from "@/src/features/experiments/hooks/useExperimentLaunchStatus";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { ExperimentChartsLayout } from "../ExperimentChartsLayout";
 import { metricOptionsFromScoreColumns } from "../../fns/metricOptionsFromScoreColumns";
 import {
@@ -89,7 +88,7 @@ import {
 } from "@/src/features/experiments/store/experimentsTableStore";
 import { useExperimentsTableSelectionSync } from "@/src/features/experiments/hooks/useExperimentsTableSelectionSync";
 import { createExperimentMetricColumn } from "./createExperimentMetricColumn";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import {
   baselineChangedProps,
   comparisonChangedProps,
@@ -140,6 +139,7 @@ function ExperimentsMultiSelectActionMenu({
   const router = useRouter();
   const capture = usePostHogClientCapture();
   const [showRunEvaluationDialog, setShowRunEvaluationDialog] = useState(false);
+  const queuedEvaluation = useExperimentLaunchStatus(projectId);
   // Page-scoped and in table order, so the first id is the topmost selected
   // row — the compare baseline.
   const selectedExperimentIds = useStore(
@@ -218,7 +218,9 @@ function ExperimentsMultiSelectActionMenu({
     );
   };
 
-  if (selectedExperimentIds.length === 0) return null;
+  const hasQueuedEvaluation = queuedEvaluation.status.kind === "started";
+
+  if (selectedExperimentIds.length === 0 && !hasQueuedEvaluation) return null;
 
   // Build table actions - Compare is disabled (not hidden) when >MAX_SELECTED_EXPERIMENTS rows selected
   const tooManySelected =
@@ -258,20 +260,32 @@ function ExperimentsMultiSelectActionMenu({
 
   return (
     <>
-      <TableActionMenu
-        projectId={projectId}
-        actions={tableActions}
-        tableName={BatchExportTableName.Sessions}
-        selectedCount={selectedExperimentIds.length}
-        onClearSelection={clearSelection}
-        onCustomAction={(actionId) => {
-          if (actionId === ActionId.ExperimentCompare) {
-            handleCompareSelected();
-          } else if (actionId === ActionId.ObservationBatchEvaluation) {
-            setShowRunEvaluationDialog(true);
-          }
-        }}
-      />
+      {queuedEvaluation.status.kind === "started" ? (
+        <QueuedEvaluationStatus
+          ref={queuedEvaluation.setStatusRef}
+          projectId={projectId}
+          label={queuedEvaluation.status.label}
+          onDismiss={queuedEvaluation.dismiss}
+          onPauseReset={queuedEvaluation.onPauseReset}
+          onResumeReset={queuedEvaluation.onResumeReset}
+        />
+      ) : null}
+      {selectedExperimentIds.length > 0 ? (
+        <TableActionMenu
+          projectId={projectId}
+          actions={tableActions}
+          tableName={BatchExportTableName.Sessions}
+          selectedCount={selectedExperimentIds.length}
+          onClearSelection={clearSelection}
+          onCustomAction={(actionId) => {
+            if (actionId === ActionId.ExperimentCompare) {
+              handleCompareSelected();
+            } else if (actionId === ActionId.ObservationBatchEvaluation) {
+              setShowRunEvaluationDialog(true);
+            }
+          }}
+        />
+      ) : null}
       {showRunEvaluationDialog && (
         <RunEvaluationDialog
           projectId={projectId}
@@ -282,7 +296,15 @@ function ExperimentsMultiSelectActionMenu({
           onClose={() => {
             setShowRunEvaluationDialog(false);
           }}
-          onSuccess={clearSelection}
+          onCloseAutoFocus={queuedEvaluation.onDialogCloseAutoFocus}
+          onSuccess={(summary) => {
+            clearSelection();
+            if (summary) {
+              queuedEvaluation.markStarted({
+                label: formatQueuedEvaluationMessage(summary),
+              });
+            }
+          }}
           sourceTable="experiments"
         />
       )}
@@ -325,10 +347,8 @@ function ExperimentPromptBadges({
 
 export default function ExperimentsTable({
   projectId,
-  defaultFilter,
   fixedFilter = [],
   sessionFilterContextId,
-  showControlsInPageHeader = false,
 }: ExperimentsTableProps) {
   const router = useRouter();
 
@@ -425,19 +445,6 @@ export default function ExperimentsTable({
     // v4-only surface — drives `isV4` on filters:* analytics.
     isV4: true,
   });
-
-  // Apply default filter on mount (only if no existing filter)
-  const hasAppliedDefaultFilter = useRef(false);
-  useEffect(() => {
-    if (
-      defaultFilter &&
-      defaultFilter.length > 0 &&
-      !hasAppliedDefaultFilter.current
-    ) {
-      hasAppliedDefaultFilter.current = true;
-      queryFilter.setFilterState(defaultFilter, { origin: "system" });
-    }
-  }, [defaultFilter, queryFilter]);
 
   // Create ref-based wrapper to avoid stale closure when queryFilter updates
   const queryFilterRef = useRef(queryFilter);
@@ -556,6 +563,7 @@ export default function ExperimentsTable({
     prefix: "Trace",
     isFilterDataPending: experiments.status === "loading",
     presentKeys: presentScoreKeys?.traceItem,
+    compactRows,
   });
 
   // Observation-level item scores (scores on observations, observation_id IS NOT NULL)
@@ -579,6 +587,7 @@ export default function ExperimentsTable({
         : [],
     isFilterDataPending: experiments.status === "loading",
     presentKeys: presentScoreKeys?.observationItem,
+    compactRows,
   });
 
   // Experiment-level scores (direct dataset_run_id match)
@@ -601,6 +610,7 @@ export default function ExperimentsTable({
     prefix: "Experiment",
     isFilterDataPending: experiments.status === "loading",
     presentKeys: presentScoreKeys?.experiment,
+    compactRows,
   });
 
   const availableMetricOptions = useMemo(
@@ -655,7 +665,11 @@ export default function ExperimentsTable({
       accessorKey: "itemCount",
       header: getExperimentsColumnName("itemCount"),
       size: 100,
-      formatter: (value) => numberFormatter(value, 0, 0),
+      formatter: (value) =>
+        formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }),
     }),
     {
       accessorKey: "errorCount",
@@ -664,7 +678,10 @@ export default function ExperimentsTable({
       size: 100,
       cell: ({ row }) => {
         const value: number = row.getValue("errorCount");
-        const formatted = numberFormatter(value, 0);
+        const formatted = formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        });
 
         if (value <= 0) {
           return <Badge color="filled" text={formatted} />;
@@ -686,7 +703,7 @@ export default function ExperimentsTable({
             })}
             aria-label={`View ${formatted} failing items`}
           >
-            <Badge color="red" text={formatted} />
+            <Badge color="error" text={formatted} />
           </Link>
         );
       },
@@ -751,7 +768,8 @@ export default function ExperimentsTable({
       headerTooltip: {
         description: "Average duration of the root span per experiment item.",
       },
-      formatter: (value) => `Ø ${numberFormatter(value / 1000, 4)}s`,
+      formatter: (value) =>
+        `Ø ${formatNumber(value / 1000, { minimumFractionDigits: 4, maximumFractionDigits: 4 })}s`,
       metricsLoading,
     }),
     createExperimentMetricColumn<ExperimentsTableRow>({
@@ -760,7 +778,8 @@ export default function ExperimentsTable({
       header: getExperimentsColumnName("totalCost"),
       size: 100,
       enableHiding: true,
-      formatter: (value) => `$${numberFormatter(value, 6)}`,
+      formatter: (value) =>
+        `$${formatNumber(value, { minimumFractionDigits: 6, maximumFractionDigits: 6 })}`,
       metricsLoading,
     }),
     {
@@ -770,7 +789,7 @@ export default function ExperimentsTable({
       enableHiding: true,
       cell: () => {
         return isTraceItemScoreLoading ? (
-          <Skeleton className="h-3 w-1/2" />
+          <div className="bg-skeleton h-3 w-1/2 rounded-md" />
         ) : null;
       },
       columns: traceItemScoreColumns,
@@ -782,7 +801,7 @@ export default function ExperimentsTable({
       enableHiding: true,
       cell: () => {
         return isObservationItemScoreLoading ? (
-          <Skeleton className="h-3 w-1/2" />
+          <div className="bg-skeleton h-3 w-1/2 rounded-md" />
         ) : null;
       },
       columns: observationItemScoreColumns,
@@ -794,7 +813,7 @@ export default function ExperimentsTable({
       enableHiding: true,
       cell: () => {
         return isExperimentScoreColumnLoading ? (
-          <Skeleton className="h-3 w-1/2" />
+          <div className="bg-skeleton h-3 w-1/2 rounded-md" />
         ) : null;
       },
       columns: experimentScoreColumns,
@@ -976,17 +995,16 @@ export default function ExperimentsTable({
   return (
     <DataTableControlsProvider tableName={filterConfig.tableName}>
       <div className="flex h-full w-full flex-col">
-        {showControlsInPageHeader && (
-          <TableHeaderControls
-            timeRange={timeRange}
-            setTimeRange={setTimeRange}
-            desktopOnly
-          />
-        )}
+        <TableHeaderControls
+          timeRange={timeRange}
+          setTimeRange={setTimeRange}
+          desktopOnly
+        />
         <StickySearchableTableFilterLayout
           search={
             <TableSearchBar
-              size={showControlsInPageHeader ? "large" : "default"}
+              spacing="page"
+              size="large"
               key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
               isV4={true}
               filterState={queryFilter.searchBarFilterState}
@@ -999,6 +1017,7 @@ export default function ExperimentsTable({
           }
           toolbar={
             <DataTableToolbar
+              className="px-3"
               rowClassName="my-1"
               columns={columns}
               filterState={queryFilter.filterState}
@@ -1019,8 +1038,6 @@ export default function ExperimentsTable({
               rowHeight={rowHeight}
               setRowHeight={setRowHeight}
               customRowHeight={customRowHeightMenu(rowHeights)}
-              timeRange={showControlsInPageHeader ? undefined : timeRange}
-              setTimeRange={showControlsInPageHeader ? undefined : setTimeRange}
               actionButtons={[
                 <ExperimentsMultiSelectActionMenu
                   key="experiments-multi-select-actions"

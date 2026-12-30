@@ -1,4 +1,4 @@
-import type { McpFeatureModule } from "../registry";
+import type { McpFeatureModule } from "../tools";
 import {
   handleListLlmConnections,
   listLlmConnectionsTool,
@@ -6,6 +6,7 @@ import {
 
 export const llmConnectionsFeature = {
   name: "llmConnections",
+  toolset: "models",
   description: "Inspect the project's LLM connections",
   tools: [
     { definition: listLlmConnectionsTool, handler: handleListLlmConnections },

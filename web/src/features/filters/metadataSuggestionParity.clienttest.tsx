@@ -10,7 +10,8 @@
 
 import { fireEvent, render, screen } from "@testing-library/react";
 import { KeyValueFilterBuilder } from "@/src/components/table/KeyValueFilterBuilder";
-import { observedMetadataOptions } from "@/src/fns/observedMetadata/metadataPaths";
+import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
+import { getObservedMetadataOptions } from "@/src/fns/observedMetadata/getObservedMetadataOptions";
 import {
   useSidebarFilterState,
   type StringKeyValueUIFilter,
@@ -44,7 +45,7 @@ const METADATA_FILTER_CONFIG: FilterConfig = {
 function MetadataFacetHarness() {
   const queryFilter = useSidebarFilterState(
     METADATA_FILTER_CONFIG,
-    observedMetadataOptions({
+    getObservedMetadataOptions({
       region: { type: "string", values: ["eu", "us"] },
       retries: { type: "number" },
       scope: { type: "object" },
@@ -82,25 +83,24 @@ describe("metadata suggestions in the filter sidebar", () => {
     Element.prototype.scrollIntoView = vi.fn();
   });
 
-  it("offers observed keys with their type hint, then the key's values", () => {
-    render(<MetadataFacetHarness />);
-    fireEvent.click(screen.getByText("Add condition"));
+  it("offers observed keys with their type hint, then the key's values", async () => {
+    render(<MetadataFacetHarness />, { wrapper: LayerProvider });
 
     const key = screen.getByPlaceholderText("Key");
     fireEvent.focus(key);
     // Sorted by the projection, each with its observed JSON type as the hint.
-    expect(screen.getByText("region")).toBeInTheDocument();
+    expect(await screen.findByText("region")).toBeInTheDocument();
     expect(screen.getByText("number")).toBeInTheDocument();
     fireEvent.mouseDown(screen.getByText("region"));
     expect(key).toHaveValue("region");
 
     const value = screen.getByPlaceholderText("Value");
     fireEvent.focus(value);
-    fireEvent.mouseDown(screen.getByText("eu"));
+    fireEvent.mouseDown(await screen.findByText("eu"));
     expect(value).toHaveValue("eu");
   });
 
-  it("ranks matches prefix-first, the way the search bar does", () => {
+  it("ranks matches prefix-first, the way the search bar does", async () => {
     render(
       <KeyValueFilterBuilder
         mode="string"
@@ -108,22 +108,21 @@ describe("metadata suggestions in the filter sidebar", () => {
         activeFilters={[]}
         onChange={() => {}}
       />,
+      { wrapper: LayerProvider },
     );
-    fireEvent.click(screen.getByText("Add condition"));
     const key = screen.getByPlaceholderText("Key");
     fireEvent.focus(key);
     fireEvent.change(key, { target: { value: "reg" } });
 
     expect(
-      screen
-        .getAllByRole("option")
-        .map((option) => option.textContent?.trim() ?? ""),
+      (await screen.findAllByRole("option")).map(
+        (option) => option.textContent?.trim() ?? "",
+      ),
     ).toEqual(["region", "regional", "user.region"]);
   });
 
-  it("never offers what is already typed, and picks with the keyboard", () => {
-    render(<MetadataFacetHarness />);
-    fireEvent.click(screen.getByText("Add condition"));
+  it("never offers what is already typed, and picks with the keyboard", async () => {
+    render(<MetadataFacetHarness />, { wrapper: LayerProvider });
 
     const key = screen.getByPlaceholderText("Key");
     fireEvent.focus(key);
@@ -133,6 +132,7 @@ describe("metadata suggestions in the filter sidebar", () => {
     expect(screen.queryAllByRole("option")).toHaveLength(0);
 
     fireEvent.change(key, { target: { value: "sc" } });
+    expect(await screen.findByText("scope")).toBeInTheDocument();
     fireEvent.keyDown(key, { key: "ArrowDown" });
     fireEvent.keyDown(key, { key: "Enter" });
     expect(key).toHaveValue("scope");
@@ -156,14 +156,14 @@ describe("metadata suggestions in the filter sidebar", () => {
       dismiss();
       fireEvent.focus(key);
       reopen();
+      expect(await screen.findByText("region")).toBeInTheDocument();
       fireEvent.keyDown(key, { key: "Enter" });
       expect(key).toHaveValue(typed);
     }
   });
 
   it("still accepts a key and value the observed map has never seen", () => {
-    render(<MetadataFacetHarness />);
-    fireEvent.click(screen.getByText("Add condition"));
+    render(<MetadataFacetHarness />, { wrapper: LayerProvider });
 
     const key = screen.getByPlaceholderText("Key");
     fireEvent.change(key, { target: { value: "never-observed" } });

@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import { EventType } from "@ag-ui/core";
 import { Buffer } from "node:buffer";
 import { getInternalTracingHandler, logger } from "@langfuse/shared/src/server";
@@ -19,6 +20,7 @@ import {
 import { ResumeForwardedPropsSchema, type AgUiRunAgentInput } from "./types";
 import { compactTextMessageChunks } from "@langfuse/shared/in-app-agent/server/eventCompaction";
 import type { InAppAgentUserAccess } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
+import type { InAppAgentBatchTracedCall } from "./batchTool";
 import {
   assertUnreachable,
   SkillsAvailableInputSchema,
@@ -32,8 +34,6 @@ export type InAppAgentTracingConfig = {
     id: string;
     email?: string | null;
     projectRole?: InAppAgentUserAccess["projectRole"];
-    // Global Langfuse admin flag. This bypasses project membership checks.
-    isAdmin: boolean;
   };
   runId: string;
   runStartedAt: Date;
@@ -45,6 +45,7 @@ export type InAppAgentInstrumentationParams = {
   input: AgUiRunAgentInput;
   tracing?: InAppAgentTracingConfig;
   model?: string;
+  agentName: string;
 };
 
 export type InAppAgentPromptMetadata = {
@@ -106,6 +107,12 @@ type ModelToolCall = {
   toolName: string;
   args: unknown;
 };
+type ProviderToolResult = {
+  toolCallId: string;
+  toolName: string;
+  result: unknown;
+  isError?: true;
+};
 type OpenModelCall = {
   callNumber: number;
   startTime: Date;
@@ -113,6 +120,7 @@ type OpenModelCall = {
   completionStartTime?: Date;
   textDeltas: string[];
   toolCalls: ModelToolCall[];
+  providerToolResults: ProviderToolResult[];
   modelId?: string;
   streamErrorMessage?: string;
 };
@@ -126,6 +134,7 @@ type ApprovalContinuation = {
   rootRunId: string;
   toolCallId: string;
   toolName: string;
+  modelObservationId?: string;
   traceStartedAt?: Date;
   approvalRequestedAt?: Date;
   approvalDecidedAt?: Date;
@@ -136,6 +145,7 @@ export function createInAppAgentInstrumentation({
   input,
   tracing,
   model,
+  agentName,
 }: InAppAgentInstrumentationParams) {
   if (!tracing?.targetProjectId) {
     return undefined;
@@ -148,13 +158,13 @@ export function createInAppAgentInstrumentation({
       userId: tracing.user.id,
       userEmail: tracing.user.email,
       userProjectRole: tracing.user.projectRole,
-      userIsAdmin: tracing.user.isAdmin,
       runId: tracing.runId,
       runStartedAt: tracing.runStartedAt,
       targetProjectId: tracing.targetProjectId,
       environment: tracing.environment,
       prompt: tracing.prompt,
       model,
+      agentName,
     });
   } catch (error) {
     logger.warn("Failed to initialize in-app agent Langfuse tracing", error);
@@ -162,6 +172,7 @@ export function createInAppAgentInstrumentation({
   }
 }
 
+/** @internal */
 export class InAppAgentInstrumentation {
   private readonly processTracedEvents: () => Promise<void>;
   private flushPromise?: Promise<void>;
@@ -199,6 +210,7 @@ export class InAppAgentInstrumentation {
   private pendingThinking: AgentRunThinkingPart[] = [];
   private ended = false;
   private readonly model?: string;
+  private readonly agentName: string;
   private nextModelCallNumber = 0;
   private openModelCall?: OpenModelCall;
 
@@ -208,22 +220,29 @@ export class InAppAgentInstrumentation {
     userId: string;
     userEmail?: string | null;
     userProjectRole?: InAppAgentUserAccess["projectRole"];
-    userIsAdmin: boolean;
     runId: string;
     runStartedAt: Date;
     targetProjectId: string;
     environment: string;
     prompt?: InAppAgentPromptMetadata;
     model?: string;
+    agentName: string;
   }) {
     this.approvalContinuation = getApprovalContinuation(params.input);
+    // The approved tool runs in this continuation, but the generation that
+    // requested it was emitted by the parent run.
+    if (this.approvalContinuation?.modelObservationId) {
+      this.toolCallToModelObservationId.set(
+        this.approvalContinuation.toolCallId,
+        this.approvalContinuation.modelObservationId,
+      );
+    }
     this.metadata = {
       ...params.metadata,
       ...(params.userEmail ? { langfuse_user_email: params.userEmail } : {}),
       ...(params.userProjectRole
         ? { langfuse_user_project_role: params.userProjectRole }
         : {}),
-      langfuse_user_is_admin: params.userIsAdmin,
       ...(params.prompt
         ? {
             prompt_name: params.prompt.name,
@@ -241,6 +260,7 @@ export class InAppAgentInstrumentation {
     this.prompt = params.prompt;
     this.targetProjectId = params.targetProjectId;
     this.model = params.model;
+    this.agentName = params.agentName;
     this.runId = params.runId;
     this.userId = params.userId;
     this.sessionId = params.input.threadId;
@@ -305,6 +325,10 @@ export class InAppAgentInstrumentation {
     );
   }
 
+  getModelObservationIdForToolCall(toolCallId: string): string | undefined {
+    return this.toolCallToModelObservationId.get(toolCallId);
+  }
+
   recordToolCallApproval(approval?: {
     toolCallId: string;
     status: ToolCallApprovalStatus;
@@ -340,6 +364,50 @@ export class InAppAgentInstrumentation {
     this.toolExecutionTimes.set(toolCallId, times);
   }
 
+  /**
+   * Records one MCP call made inside a batch as a child of the batch tool
+   * observation, which shares the batch's tool call id.
+   */
+  recordBatchToolCall(call: InAppAgentBatchTracedCall) {
+    if (this.ended) {
+      return;
+    }
+
+    const id = [
+      call.batchToolCallId,
+      call.stepId,
+      ...(call.page !== undefined ? [`p${call.page}`] : []),
+    ].join("-");
+    const output =
+      call.output === undefined ? undefined : normalizeToolOutput(call.output);
+
+    this.enqueueObservation("TOOL", {
+      id,
+      traceId: this.traceId,
+      parentObservationId: call.batchToolCallId,
+      name: call.toolName,
+      startTime: call.startTime,
+      endTime: call.endTime,
+      completionStartTime: call.startTime,
+      input: call.args,
+      output:
+        output === undefined
+          ? undefined
+          : {
+              role: "tool",
+              name: call.toolName,
+              tool_call_id: id,
+              content: output,
+            },
+      ...(call.error ? { level: "ERROR", statusMessage: call.error } : {}),
+      metadata: {
+        batchToolCallId: call.batchToolCallId,
+        batchStepId: call.stepId,
+        ...(call.page !== undefined ? { batchPage: call.page } : {}),
+      },
+    });
+  }
+
   recordModelCallStart(options: unknown) {
     if (this.ended) {
       return;
@@ -358,6 +426,7 @@ export class InAppAgentInstrumentation {
       input: getModelCallInput(options),
       textDeltas: [],
       toolCalls: [],
+      providerToolResults: [],
     };
   }
 
@@ -394,6 +463,23 @@ export class InAppAgentInstrumentation {
             typeof part.input === "string"
               ? parseJsonOrString(part.input)
               : part.input,
+        });
+      }
+      return;
+    }
+
+    // The model stream only carries results of tools the provider ran itself,
+    // such as tool search. They are part of the model response, so they stay
+    // on the generation; Halo's own tool outputs live on TOOL observations.
+    if (type === "tool-result") {
+      const toolCallId = getStringValue(part.toolCallId);
+      const toolName = getStringValue(part.toolName);
+      if (toolCallId && toolName) {
+        this.openModelCall.providerToolResults.push({
+          toolCallId,
+          toolName,
+          result: part.result,
+          ...(part.isError === true ? { isError: true as const } : {}),
         });
       }
       return;
@@ -503,6 +589,10 @@ export class InAppAgentInstrumentation {
   }
 
   private recordEvent(event: AgUiEvent) {
+    if (!Object.values(EventType).includes(event.type)) {
+      return;
+    }
+
     if (
       event.type === EventType.TEXT_MESSAGE_CHUNK ||
       event.type === EventType.TEXT_MESSAGE_CONTENT
@@ -591,16 +681,9 @@ export class InAppAgentInstrumentation {
       event.type === EventType.REASONING_START ||
       event.type === EventType.REASONING_END ||
       event.type === EventType.REASONING_ENCRYPTED_VALUE ||
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      event.type === EventType.THINKING_START ||
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      event.type === EventType.THINKING_END ||
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      event.type === EventType.THINKING_TEXT_MESSAGE_START ||
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      event.type === EventType.THINKING_TEXT_MESSAGE_CONTENT ||
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      event.type === EventType.THINKING_TEXT_MESSAGE_END
+      event.type === EventType.SUBAGENT_STARTED ||
+      event.type === EventType.SUBAGENT_FINISHED ||
+      event.type === EventType.SUBAGENT_ERROR
     ) {
       return;
     }
@@ -789,12 +872,16 @@ export class InAppAgentInstrumentation {
       this.toolCallToModelObservationId.set(toolCall.toolCallId, id);
     }
     const text = call.textDeltas.join("");
+    const hasProviderToolResults = call.providerToolResults.length > 0;
     const output =
-      text || call.toolCalls.length > 0
+      text || call.toolCalls.length > 0 || hasProviderToolResults
         ? {
             ...(text ? { text } : {}),
             ...(call.toolCalls.length > 0
               ? { tool_calls: call.toolCalls }
+              : {}),
+            ...(hasProviderToolResults
+              ? { tool_results: call.providerToolResults }
               : {}),
           }
         : undefined;
@@ -916,6 +1003,7 @@ export class InAppAgentInstrumentation {
         : {}),
       userId: this.userId,
       sessionId: this.sessionId,
+      agentName: this.agentName,
       metadata: { ...this.metadata, ...body.metadata },
     });
   }
@@ -1073,7 +1161,8 @@ export class InAppAgentInstrumentation {
     this.enqueueObservation("SPAN", {
       id: `${this.runId}-approval-wait`,
       traceId: this.traceId,
-      parentObservationId: this.rootObservationId,
+      parentObservationId:
+        continuation.modelObservationId ?? this.rootObservationId,
       name: `waiting for user approval for tool ${continuation.toolName}`,
       startTime: requestedAt,
       endTime,
@@ -1115,6 +1204,9 @@ function getApprovalContinuation(
     rootRunId,
     toolCallId: approvalRequest.toolCallId,
     toolName: approvalRequest.toolName,
+    ...(approvalRequest.modelObservationId
+      ? { modelObservationId: approvalRequest.modelObservationId }
+      : {}),
     ...(traceStartedAt ? { traceStartedAt: new Date(traceStartedAt) } : {}),
     ...(approvalRequestedAt
       ? { approvalRequestedAt: new Date(approvalRequestedAt) }

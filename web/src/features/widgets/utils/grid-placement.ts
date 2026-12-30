@@ -1,3 +1,12 @@
+import { utils, type Layout } from "react-grid-layout";
+
+// The runtime exports these utilities, but its DefinitelyTyped declarations omit them.
+declare module "react-grid-layout" {
+  export const utils: {
+    compact(layout: Layout[], compactType: "vertical", cols: number): Layout[];
+  };
+}
+
 type GridRect = {
   x: number;
   y: number;
@@ -24,8 +33,7 @@ function collides(a: GridRect, b: GridRect): boolean {
  * ever worked into empty space.
  *
  * Pure: returns adjusted copies (only `y` changes); tiles that are not in
- * the way keep their position. The grid's vertical compaction then closes
- * any gaps the cascade left.
+ * the way keep their position. Existing gaps remain available for intentional spacing.
  */
 export function pushDownForInsertion<T extends GridRect>(
   existing: T[],
@@ -54,4 +62,23 @@ export function pushDownForInsertion<T extends GridRect>(
   }
 
   return result;
+}
+
+/** Close gaps after an explicit removal without compacting saved layouts on read. */
+export function compactAfterRemoval<T extends GridRect>(remaining: T[]): T[] {
+  const layout = utils.compact(
+    remaining.map((widget, index) => ({
+      i: String(index),
+      x: widget.x,
+      y: widget.y,
+      w: widget.x_size,
+      h: widget.y_size,
+    })),
+    "vertical",
+    12,
+  );
+  return remaining.map((widget, index) => ({
+    ...widget,
+    y: layout[index]!.y,
+  }));
 }

@@ -3,11 +3,20 @@ import {
   shouldClosePeekAfterDelete,
 } from "@/src/components/table/peek";
 import { usePeekData } from "@/src/components/table/peek/hooks/usePeekData";
-import { TraceDetailActions, TraceDetailBody } from "@/src/features/traces";
+import { createPeekHeaderActions } from "@/src/components/ObservabilityEntityDetailHeader/fns/createPeekHeaderActions";
+import { TraceDetailActions } from "@/src/features/traces/components/TraceDetailActions";
+import { TraceDetailBody } from "@/src/features/traces/components/TraceDetailBody";
 import { resolvePeekTraceParams } from "@/src/components/table/peek/resolvePeekTraceParams";
 import { buildTracePath } from "@langfuse/shared";
 import { useRouter } from "next/router";
 import { useRef } from "react";
+import { useIsAuthenticatedAndProjectMember } from "@/src/features/auth/hooks";
+import { getTraceScopeTabs } from "@/src/features/traces/fns/getTraceScopeTabs";
+import { getTraceScopeQuery } from "@/src/features/traces/fns/getTraceScopeQuery";
+import useIsFeatureEnabled from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
+import { resolveTraceScope } from "@/src/features/traces/fns/resolveTraceScope";
+import { useReadPath } from "@/src/features/events/hooks/useReadPath";
+import { api } from "@/src/utils/api";
 
 export const TablePeekViewObservationDetail = (
   props: Omit<
@@ -18,8 +27,13 @@ export const TablePeekViewObservationDetail = (
   },
 ) => {
   const router = useRouter();
-
+  const utils = api.useUtils();
   const { projectId } = props;
+  const sessionTimelineEnabled = useIsFeatureEnabled("sessionViewV2Timeline", {
+    projectId,
+  });
+  const { isV4 } = useReadPath();
+
   const peekObservationId = router.query.peek as string | undefined;
   const { traceId, timestamp } = resolvePeekTraceParams({
     reader: "observation",
@@ -39,6 +53,21 @@ export const TablePeekViewObservationDetail = (
     traceId,
     timestamp,
   });
+  // The URL already names the next trace while its data is still the previous
+  // one. Keep the title on the trace that is on screen.
+  const displayedTraceId =
+    trace.isPlaceholderData && trace.data?.id ? trace.data.id : traceId;
+  const isProjectMember = useIsAuthenticatedAndProjectMember(projectId);
+  const sessionId = trace.data?.sessionId;
+  const { canSelectSession, isSessionScope, showScopeToggle } =
+    resolveTraceScope({
+      sessionTimelineEnabled,
+      isV4,
+      isProjectMember,
+      sessionId,
+      aggregation: router.query.aggregation,
+      context: "peek",
+    });
 
   const actionProps = {
     trace: trace.data,
@@ -47,6 +76,8 @@ export const TablePeekViewObservationDetail = (
       ? buildTracePath({
           projectId,
           traceId,
+          aggregation:
+            router.query.aggregation === "session" ? "session" : "trace",
           observationId:
             typeof router.query.traceId === "string"
               ? peekObservationId
@@ -66,30 +97,97 @@ export const TablePeekViewObservationDetail = (
   return (
     <TablePeekView
       {...props}
-      title={traceId}
+      itemType={isSessionScope ? "SESSION" : props.itemType}
+      title={isSessionScope && sessionId ? sessionId : displayedTraceId}
+      titleTabs={
+        showScopeToggle
+          ? getTraceScopeTabs({
+              value: isSessionScope ? "session" : "trace",
+              canSelectSession,
+              onValueChange: (next) => {
+                const query = getTraceScopeQuery(
+                  router.query,
+                  next,
+                  [
+                    ...(trace.data?.observations ?? []),
+                    ...(sessionId
+                      ? (utils.sessions.observationsForSessionFromEvents.getData(
+                          {
+                            projectId,
+                            sessionId,
+                          },
+                        )?.observations ?? [])
+                      : []),
+                  ],
+                  sessionId
+                    ? utils.sessions.tracesFromEvents.getData({
+                        projectId,
+                        sessionId,
+                      })
+                    : undefined,
+                );
+                return router.replace(
+                  { pathname: router.pathname, query },
+                  undefined,
+                  {
+                    shallow: true,
+                  },
+                );
+              },
+            })
+          : undefined
+      }
       hideExpandToggle
       preserveContentAcrossItems
-      actions={
-        <TraceDetailActions
-          isPlaceholderData={trace.isPlaceholderData}
-          {...actionProps}
-        />
-      }
-      actionsMenu={
-        <TraceDetailActions
-          isPlaceholderData={trace.isPlaceholderData}
-          {...actionProps}
-          layout="menu"
-        />
-      }
     >
-      <TraceDetailBody
-        trace={trace.data}
-        context="peek"
-        keySuffix={peekObservationId}
-        truncatedAtObservations={trace.truncatedAtObservations}
-        isPlaceholderData={trace.isPlaceholderData}
-      />
+      {({
+        itemType,
+        title,
+        titleTabs,
+        itemId,
+        detailNavigationKey,
+        resolveDetailNavigationPath,
+        ...peekControls
+      }) => (
+        <TraceDetailActions
+          isPlaceholderData={trace.isPlaceholderData}
+          {...actionProps}
+        >
+          {(traceActions) => (
+            <TraceDetailBody
+              trace={trace.data}
+              rootIOStatus={trace.rootIOStatus}
+              context="peek"
+              keySuffix={peekObservationId}
+              truncatedAtObservations={trace.truncatedAtObservations}
+              isPlaceholderData={trace.isPlaceholderData}
+              errorState={trace.errorState}
+              header={{
+                variant: "peek",
+                headerProps: {
+                  itemType,
+                  title,
+                  titleTabs,
+                  actions: [
+                    ...traceActions,
+                    ...createPeekHeaderActions({
+                      ...peekControls,
+                      navigation:
+                        detailNavigationKey && resolveDetailNavigationPath
+                          ? {
+                              itemId,
+                              listKey: detailNavigationKey,
+                              resolvePath: resolveDetailNavigationPath,
+                            }
+                          : undefined,
+                    }),
+                  ],
+                },
+              }}
+            />
+          )}
+        </TraceDetailActions>
+      )}
     </TablePeekView>
   );
 };

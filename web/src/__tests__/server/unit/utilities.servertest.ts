@@ -20,7 +20,7 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
 
 import {
   isValidAndSecureUrl,
-  isValidImageUrl,
+  isValidMediaUrl,
 } from "@/src/server/api/routers/utilities";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -45,7 +45,7 @@ describe("utilities image URL validation", () => {
     );
 
     await expect(
-      isValidImageUrl("https://attacker.example.com/image.png"),
+      isValidMediaUrl("https://attacker.example.com/image.png", "image"),
     ).resolves.toBe(false);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -66,7 +66,7 @@ describe("utilities image URL validation", () => {
       }),
     );
 
-    await expect(isValidImageUrl(s3Url)).resolves.toBe(false);
+    await expect(isValidMediaUrl(s3Url, "image")).resolves.toBe(false);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
@@ -91,7 +91,7 @@ describe("utilities image URL validation", () => {
       );
 
     await expect(
-      isValidImageUrl("https://attacker.example.com/image.png"),
+      isValidMediaUrl("https://attacker.example.com/image.png", "image"),
     ).resolves.toBe(true);
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -105,6 +105,48 @@ describe("utilities image URL validation", () => {
         url: expect.objectContaining({ hostname: "images.example.com" }),
       }),
     );
+  });
+
+  it.each([
+    { served: "audio/mpeg", requested: "audio", isValid: true },
+    { served: "audio/webm", requested: "video", isValid: true },
+    { served: "Binary/Octet-Stream", requested: "video", isValid: true },
+    { served: "application/octet-stream", requested: "image", isValid: true },
+    { served: "audio/mpeg", requested: "image", isValid: false },
+    { served: "text/html", requested: "video", isValid: false },
+  ] as const)(
+    "treats $served as valid=$isValid for requested $requested media",
+    async ({ served, requested, isValid }) => {
+      fetchMock.mockResolvedValueOnce(
+        new Response(null, {
+          status: 200,
+          headers: { "content-type": served },
+        }),
+      );
+
+      await expect(
+        isValidMediaUrl("https://media.example.com/file", requested),
+      ).resolves.toBe(isValid);
+    },
+  );
+
+  it("validates GET-only URLs with a ranged GET when HEAD is rejected", async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+      .mockResolvedValueOnce(
+        new Response("ab", {
+          status: 206,
+          headers: { "content-type": "video/mp4" },
+        }),
+      );
+
+    await expect(
+      isValidMediaUrl("https://storage.example.com/clip.mp4?sig=1", "video"),
+    ).resolves.toBe(true);
+    expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({
+      method: "GET",
+      headers: { Range: "bytes=0-1" },
+    });
   });
 
   it("rejects URLs that fail shared outbound host validation", async () => {

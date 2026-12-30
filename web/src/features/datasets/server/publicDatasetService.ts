@@ -2,12 +2,30 @@ import type { NextApiResponse } from "next";
 import { createHash } from "node:crypto";
 import { v4 } from "uuid";
 import { omit } from "lodash";
-import { auditLog } from "@/src/features/audit-logs/server";
+import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { addDatasetRunItemsToEvalQueue } from "@/src/features/evals/server/addDatasetRunItemsToEvalQueue";
 import {
   createOrFetchDatasetRun,
+  addToDeleteDatasetQueue,
+  createDatasetItemFilterState,
+  createUnknownSdkIngestionAttribution,
+  deleteDatasetItem,
+  escapeSqlLikePattern,
+  eventTypes,
+  getDatasetItemById,
+  getDatasetItems,
+  getDatasetItemsCount,
+  getObservationById,
+  logger,
+  processEventBatch,
+  type AuthHeaderValidVerificationResultIngestion,
+  upsertDatasetItem,
+} from "@langfuse/shared/src/server";
+import {
   generateDatasetRunItemsForPublicApi,
   getDatasetRunItemsCountForPublicApi,
+} from "@/src/features/public-api/server/dataset-run-items";
+import {
   type APIDatasetRunItem,
   type GetDatasetsV1Query,
   type GetDatasetV1Query,
@@ -24,9 +42,11 @@ import {
   transformDbDatasetItemDomainToAPIDatasetItem,
   transformDbDatasetRunToAPIDatasetRun,
   transformDbDatasetToAPIDataset,
-} from "@/src/features/public-api/server";
+} from "@/src/features/public-api/types/datasets";
+
 import {
   ApiError,
+  InvalidRequestError,
   type JSONValue,
   LangfuseConflictError,
   LangfuseNotFoundError,
@@ -38,24 +58,9 @@ import { env } from "@/src/env.mjs";
 import {
   datasetItemMediaReferenceKey,
   resolveDatasetItemMediaReferences,
-} from "@/src/features/media/server";
+} from "@/src/features/media/server/datasetItemMediaReferences";
 import { upsertDataset } from "./actions/createDataset";
-import {
-  addToDeleteDatasetQueue,
-  createDatasetItemFilterState,
-  createUnknownSdkIngestionAttribution,
-  deleteDatasetItem,
-  escapeSqlLikePattern,
-  eventTypes,
-  getDatasetItemById,
-  getDatasetItems,
-  getDatasetItemsCount,
-  getObservationById,
-  logger,
-  processEventBatch,
-  type AuthHeaderValidVerificationResultIngestion,
-  upsertDatasetItem,
-} from "@langfuse/shared/src/server";
+
 import type { z } from "zod";
 
 type DatasetAuditScope = {
@@ -606,11 +611,29 @@ export const getDatasetItemForApi = async ({
   };
 };
 
+function assertNoNulInDatasetItemIdentifiers(
+  input: CreateDatasetItemInput["input"],
+): void {
+  for (const [field, value] of Object.entries({
+    id: input.id,
+    datasetName: "datasetName" in input ? input.datasetName : undefined,
+    datasetId: "datasetId" in input ? input.datasetId : undefined,
+    sourceTraceId: input.sourceTraceId,
+    sourceObservationId: input.sourceObservationId,
+  })) {
+    if (value?.includes("\u0000")) {
+      throw new InvalidRequestError(field + " cannot contain NUL characters");
+    }
+  }
+}
+
 export const createDatasetItemForApi = async ({
   input,
   projectId,
   auditScope,
 }: CreateDatasetItemInput) => {
+  assertNoNulInDatasetItemIdentifiers(input);
+
   const datasetIdentifierForLog =
     "datasetId" in input ? input.datasetId : input.datasetName;
 
@@ -741,6 +764,7 @@ export const deleteDatasetItemForApi = async ({
  *
  * We take the first 8 bytes of a sha256 digest (16 hex chars), matching the
  * shape of the SDK's own seeded id helper (`sha256(seed).digest()[:8].hex()`).
+ * @internal
  */
 export const createStableExperimentId = ({
   projectId,

@@ -1,4 +1,4 @@
-import { sortOptionValues } from "@/src/features/filters";
+import { sortOptionValues } from "@/src/features/filters/lib/option-sort";
 import { api } from "@/src/utils/api";
 import {
   type ExperimentEvalOptions,
@@ -118,9 +118,10 @@ export function useEvalConfigFilterOptions({
     };
   }, [traceFilterOptionsResponse.data, environmentFilterOptionsResponse.data]);
 
-  const datasets = api.datasets.allDatasetMeta.useQuery(
+  const datasets = api.datasets.allNamesAndIds.useQuery(
     {
       projectId,
+      recentFirst: false,
     },
     {
       trpc: {

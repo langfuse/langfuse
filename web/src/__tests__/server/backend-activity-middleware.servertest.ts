@@ -14,11 +14,12 @@ import {
   createInnerTRPCContext,
   createTRPCRouter,
   protectedOrganizationProcedure,
-  protectedProjectProcedureWithoutTracing,
+  protectedProjectProcedure,
 } from "@/src/server/api/trpc";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 const activityRouter = createTRPCRouter({
-  project: protectedProjectProcedureWithoutTracing
+  project: protectedProjectProcedure
     .input(z.object({ projectId: z.string() }))
     .query(() => ({ ok: true })),
   organization: protectedOrganizationProcedure
@@ -26,37 +27,21 @@ const activityRouter = createTRPCRouter({
     .query(() => ({ ok: true })),
 });
 
-const session = {
-  expires: "1",
+const session = createSession({
   user: {
-    id: "user-1",
     email: "user@example.com",
     name: "Example User",
-    admin: false,
-    canCreateOrganizations: true,
     featureFlags: testFeatureFlags({ templateFlag: false }),
-    organizations: [
-      {
-        id: "org-1",
-        name: "Example Organization",
-        role: "MEMBER",
-        plan: "cloud:hobby",
-        cloudConfig: undefined,
-        metadata: {},
-        projects: [
-          {
-            id: "project-1",
-            name: "Example Project",
-            role: "MEMBER",
-            retentionDays: 30,
-            deletedAt: null,
-          },
-        ],
-      },
-    ],
   },
-  environment: {},
-} as Session;
+  organizations: [
+    {
+      id: "org-1",
+      role: "MEMBER",
+      name: "Example Organization",
+      projects: [{ id: "project-1", name: "Example Project" }],
+    },
+  ],
+});
 
 const createCaller = (callerSession: Session | null = session) =>
   activityRouter.createCaller(

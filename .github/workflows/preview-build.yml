@@ -17,14 +17,14 @@ name: AWS preview build
 # comment once those two finish. The gateway builds beside them in its own
 # job. Wall-clock for the preview URL is ~max(web, worker).
 #
-# Builds every SAME-REPO PR on open/update (write access is the gate — opening a
-# same-repo PR requires push access). It deliberately does NOT trigger on the
-# `preview` label applied by the auto-labeler: GitHub does not start workflow
-# runs from GITHUB_TOKEN-applied events (anti-recursion), while the PR's `open`
-# event already starts the build. A manually re-added `preview` label does
-# trigger a build so its deleted native deployment record is recreated. The
-# label is the Argo *deploy* filter (infra repo), and the deploy allowlist lives
-# in the ApplicationSet — not here. Fork PRs are excluded (the head.repo check
+# Builds only SAME-REPO PRs that carry the `preview` label (write access is the
+# gate — opening a same-repo PR or labeling it requires push access). The label
+# is opt-in: the Argo CD ApplicationSet caps concurrent previews, so nothing
+# applies it automatically. Adding it starts the first build; later pushes to a
+# labeled PR rebuild. The label is also the Argo *deploy* filter (infra repo),
+# and the deploy allowlist lives in the ApplicationSet — not here. A label added
+# with GITHUB_TOKEN starts no workflow run (anti-recursion), so automation must
+# use a user or app token. Fork PRs are excluded (the head.repo check
 # below) and can't mint an OIDC token anyway
 # (public repo, read-only token); the ECR-push role's trust is scoped to
 # sub=repo:langfuse/langfuse:pull_request AND ref=refs/pull/* (GitHub OIDC has no
@@ -43,6 +43,7 @@ concurrency:
   # verbatim to cancel on close; the rest get a throwaway per-run group.
   group: >-
     ${{ (github.event.pull_request.state == 'open'
+         && contains(github.event.pull_request.labels.*.name, 'preview')
          && (github.event.action != 'labeled' || github.event.label.name == 'preview'))
         && format('preview-build-{0}', github.event.pull_request.number)
         || format('preview-build-noop-{0}', github.run_id) }}
@@ -54,9 +55,10 @@ jobs:
   # place. Lightweight: no build context, only the base-branch composite action.
   meta:
     name: Resolve tags and mark building
-    # Any SAME-REPO PR (= write access) builds on open/update; a manual label
-    # event is accepted only for `preview`, to recreate a deployment after
-    # teardown. Fork PRs are excluded and can't mint OIDC anyway.
+    # A SAME-REPO PR (= write access) with the `preview` label builds on
+    # open/update; a label event is accepted only for `preview` itself, which
+    # starts the first build or recreates a deployment after teardown. Fork PRs
+    # are excluded and can't mint OIDC anyway.
     # AWS_PREVIEW_ECR_PUSH_ROLE_ARN doubles as the feature flag: unset => no-op.
     # `labeled` (unlike the other three) also fires on closed/merged PRs, which
     # Argo never deploys — so gate on state or a build there records a dead URL.
@@ -64,8 +66,9 @@ jobs:
       vars.AWS_PREVIEW_ECR_PUSH_ROLE_ARN != '' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.state == 'open' &&
+      contains(github.event.pull_request.labels.*.name, 'preview') &&
       (github.event.action != 'labeled' || github.event.label.name == 'preview')
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     permissions:
       contents: read
       pull-requests: write
@@ -157,6 +160,7 @@ jobs:
       vars.AWS_PREVIEW_ECR_PUSH_ROLE_ARN != '' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.state == 'open' &&
+      contains(github.event.pull_request.labels.*.name, 'preview') &&
       (github.event.action != 'labeled' || github.event.label.name == 'preview')
     runs-on: blacksmith-4vcpu-ubuntu-2404
     permissions:
@@ -203,6 +207,7 @@ jobs:
         uses: aws-actions/amazon-ecr-login@d539f0932e70871a027e9d5a9d8fc38589180a64 # v2.1.6
 
       - name: Build and push ${{ matrix.target }} image
+        timeout-minutes: 21 # 5 * 4.2 minutes average build time
         env:
           COMMIT_SHA: ${{ needs.meta.outputs.commit_sha }}
           IMAGE: ${{ matrix.image }}
@@ -287,6 +292,7 @@ jobs:
       vars.AWS_PREVIEW_ECR_PUSH_ROLE_ARN != '' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.state == 'open' &&
+      contains(github.event.pull_request.labels.*.name, 'preview') &&
       (github.event.action != 'labeled' || github.event.label.name == 'preview')
     runs-on: blacksmith-4vcpu-ubuntu-2404
     continue-on-error: true
@@ -333,6 +339,7 @@ jobs:
 
       - name: Build and push ai-gateway image
         if: steps.gate.outputs.skip != 'true'
+        timeout-minutes: 18 # 5 * 3.45 minutes average gateway build time
         env:
           COMMIT_SHA: ${{ needs.meta.outputs.commit_sha }}
           IMAGE: ${{ needs.meta.outputs.ai_gateway_image }}
@@ -362,7 +369,7 @@ jobs:
             --build-arg "BUILD_ID=${COMMIT_SHA}" \
             -f ai-gateway/Dockerfile \
             -t "${IMAGE}" \
-            ai-gateway
+            .
           docker push "${IMAGE}"
 
       # Own marker, not <!-- aws-preview -->, so this cannot replace the
@@ -419,8 +426,9 @@ jobs:
       vars.AWS_PREVIEW_ECR_PUSH_ROLE_ARN != '' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.state == 'open' &&
+      contains(github.event.pull_request.labels.*.name, 'preview') &&
       (github.event.action != 'labeled' || github.event.label.name == 'preview')
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     permissions:
       contents: read
       pull-requests: write

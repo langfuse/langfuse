@@ -5,13 +5,12 @@
 // browser-only, server-only, database, or Mastra imports.
 
 import type { EventType } from "@ag-ui/core";
+import { ContextSchema } from "@ag-ui/core/schemas";
 import { z } from "zod";
 
-// @ag-ui/core@0.0.52 publishes Zod v3-shaped declarations, but this package
-// uses Zod v4, causing its exported z.infer-based types to resolve as unknown.
-// Duplicate the relevant schemas locally until
-// https://github.com/ag-ui-protocol/ag-ui/pull/1637 is merged, then remove
-// these definitions and use @ag-ui/core directly again.
+// The durable transcript keeps its established message shape: string tool
+// outputs, assistant run IDs, and legacy binary parts in historical rows.
+// Keep parsing compatible; the browser adapts this shape at its AG-UI boundary.
 
 const AgUiBaseMessageSchema = z.object({
   id: z.string(),
@@ -36,13 +35,6 @@ export const InAppAgentRateLimitErrorResponseSchema = z.object({
   }),
 });
 
-// Changes to this schema need to be backwards-compatible as messages with this are already persisted.
-export const InAppAgentRedirectActionToolResultSchema = z.object({
-  type: z.literal("redirectAction"),
-  label: z.string().min(1).max(80),
-  href: z.string().min(1),
-});
-
 export const InAppAgentSandboxToolNameSchema = z.enum([
   "read",
   "write",
@@ -65,9 +57,16 @@ export const InAppAgentSandboxEditArgsSchema = z.object({
   newText: z.string(),
 });
 
+export const IN_APP_AGENT_SANDBOX_MAX_BASH_TIMEOUT_MS = 120_000;
+
 export const InAppAgentSandboxBashArgsSchema = z.object({
   command: z.string().min(1),
-  timeoutMs: z.number().int().positive().max(120_000).default(120_000),
+  timeoutMs: z
+    .number()
+    .int()
+    .positive()
+    .max(IN_APP_AGENT_SANDBOX_MAX_BASH_TIMEOUT_MS)
+    .default(IN_APP_AGENT_SANDBOX_MAX_BASH_TIMEOUT_MS),
 });
 
 export const InAppAgentSandboxReadResultSchema = z.object({
@@ -198,10 +197,7 @@ export const AgUiMessageSchema = z.discriminatedUnion("role", [
 
 export type AgUiMessage = z.infer<typeof AgUiMessageSchema>;
 
-export const AgUiContextSchema = z.object({
-  description: z.string(),
-  value: z.string(),
-});
+export const AgUiContextSchema = ContextSchema.strip();
 
 export type AgUiContext = Array<z.infer<typeof AgUiContextSchema>>;
 
@@ -224,6 +220,7 @@ export const InAppAgentToolApprovalRequestSchema = z.object({
   toolName: z.string().min(1),
   args: z.unknown().optional(),
   runId: z.string().min(1),
+  modelObservationId: z.string().min(1).optional(),
 });
 
 export type InAppAgentToolApprovalRequest = z.infer<

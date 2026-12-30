@@ -3,7 +3,7 @@ import {
   StringFilter,
   StringOptionsFilter,
   NullFilter,
-} from "@langfuse/shared/src/server";
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
 
 // ─── NULL_IF_EMPTY_RE ───────────────────────────────────────────────────────
 

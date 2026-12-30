@@ -1,9 +1,10 @@
-import { ObservationLevelType } from "./domain";
+import { ObservationLevelType } from "./domain/observations";
 import {
   type SingleValueOption,
   type ColumnDefinition,
   MultiValueOption,
-} from "./tableDefinitions";
+} from "./tableDefinitions/types";
+
 import { formatColumnOptions } from "./tableDefinitions/typeHelpers";
 
 // to be used server side
@@ -89,11 +90,12 @@ export const observationsTableCols: ColumnDefinition[] = [
     internal: '"latency"',
   },
   {
-    name: "Tokens per second",
+    name: "Output tokens per second",
     id: "tokensPerSecond",
     type: "number",
     internal: 'o."completion_tokens" / "latency"',
     nullable: true,
+    aliases: ["Tokens per second"],
   },
   {
     name: "Input Cost ($)",

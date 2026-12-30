@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { DecisionModelQuestionType } from "@langfuse/shared";
 import {
   Gauge,
@@ -6,7 +7,14 @@ import {
   type IconComponent,
 } from "@langfuse/icons";
 
-import { cn } from "@/src/utils/tailwind";
+import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/src/components/ui/select";
 
 export const QUESTION_TYPE_COPY: Record<
   DecisionModelQuestionType,
@@ -55,8 +63,8 @@ const ORDER: DecisionModelQuestionType[] = [
 ];
 
 /**
- * Picks the question type. All three primitives stay visible with their
- * descriptor so the model's vocabulary is learned where it is used.
+ * Tabs, or a full-width dropdown where the card's `fields` container stacks its
+ * rows; the tabs fit any row that does not stack.
  */
 export function QuestionTypeSelector({
   value,
@@ -67,49 +75,67 @@ export function QuestionTypeSelector({
   onValueChange: (value: DecisionModelQuestionType) => void;
   disabled?: boolean;
 }) {
-  const active = QUESTION_TYPE_COPY[value];
+  const helpIdPrefix = useId();
+
   return (
-    <div className="@container flex flex-col gap-1.5">
-      <div
-        role="radiogroup"
-        aria-label="Question type"
-        className="grid gap-2 @lg:grid-cols-3"
-      >
-        {ORDER.map((type) => {
-          const copy = QUESTION_TYPE_COPY[type];
-          const selected = type === value;
-          return (
-            <button
-              key={type}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              disabled={disabled}
-              onClick={() => onValueChange(type)}
-              className={cn(
-                "flex flex-col gap-1 rounded-md border p-3 text-left text-sm transition-colors",
-                "hover:bg-muted/50 focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-hidden",
-                selected
-                  ? "border-primary-accent bg-primary-accent/5 ring-primary-accent ring-1"
-                  : "border-border",
-                disabled && "cursor-not-allowed opacity-60",
-              )}
-            >
-              <span className="flex items-center gap-1.5 font-bold">
-                <copy.icon size="base" />
-                {copy.label}
-              </span>
-              <span className="text-muted-foreground">{copy.summary}</span>
-              <span className="text-muted-foreground text-xs italic">
-                e.g. “{copy.example}”
-              </span>
-            </button>
-          );
-        })}
+    <div className="flex min-w-0 flex-1">
+      <div className="@max-sm/fields:hidden">
+        <Tabs
+          activationMode="manual"
+          value={value}
+          onValueChange={(next) =>
+            onValueChange(next as DecisionModelQuestionType)
+          }
+        >
+          <Tabs.List variant="inset" size="md" aria-label="Question type">
+            {ORDER.map((type) => (
+              <Tabs.Trigger
+                key={type}
+                value={type}
+                disabled={disabled}
+                aria-describedby={`${helpIdPrefix}-${type}`}
+              >
+                {QUESTION_TYPE_COPY[type].label}
+              </Tabs.Trigger>
+            ))}
+          </Tabs.List>
+        </Tabs>
       </div>
-      <p className="text-muted-foreground text-xs">
-        Writes {active.writes}. {active.whenToUse}
-      </p>
+      <div className="hidden w-full @max-sm/fields:block">
+        <Select
+          value={value}
+          onValueChange={(next) =>
+            onValueChange(next as DecisionModelQuestionType)
+          }
+          disabled={disabled}
+        >
+          <SelectTrigger
+            aria-label="Question type"
+            aria-describedby={`${helpIdPrefix}-${value}`}
+          >
+            <SelectValue>{QUESTION_TYPE_COPY[value].label}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {ORDER.map((type) => (
+              <SelectItem
+                key={type}
+                value={type}
+                aria-describedby={`${helpIdPrefix}-${type}`}
+              >
+                {QUESTION_TYPE_COPY[type].label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {ORDER.map((type) => {
+        const copy = QUESTION_TYPE_COPY[type];
+        return (
+          <span key={type} id={`${helpIdPrefix}-${type}`} className="sr-only">
+            {`${copy.summary} e.g. “${copy.example}” Writes ${copy.writes}. ${copy.whenToUse}`}
+          </span>
+        );
+      })}
     </div>
   );
 }

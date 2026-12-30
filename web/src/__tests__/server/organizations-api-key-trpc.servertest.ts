@@ -1,13 +1,12 @@
-import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import type { Session } from "next-auth";
-
-// Session fixture sub-object types; casts keep the runtime fixtures unchanged
-// while satisfying newer required fields on the session user type.
-type SessionUser = NonNullable<Session["user"]>;
-type SessionOrg = SessionUser["organizations"][number];
+import { type Plan } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { organizationApiKeysRouter } from "@/src/features/public-api/server/organizationApiKeyRouter";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import { TRPCError } from "@trpc/server";
 import { createApiKey } from "@langfuse/shared/src/server";
 import {
@@ -23,6 +22,10 @@ import { randomUUID } from "crypto";
 import { GatewayResolveCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import { gatewayApiFormats } from "@/src/features/ai-gateway/server/provider/registry";
 
+const testRouter = createTRPCRouter({
+  organizationApiKeys: organizationApiKeysRouter,
+});
+
 vi.mock("@/src/env.mjs", async (importOriginal) => {
   const actual = await importOriginal<{ env: typeof env }>();
   return { ...actual, env: { ...actual.env } };
@@ -31,18 +34,7 @@ vi.mock("@/src/env.mjs", async (importOriginal) => {
 const originalRoleConfig = {
   LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED:
     env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED,
-  API_AUTH_MIGRATION: env.API_AUTH_MIGRATION,
-  API_KEY_ORG_ROLES_ENABLE: env.API_KEY_ORG_ROLES_ENABLE,
-  API_KEY_PROJECT_ROLES_ENABLE: env.API_KEY_PROJECT_ROLES_ENABLE,
 };
-
-beforeEach(() => {
-  Object.assign(env, {
-    API_AUTH_MIGRATION: "enforce",
-    API_KEY_ORG_ROLES_ENABLE: "false",
-    API_KEY_PROJECT_ROLES_ENABLE: "false",
-  });
-});
 
 afterEach(() => {
   Object.assign(env, originalRoleConfig);
@@ -71,126 +63,52 @@ describe("organization API keys trpc", () => {
     });
   });
 
-  // Instance admins bypass both RBAC and entitlement checks, so this session
-  // cannot cover plan gating. `entitledOwnerCaller` / `unentitledOwnerCaller`
-  // below are the non-admin owners used for that.
-  const ownerSession: Session = {
-    expires: "1",
-    user: {
-      id: "user-1",
-      canCreateOrganizations: true,
-      name: "Demo User",
-      organizations: [
-        {
-          id: organizationId,
-          name: "Test Organization",
-          role: "OWNER",
-          plan: "cloud:hobby",
-          cloudConfig: undefined,
-          metadata: {},
-          projects: [] as SessionOrg["projects"],
-        } as SessionOrg,
-      ],
-      featureFlags: testFeatureFlags(),
-      admin: true,
-    },
-    environment: {} as any,
-  };
+  // Organization-scoped API keys require the `admin-api` entitlement, so the
+  // default owner sits on a plan that carries it. `entitledOwnerCaller` /
+  // `unentitledOwnerCaller` below cover the plan gate explicitly.
+  const ownerSession = createSession({
+    organizations: [{ id: organizationId, role: "OWNER", plan: "cloud:team" }],
+  });
 
-  const memberSession: Session = {
-    expires: "1",
-    user: {
-      id: "user-2",
-      canCreateOrganizations: true,
-      name: "Member User",
-      organizations: [
-        {
-          id: organizationId,
-          name: "Test Organization",
-          role: "MEMBER",
-          plan: "cloud:hobby",
-          cloudConfig: undefined,
-          metadata: {},
-          projects: [] as SessionOrg["projects"],
-        } as SessionOrg,
-      ],
-      featureFlags: testFeatureFlags(),
-      admin: false,
-    },
-    environment: {} as any,
-  };
+  const memberSession = createSession({
+    user: { id: "user-2", name: "Member User" },
+    organizations: [{ id: organizationId, role: "MEMBER" }],
+  });
 
-  const adminSession: Session = {
-    expires: "1",
-    user: {
-      id: "user-3",
-      canCreateOrganizations: true,
-      name: "Admin User",
-      organizations: [
-        {
-          id: organizationId,
-          name: "Test Organization",
-          role: "ADMIN",
-          plan: "cloud:hobby",
-          cloudConfig: undefined,
-          metadata: {},
-          projects: [] as SessionOrg["projects"],
-        } as SessionOrg,
-      ],
-      featureFlags: testFeatureFlags(),
-      admin: false,
-    },
-    environment: {} as any,
-  };
+  const adminSession = createSession({
+    user: { id: "user-3", name: "Admin User" },
+    organizations: [{ id: organizationId, role: "ADMIN" }],
+  });
 
   const ownerCtx = createInnerTRPCContext({
     session: ownerSession,
     headers: {},
   });
-  const ownerCaller = appRouter.createCaller({ ...ownerCtx, prisma });
+  const ownerCaller = testRouter.createCaller({ ...ownerCtx, prisma });
 
   const memberCtx = createInnerTRPCContext({
     session: memberSession,
     headers: {},
   });
-  const memberCaller = appRouter.createCaller({ ...memberCtx, prisma });
+  const memberCaller = testRouter.createCaller({ ...memberCtx, prisma });
 
   const adminCtx = createInnerTRPCContext({
     session: adminSession,
     headers: {},
   });
-  const adminCaller = appRouter.createCaller({ ...adminCtx, prisma });
+  const adminCaller = testRouter.createCaller({ ...adminCtx, prisma });
 
   const unAuthedCtx = createInnerTRPCContext({ session: null, headers: {} });
-  const unAuthedCaller = appRouter.createCaller({ ...unAuthedCtx, prisma });
+  const unAuthedCaller = testRouter.createCaller({ ...unAuthedCtx, prisma });
 
   // Organization-scoped API keys are a paid feature (`admin-api` entitlement).
-  // These owners are deliberately not instance admins so the plan gate applies.
-  const ownerSessionOnPlan = (plan: SessionOrg["plan"]): Session => ({
-    expires: "1",
-    user: {
-      id: "user-1",
-      canCreateOrganizations: true,
-      name: "Demo User",
-      organizations: [
-        {
-          id: organizationId,
-          name: "Test Organization",
-          role: "OWNER",
-          plan,
-          cloudConfig: undefined,
-          metadata: {},
-          projects: [] as SessionOrg["projects"],
-        } as SessionOrg,
-      ],
-      featureFlags: testFeatureFlags(),
-      admin: false,
-    },
-    environment: {} as any,
-  });
+  const ownerSessionOnPlan = (plan: Plan) =>
+    createSession({
+      organizations: [{ id: organizationId, role: "OWNER", plan }],
+    });
 
   const callerForSession = (session: Session) =>
-    appRouter.createCaller({
+    testRouter.createCaller({
       ...createInnerTRPCContext({ session, headers: {} }),
       prisma,
     });
@@ -227,6 +145,24 @@ describe("organization API keys trpc", () => {
       expect(newKey?.displaySecretKey).toBeDefined();
     });
 
+    it("returns each key's stored role", async () => {
+      const viewerKey = await createApiKey(prisma, {
+        tenant: OrganizationId(organizationId),
+        scope: OrganizationId(organizationId),
+        role: SystemRoleId("VIEWER"),
+        createdBy: UserId("user-1"),
+        name: "Viewer key",
+      });
+
+      const apiKeys = await ownerCaller.organizationApiKeys.byOrganizationId({
+        orgId: organizationId,
+      });
+
+      expect(apiKeys.find((key) => key.id === viewerKey.id)?.role).toBe(
+        "VIEWER",
+      );
+    });
+
     it("filters in-app agent API keys", async () => {
       const inAppAgentKey = await createApiKey(prisma, {
         tenant: OrganizationId(organizationId),
@@ -251,9 +187,16 @@ describe("organization API keys trpc", () => {
       const gatewayKey = await createApiKey(prisma, {
         tenant: OrganizationId(organizationId),
         scope: OrganizationId(organizationId),
-        role: SystemRoleId("AI_GATEWAY"),
+        role: SystemRoleId("AI_GATEWAY_INFERENCE"),
         createdBy: UserId("user-1"),
         name: "Gateway key",
+      });
+      const legacyGatewayKey = await createApiKey(prisma, {
+        tenant: OrganizationId(organizationId),
+        scope: OrganizationId(organizationId),
+        role: SystemRoleId("AI_GATEWAY"),
+        createdBy: UserId("user-1"),
+        name: "Legacy gateway key",
       });
       const ingestKey = await createApiKey(prisma, {
         tenant: OrganizationId(organizationId),
@@ -269,6 +212,7 @@ describe("organization API keys trpc", () => {
       const ids = apiKeys.map((key) => key.id);
 
       expect(ids).not.toContain(gatewayKey.id);
+      expect(ids).not.toContain(legacyGatewayKey.id);
       expect(ids).toContain(ingestKey.id);
 
       const allApiKeys = await ownerCaller.organizationApiKeys.byOrganizationId(
@@ -277,6 +221,7 @@ describe("organization API keys trpc", () => {
       const allIds = allApiKeys.map((key) => key.id);
 
       expect(allIds).toContain(gatewayKey.id);
+      expect(allIds).toContain(legacyGatewayKey.id);
       expect(allIds).toContain(ingestKey.id);
     });
 
@@ -443,7 +388,7 @@ describe("organization API keys trpc", () => {
       const gatewayKey = await createApiKey(prisma, {
         tenant: OrganizationId(organizationId),
         scope: OrganizationId(organizationId),
-        role: SystemRoleId("AI_GATEWAY"),
+        role: SystemRoleId("AI_GATEWAY_INFERENCE"),
         createdBy: UserId("user-1"),
         name: "Original gateway key",
       });
@@ -465,9 +410,18 @@ describe("organization API keys trpc", () => {
           apiKeyName: "Original gateway key",
           userName: null,
           userEmail: null,
+          userGroups: [],
           keyMetadata: {},
+          keyAllowedModels: null,
+          modelAccessPolicies: null,
+          mcpAccessPolicies: [],
+          spendLimits: [],
+          guardrails: [],
+          rateLimitPolicies: [],
           ingestionProjectId: null,
           ingestionMode: null,
+          plan: "cloud:hobby",
+          rateLimitOverrides: [],
           connections: [],
         },
       });
@@ -483,24 +437,26 @@ describe("organization API keys trpc", () => {
     });
 
     it("rejects a blank name for a gateway key but not for other keys", async () => {
-      const gatewayKey = await createApiKey(prisma, {
-        tenant: OrganizationId(organizationId),
-        scope: OrganizationId(organizationId),
-        role: SystemRoleId("AI_GATEWAY"),
-        createdBy: UserId("user-1"),
-        name: "Named gateway key",
-      });
+      for (const role of ["AI_GATEWAY_INFERENCE", "AI_GATEWAY"] as const) {
+        const gatewayKey = await createApiKey(prisma, {
+          tenant: OrganizationId(organizationId),
+          scope: OrganizationId(organizationId),
+          role: SystemRoleId(role),
+          createdBy: UserId("user-1"),
+          name: `Named ${role} key`,
+        });
 
-      await expect(
-        ownerCaller.organizationApiKeys.updateName({
-          orgId: organizationId,
-          keyId: gatewayKey.id,
-          name: "  ",
-        }),
-      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
-      await expect(
-        prisma.apiKey.findUniqueOrThrow({ where: { id: gatewayKey.id } }),
-      ).resolves.toMatchObject({ note: "Named gateway key" });
+        await expect(
+          ownerCaller.organizationApiKeys.updateName({
+            orgId: organizationId,
+            keyId: gatewayKey.id,
+            name: "  ",
+          }),
+        ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+        await expect(
+          prisma.apiKey.findUniqueOrThrow({ where: { id: gatewayKey.id } }),
+        ).resolves.toMatchObject({ note: `Named ${role} key` });
+      }
 
       const otherKey = await ownerCaller.organizationApiKeys.create({
         orgId: organizationId,
@@ -605,12 +561,30 @@ describe("organization API keys trpc", () => {
       expect(deletedKey).toBeUndefined();
     });
 
+    it("owner can delete a member's user API key", async () => {
+      const userKey = await createApiKey(prisma, {
+        tenant: OrganizationId(organizationId),
+        scope: UserId("user-1"),
+        role: SystemRoleId("VIEWER"),
+        createdBy: UserId("user-1"),
+      });
+
+      await ownerCaller.organizationApiKeys.delete({
+        orgId: organizationId,
+        id: userKey.id,
+      });
+
+      expect(
+        await prisma.apiKey.findUnique({ where: { id: userKey.id } }),
+      ).toBeNull();
+    });
+
     it("stops a deleted gateway key from resolving through the gateway cache", async () => {
       Object.assign(env, { LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED: "true" });
       const gatewayKey = await createApiKey(prisma, {
         tenant: OrganizationId(organizationId),
         scope: OrganizationId(organizationId),
-        role: SystemRoleId("AI_GATEWAY"),
+        role: SystemRoleId("AI_GATEWAY_INFERENCE"),
         createdBy: UserId("user-1"),
         name: "Cached gateway key",
       });
@@ -632,9 +606,18 @@ describe("organization API keys trpc", () => {
           apiKeyName: "Cached gateway key",
           userName: null,
           userEmail: null,
+          userGroups: [],
           keyMetadata: {},
+          keyAllowedModels: null,
+          modelAccessPolicies: null,
+          mcpAccessPolicies: [],
+          spendLimits: [],
+          guardrails: [],
+          rateLimitPolicies: [],
           ingestionProjectId: null,
           ingestionMode: null,
+          plan: "cloud:hobby",
+          rateLimitOverrides: [],
           connections: [],
         },
       });
@@ -671,7 +654,7 @@ describe("organization API keys trpc", () => {
           orgId: organizationId,
           id: inAppAgentKey.id,
         }),
-      ).resolves.toBe(false);
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
 
       await expect(
         prisma.apiKey.findUniqueOrThrow({ where: { id: inAppAgentKey.id } }),
@@ -741,34 +724,23 @@ describe("organization API keys trpc", () => {
 
   describe("organizationApiKeys.create role scoping", () => {
     const ownerCallerForOrg = (orgId: string) =>
-      callerForSession({
-        expires: "1",
-        user: {
-          id: "user-1",
-          canCreateOrganizations: true,
-          name: "Demo User",
+      callerForSession(
+        createSession({
           organizations: [
             {
               id: orgId,
               name: "Scoped Org",
               role: "OWNER",
               plan: "cloud:team",
-              cloudConfig: undefined,
-              metadata: {},
-              projects: [] as SessionOrg["projects"],
-            } as SessionOrg,
+            },
           ],
-          featureFlags: testFeatureFlags(),
-          admin: false,
-        },
-        environment: {} as any,
-      });
+        }),
+      );
 
     // An org key owns a single assignment on the organization, and the resolver
     // expands that owner to the project-kind wildcard, so a project-capable role
     // reaches every project of the org rather than a chosen subset.
     it("creates an org key that reaches every project via the project wildcard", async () => {
-      Object.assign(env, { API_KEY_ORG_ROLES_ENABLE: "true" });
       const orgId = `org-${randomUUID()}`;
       await prisma.organization.create({ data: { id: orgId, name: "Scoped" } });
 
@@ -788,39 +760,35 @@ describe("organization API keys trpc", () => {
     });
 
     it.each([
+      "OWNER",
       "ADMIN",
       "VIEWER",
-      "INGEST",
+      "APPLICATION",
       "SCORES_INGEST",
-      "AI_GATEWAY",
-    ] as const)(
-      "creates an organization key with %s when role selection is enabled",
-      async (role) => {
-        Object.assign(env, { API_KEY_ORG_ROLES_ENABLE: "true" });
-        const orgId = `org-${randomUUID()}`;
-        await prisma.organization.create({
-          data: { id: orgId, name: "Scoped" },
-        });
-        const key = await ownerCallerForOrg(orgId).organizationApiKeys.create({
-          orgId,
-          name: `${role} key`,
-          role,
-        });
-        expect(
-          await prisma.roleAssignment.findFirstOrThrow({
-            where: { apiKeyId: key.id },
-          }),
-        ).toMatchObject({
-          systemRole: role,
-          orgId,
-          ownerId: `organization/${orgId}`,
-          projectId: null,
-        });
-      },
-    );
+      "AI_GATEWAY_INFERENCE",
+    ] as const)("creates an organization key with %s", async (role) => {
+      const orgId = `org-${randomUUID()}`;
+      await prisma.organization.create({
+        data: { id: orgId, name: "Scoped" },
+      });
+      const key = await ownerCallerForOrg(orgId).organizationApiKeys.create({
+        orgId,
+        name: `${role} key`,
+        role,
+      });
+      expect(
+        await prisma.roleAssignment.findFirstOrThrow({
+          where: { apiKeyId: key.id },
+        }),
+      ).toMatchObject({
+        systemRole: role,
+        orgId,
+        ownerId: `organization/${orgId}`,
+        projectId: null,
+      });
+    });
 
-    it("rejects an AI_GATEWAY key without a name", async () => {
-      Object.assign(env, { API_KEY_ORG_ROLES_ENABLE: "true" });
+    it("rejects an AI_GATEWAY_INFERENCE key without a name", async () => {
       const orgId = `org-${randomUUID()}`;
       await prisma.organization.create({
         data: { id: orgId, name: "Scoped" },
@@ -830,82 +798,56 @@ describe("organization API keys trpc", () => {
         ownerCallerForOrg(orgId).organizationApiKeys.create({
           orgId,
           name: "  ",
-          role: "AI_GATEWAY",
+          role: "AI_GATEWAY_INFERENCE",
         }),
       ).rejects.toMatchObject({ code: "BAD_REQUEST" });
       await expect(prisma.apiKey.count({ where: { orgId } })).resolves.toBe(0);
     });
 
-    describe.each([
-      { migration: "legacy", enabled: "false" },
-      { migration: "legacy", enabled: "true" },
-      { migration: "shadow", enabled: "false" },
-      { migration: "shadow", enabled: "true" },
-      { migration: "enforce", enabled: "false" },
-      { migration: "enforce", enabled: "true" },
-    ])(
-      "role creation with $migration and exposure $enabled",
-      ({ migration, enabled }) => {
-        beforeEach(() => {
-          Object.assign(env, {
-            API_AUTH_MIGRATION: migration,
-            API_KEY_ORG_ROLES_ENABLE: enabled,
-            API_KEY_PROJECT_ROLES_ENABLE: "true",
-          });
+    it.each([{}, { role: undefined }, { role: null }])(
+      "defaults %j to the legacy role",
+      async (input) => {
+        const orgId = `org-${randomUUID()}`;
+        await prisma.organization.create({
+          data: { id: orgId, name: "Scoped" },
         });
-
-        it.each([{}, { role: undefined }, { role: null }])(
-          "defaults %j to the legacy role",
-          async (input) => {
-            const orgId = `org-${randomUUID()}`;
-            await prisma.organization.create({
-              data: { id: orgId, name: "Scoped" },
-            });
-            const key = await ownerCallerForOrg(
-              orgId,
-            ).organizationApiKeys.create({ orgId, ...input });
-            expect(
-              await prisma.roleAssignment.findFirstOrThrow({
-                where: { apiKeyId: key.id },
-              }),
-            ).toMatchObject({
-              systemRole: "LEGACY_ORGANIZATION_API_KEY",
-              orgId,
-              ownerId: `organization/${orgId}`,
-              projectId: null,
-            });
-          },
-        );
-
-        it("rejects explicit legacy, empty, invalid and disabled roles without creating keys", async () => {
-          const orgId = `org-${randomUUID()}`;
-          await prisma.organization.create({
-            data: { id: orgId, name: "Scoped" },
-          });
-          const caller = ownerCallerForOrg(orgId);
-          const rejectedRoles = [
-            "LEGACY_PROJECT_API_KEY",
-            "LEGACY_ORGANIZATION_API_KEY",
-            "",
-            "OWNER",
-            "invalid",
-          ];
-          if (migration !== "enforce" || enabled === "false")
-            rejectedRoles.push(
-              "ADMIN",
-              "VIEWER",
-              "INGEST",
-              "SCORES_INGEST",
-              "AI_GATEWAY",
-            );
-          for (const role of rejectedRoles) {
-            await expect(
-              caller.organizationApiKeys.create({ orgId, role: role as never }),
-            ).rejects.toMatchObject({ code: "BAD_REQUEST" });
-          }
-          expect(await prisma.apiKey.count({ where: { orgId } })).toBe(0);
+        const key = await ownerCallerForOrg(orgId).organizationApiKeys.create({
+          orgId,
+          ...input,
+        });
+        expect(
+          await prisma.roleAssignment.findFirstOrThrow({
+            where: { apiKeyId: key.id },
+          }),
+        ).toMatchObject({
+          systemRole: "LEGACY_ORGANIZATION_API_KEY",
+          orgId,
+          ownerId: `organization/${orgId}`,
+          projectId: null,
         });
       },
     );
+
+    it("rejects explicit legacy, empty and invalid roles without creating keys", async () => {
+      const orgId = `org-${randomUUID()}`;
+      await prisma.organization.create({
+        data: { id: orgId, name: "Scoped" },
+      });
+      const caller = ownerCallerForOrg(orgId);
+      const rejectedRoles = [
+        "INGEST",
+        "LEGACY_PROJECT_API_KEY",
+        "LEGACY_ORGANIZATION_API_KEY",
+        "",
+        "AI_GATEWAY",
+        "invalid",
+      ];
+      for (const role of rejectedRoles) {
+        await expect(
+          caller.organizationApiKeys.create({ orgId, role: role as never }),
+        ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      }
+      expect(await prisma.apiKey.count({ where: { orgId } })).toBe(0);
+    });
   });
 });

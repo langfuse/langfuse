@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import type {
   AnalyticsData,
   AnnotationScoreFormData,
@@ -25,6 +26,12 @@ type QueueProperties = AnnotationAnalyticsContext & {
   itemCount?: number;
 };
 
+export type AnnotationEntryPoint =
+  | "annotate_button"
+  | "keyboard_shortcut"
+  | "queue_button"
+  | "tab";
+
 export type AnnotationEventMap = {
   "score:create_form_open": AnnotationAnalyticsContext & FieldCounts;
   "score:update_form_open": AnnotationAnalyticsContext & FieldCounts;
@@ -48,7 +55,7 @@ export type AnnotationEventMap = {
       isCorrection: boolean;
     };
   "annotation:entry_click": AnnotationAnalyticsContext & {
-    entryPoint: "annotate_button" | "queue_button" | "tab";
+    entryPoint: AnnotationEntryPoint;
   };
   "annotation_queues:item_added": QueueProperties;
   "annotation_queues:item_removed": QueueProperties;

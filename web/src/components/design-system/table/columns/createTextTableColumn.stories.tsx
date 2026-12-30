@@ -11,8 +11,10 @@ import { createTextTableColumn } from "./createTextTableColumn";
 
 type Row = {
   name: string | null;
+  slug: string | null;
   count: number | null;
   isCountLoading?: boolean;
+  isSuperseded?: boolean;
 };
 
 const columns = [
@@ -23,12 +25,32 @@ const columns = [
     trailingAction: { type: "copy-to-clipboard" },
   }),
   createTextTableColumn<Row>({
+    id: "slug",
+    accessorFn: (row) => row.slug,
+    header: "Copyable code",
+    variant: "code",
+    trailingAction: {
+      type: "copy-to-clipboard",
+      tooltipLabel: "Copy model ID",
+      getCopyValue: (value) => `route:${value}`,
+    },
+  }),
+  createTextTableColumn<Row>({
     id: "name-with-tooltip",
     accessorFn: (row) => row.name,
     header: "Text with tooltip",
     tooltip: ({ row }) =>
       row.original.name
         ? `Created: today\nCount: ${row.original.count ?? "—"}`
+        : undefined,
+  }),
+  createTextTableColumn<Row>({
+    id: "name-with-status",
+    accessorFn: (row) => row.name,
+    header: "Text with status",
+    status: ({ row }) =>
+      row.original.isSuperseded
+        ? { label: "Superseded", description: "A newer row replaces this one." }
         : undefined,
   }),
   createTextTableColumn<Row, number>({
@@ -63,7 +85,15 @@ export const Default = meta.story({
   args: {
     data: {
       status: "success",
-      data: [{ name: "Production generation", count: 1200 }],
+      data: [
+        { name: "Production generation", slug: "coding-v2", count: 1200 },
+        {
+          name: "Staging generation",
+          slug: "staging-default",
+          count: 40,
+          isSuperseded: true,
+        },
+      ],
     },
   },
 });
@@ -73,7 +103,7 @@ export const EmptyValue = meta.story({
   args: {
     data: {
       status: "success",
-      data: [{ name: null, count: null }],
+      data: [{ name: null, slug: null, count: null }],
     },
   },
 });
@@ -84,7 +114,12 @@ export const MappedValueLoading = meta.story({
     data: {
       status: "success",
       data: [
-        { name: "Production generation", count: null, isCountLoading: true },
+        {
+          name: "Production generation",
+          slug: "coding-v2",
+          count: null,
+          isCountLoading: true,
+        },
       ],
     },
   },

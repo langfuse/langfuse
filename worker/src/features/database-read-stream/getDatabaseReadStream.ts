@@ -28,6 +28,8 @@ import {
   getTracesByIds,
   getScoresForTraces,
   getDatasetItems,
+  getAuditLogsForExport,
+  toAuditLogExportRow,
   storableTraceSessionIds,
   type PreferredClickhouseService,
 } from "@langfuse/shared/src/server";
@@ -48,7 +50,7 @@ const tableNameToTimeFilterColumn: Record<BatchTableNames, string> = {
   events: "startTime",
   datasets: "createdAt",
   dataset_run_items: "createdAt",
-  dataset_items: "createdAt", // TODO: flip to validFrom once we write in new format
+  dataset_items: "validFrom",
   audit_logs: "createdAt",
 };
 const tableNameToTimeFilterColumnCh: Record<BatchTableNames, string> = {
@@ -59,7 +61,7 @@ const tableNameToTimeFilterColumnCh: Record<BatchTableNames, string> = {
   events: "startTime",
   datasets: "createdAt",
   dataset_run_items: "createdAt",
-  dataset_items: "createdAt",
+  dataset_items: "validFrom",
   audit_logs: "createdAt",
 };
 const isGenerationTimestampFilter = (
@@ -723,46 +725,26 @@ export const getDatabaseReadStreamPaginated = async ({
     }
 
     case "audit_logs": {
-      const keyset = new TimestampKeyset("DESC");
+      const project = await prisma.project.findUniqueOrThrow({
+        where: { id: projectId },
+        select: { orgId: true },
+      });
+      let after: { timestamp: Date; id: string } | undefined;
 
       return new DatabaseReadStream<unknown>(
         async (pageSize: number) => {
-          const after = keyset.after;
-          const auditLogs = await prisma.auditLog.findMany({
-            where: {
-              projectId: projectId,
-              createdAt: {
-                lt: cutoffCreatedAt,
-                ...(after ? { lte: after.timestamp } : {}),
-              },
-              ...(after ? { id: { notIn: after.excludeIds } } : {}),
-            },
-            orderBy: {
-              createdAt: "desc",
-            },
-            take: pageSize,
+          const auditLogs = await getAuditLogsForExport({
+            orgId: project.orgId,
+            projectId,
+            limit: pageSize,
+            timestampBefore: cutoffCreatedAt,
+            after,
+            preferredClickhouseService,
           });
-          keyset.advance(
-            auditLogs.map((log) => ({ id: log.id, timestamp: log.createdAt })),
-          );
+          const last = auditLogs.at(-1);
+          if (last) after = { timestamp: last.timestamp, id: last.id };
 
-          return auditLogs.map((log) => ({
-            id: log.id,
-            createdAt: log.createdAt,
-            updatedAt: log.updatedAt,
-            type: log.type,
-            apiKeyId: log.apiKeyId,
-            userId: log.userId,
-            orgId: log.orgId,
-            userOrgRole: log.userOrgRole,
-            projectId: log.projectId,
-            userProjectRole: log.userProjectRole,
-            resourceType: log.resourceType,
-            resourceId: log.resourceId,
-            action: log.action,
-            before: log.before,
-            after: log.after,
-          }));
+          return auditLogs.map(toAuditLogExportRow);
         },
         pageSize,
         rowLimit,

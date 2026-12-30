@@ -15,7 +15,7 @@ const modelFiles = [
 // Files outside this surface are left in place so the allowlist check in
 // "Validate audit diff" still fails the run loudly.
 const discardableFile =
-  /^(\.github\/workflows\/model-price-audit\.yml|\.agents\/skills\/add-model-price\/references\/[^/]+\.md)$/u;
+  /^\.agents\/skills\/add-model-price\/references\/[^/]+\.md$/u;
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
 const lines = (text) => text.split("\n").filter(Boolean);

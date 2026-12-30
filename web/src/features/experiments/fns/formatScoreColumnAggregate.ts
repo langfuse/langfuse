@@ -1,11 +1,9 @@
 import { type ScoreColumnAggregate } from "./summariseScoreColumn";
-
-export const formatScoreValue = (value: number) => value.toFixed(2);
+import { formatScoreValue } from "./formatScoreValue";
 
 /** How a score column's aggregate reads, which depends on the score's type. */
 export const formatScoreColumnAggregate = (aggregate: ScoreColumnAggregate) => {
-  if (aggregate.kind === "average")
-    return `Ø ${formatScoreValue(aggregate.value)}`;
+  if (aggregate.kind === "average") return formatScoreValue(aggregate.value);
   if (aggregate.kind === "trueRate")
     return `${Math.round(aggregate.value * 100)}% true`;
   const modalCount =

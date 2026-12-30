@@ -1,6 +1,6 @@
 import {
   type FilterState,
-  type ColumnDefinition,
+  type UiColumnDefinition,
   type SingleValueOption,
 } from "@langfuse/shared";
 
@@ -22,7 +22,7 @@ export type ColumnToBackendKeyMap = Record<string, string>;
  */
 export function normalizeFilterColumnNames(
   filters: FilterState,
-  columnDefinitions: ColumnDefinition[],
+  columnDefinitions: UiColumnDefinition[],
 ): FilterState {
   return filters.map((filter) => {
     const colDef = columnDefinitions.find(
@@ -69,7 +69,7 @@ export const normalizeSingleValueOptions = (
 export function transformFiltersForBackend(
   filters: FilterState,
   columnMap: ColumnToBackendKeyMap,
-  _columnDefinitions?: ColumnDefinition[],
+  _columnDefinitions?: UiColumnDefinition[],
 ): FilterState {
   return filters.map((filter) => {
     // Apply backend column remapping (e.g., "tags" → "traceTags" for ClickHouse)
@@ -81,32 +81,5 @@ export function transformFiltersForBackend(
       };
     }
     return filter;
-  });
-}
-
-/**
- * Columns listed in `hiddenUnlessSelected` stay in the picker only for the
- * filter row that already uses them. New / other rows cannot select them.
- */
-export function getColumnOptionsForFilterRow<
-  T extends Pick<ColumnDefinition, "id" | "name" | "aliases">,
->(
-  columns: T[],
-  filterColumn: string | undefined,
-  hiddenUnlessSelected: readonly string[] = [],
-): T[] {
-  if (hiddenUnlessSelected.length === 0) return columns;
-
-  const hidden = new Set(hiddenUnlessSelected);
-  return columns.filter((option) => {
-    const isHiddenUnlessSelected =
-      hidden.has(option.id) || hidden.has(option.name);
-    if (!isHiddenUnlessSelected) return true;
-
-    return (
-      option.id === filterColumn ||
-      option.name === filterColumn ||
-      (filterColumn !== undefined && option.aliases?.includes(filterColumn))
-    );
   });
 }

@@ -9,10 +9,14 @@ description: >
 # Langfuse PR Previews
 
 Every same-repo PR on `langfuse/langfuse` can get a disposable, full-stack
-Langfuse environment at `https://pr-<N>.preview.langfuse.com`. Opening the PR
-builds a web + worker image; if your GitHub login is on the deploy allowlist,
-Argo CD (run from the private `langfuse/infrastructure` repo) deploys it.
-Pushing updates it; closing the PR tears it down.
+Langfuse environment at `https://pr-<N>.preview.langfuse.com`. Adding the
+`preview` label builds a web + worker image; if your GitHub login is on the
+deploy allowlist, Argo CD (run from the private `langfuse/infrastructure` repo)
+deploys it. Pushing updates it; closing the PR tears it down.
+
+Previews are opt-in: the ApplicationSet caps concurrent environments, so add
+the label only when a live deployment helps verify the change (UI or
+end-to-end flows), not for docs, CI, refactors, or test-covered backend work.
 
 > **⚠️ Synthetic data only.** The login is shared and the URL is public — never
 > put a real credential, API key, or customer data into a preview. Treat every
@@ -20,9 +24,9 @@ Pushing updates it; closing the PR tears it down.
 
 ## Access model (two independent gates)
 
-- **Build — any write-access member.** Every *same-repo* PR is auto-labeled
-  `preview` on open and builds a web + worker image. The gate is **write (push)
-  access** — opening a same-repo PR requires it. **Fork PRs never build or
+- **Build — any write-access member.** A *same-repo* PR builds a web + worker
+  image once it has the `preview` label. The gate is **write (push) access** —
+  opening or labeling a same-repo PR requires it. **Fork PRs never build or
   deploy** (a public-repo PR can't mint the cloud credential).
 - **Deploy — a per-author allowlist.** A preview only gets a live URL if the PR
   **author is on the deploy allowlist** (the `author` selector in the Argo CD
@@ -31,11 +35,13 @@ Pushing updates it; closing the PR tears it down.
 
 ## Using a preview
 
-- **Spin up** — open a same-repo PR. It's auto-labeled and builds (~5 min); a
-  bot comment then posts the preview URL and login, a `Live preview:` line is
-  pinned at the top of the PR description (removed again on teardown), and a
-  deployment in the shared GitHub `PR Preview` environment gives the PR a
-  **View deployment** button. No manual step, no label to add.
+- **Spin up** — add the `preview` label to a same-repo PR
+  (`gh pr edit <N> --add-label preview`, or `gh pr create --label preview`).
+  It builds (~5 min); a bot comment then posts the preview URL and login, a
+  `Live preview:` line is pinned at the top of the PR description (removed
+  again on teardown), and a deployment in the shared GitHub `PR Preview`
+  environment gives the PR a **View deployment** button. A label added by a
+  workflow's `GITHUB_TOKEN` starts no build; use your own or an app token.
 - **Log in** — previews sign you in automatically as the shared demo user; just
   open the URL. To use the regular sign-in flow instead (e.g. to test auth
   changes), open `/auth/sign-in?autoSignIn=false` and use the credentials in
@@ -84,8 +90,9 @@ Pushing updates it; closing the PR tears it down.
 
 ## Add or improve data in a preview
 
-Previews start pre-seeded with the demo project and some synthetic traces. To
-add the specific shape you're testing — a very deep trace, a huge session, bulk
+Previews start pre-seeded with the demo project and some synthetic traces, seeded once on first deploy with the newest trace at that moment; on a preview older than a day, widen the time filter to see them.
+
+To add the specific shape you're testing — a very deep trace, a huge session, bulk
 traces for list performance, v4 events, malformed payloads — run the
 deterministic **seed CLI from your local checkout**, pointed at the preview's
 datastores over a `port-forward`. The CLI has no LLM/agent loop; you (or your
@@ -185,7 +192,7 @@ kubectl annotate ns $NS downscaler/force-uptime-                   # undo later 
 ### Symptom → fix
 | Symptom | Likely cause / fix |
 |---|---|
-| My preview environment is not available | Check for the `preview` label and inspect the **AWS preview build** workflow. If the PR opened with merge conflicts, resolve them; the next update adds the label. Other CI checks do not gate the preview build. |
+| My preview environment is not available | Check for the `preview` label (add it if missing) and inspect the **AWS preview build** workflow. If the PR has merge conflicts, resolve them; GitHub skips the build until then. Other CI checks do not gate the preview build. |
 | 🟢 build comment posted, but the URL 404s | PR author not on the **deploy allowlist** — the image built, nothing deployed. Add yourself (see Getting access). |
 | URL not ready right after building | Build still finishing (~5 min) or a transient `ImagePullBackOff` — it self-heals. |
 | Unresponsive at night / on a weekend | Asleep off-hours — wake it (above). |

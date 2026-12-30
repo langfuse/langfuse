@@ -6,8 +6,14 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@langfuse/shared/src/db";
 import { env as sharedEnv } from "@langfuse/shared/src/env";
 import { env } from "@/src/env.mjs";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { organizationsRouter } from "@/src/features/organizations/server/organizationRouter";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
+
+const testRouter = createTRPCRouter({ organizations: organizationsRouter });
 
 describe("organization AI feature settings", () => {
   const originalCloudRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
@@ -163,50 +169,38 @@ async function createCaller() {
     },
   });
 
-  const session: Session = {
-    expires: "1",
+  const session: Session = createSession({
     user: {
       id: user.id,
       email: user.email,
       name: user.name,
-      canCreateOrganizations: true,
-      organizations: [
-        {
-          id: organization.id,
-          name: organization.name,
-          role: "OWNER",
-          plan: "self-hosted:enterprise",
-          cloudConfig: undefined,
-          metadata: {},
-          aiFeaturesEnabled: false,
-          aiTelemetryEnabled: true,
-          projects: [
-            {
-              id: project.id,
-              name: project.name,
-              role: "ADMIN",
-              deletedAt: null,
-              retentionDays: null,
-              hasTraces: false,
-              metadata: {},
-              createdAt: project.createdAt.toISOString(),
-            },
-          ],
-        },
-      ],
       featureFlags: testFeatureFlags({ templateFlag: false }),
-      admin: false,
     },
-    environment: {
-      enableExperimentalFeatures: false,
-      selfHostedInstancePlan: "self-hosted:enterprise",
-    },
-  };
+    organizations: [
+      {
+        id: organization.id,
+        role: "OWNER",
+        name: organization.name,
+        plan: "self-hosted:enterprise",
+        aiTelemetryEnabled: true,
+        projects: [
+          {
+            id: project.id,
+            role: "ADMIN",
+            name: project.name,
+            retentionDays: null,
+            createdAt: project.createdAt.toISOString(),
+          },
+        ],
+      },
+    ],
+    environment: { selfHostedInstancePlan: "self-hosted:enterprise" },
+  });
 
   const ctx = createInnerTRPCContext({ session, headers: {} });
 
   return {
     orgId,
-    caller: appRouter.createCaller({ ...ctx, prisma }),
+    caller: testRouter.createCaller({ ...ctx, prisma }),
   };
 }

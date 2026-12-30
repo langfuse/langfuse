@@ -13,14 +13,14 @@
  */
 import { randomUUID } from "crypto";
 
-import { observationEventsFilterConfig } from "@/src/features/events/server";
+import { observationEventsFilterConfig } from "@/src/features/events/config/filter-config";
 import { traceFilterConfig } from "@/src/features/filters/config/traces-config";
 import {
   usersEventsFilterConfig,
   usersFilterConfig,
 } from "@/src/features/filters/config/users-config";
 import type { FilterConfig } from "@/src/features/filters/lib/filter-config";
-import { type ColumnDefinition, type FilterState } from "@langfuse/shared";
+import { type UiColumnDefinition, type FilterState } from "@langfuse/shared";
 import {
   createEvent,
   createEventsCh,
@@ -53,7 +53,7 @@ type Facet = FilterConfig["facets"][number];
  */
 function buildFilter(
   facet: Facet,
-  columnDefinitions: ColumnDefinition[],
+  columnDefinitions: UiColumnDefinition[],
 ): FilterState {
   const column = facet.column;
   const colType = columnDefinitions.find(
@@ -75,8 +75,7 @@ function buildFilter(
         { column, type: "string", operator: "contains", value: "" },
       ] as FilterState;
     case "numeric":
-      // ">= 0" matches every seeded row and stays inside the narrow
-      // Decimal64(12) range the cost columns cast to.
+      // ">= 0" matches every seeded row.
       return [
         { column, type: "number", operator: ">=", value: 0 },
       ] as FilterState;

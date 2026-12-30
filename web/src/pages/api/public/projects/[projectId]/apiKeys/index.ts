@@ -1,6 +1,6 @@
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { prisma } from "@langfuse/shared/src/db";
-import { isBaseError } from "@langfuse/shared";
+import { isBaseError, hasEntitlementBasedOnPlan } from "@langfuse/shared";
 import { logger } from "@langfuse/shared/src/server";
 import { cors, runMiddleware } from "@/src/features/public-api/server/cors";
 import { RateLimitService } from "@/src/features/public-api/server/RateLimitService";
@@ -9,11 +9,8 @@ import {
   handleGetApiKeys,
   handleCreateApiKey,
 } from "@/src/ee/features/admin-api/server/projects/projectById/apiKeys";
-import { hasEntitlementBasedOnPlan } from "@/src/features/entitlements/server";
-import {
-  shadowAuth,
-  writeProjectError,
-} from "@/src/features/public-api/server";
+import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
+import { writeProjectError } from "@/src/features/public-api/server/writeError";
 
 export default async function handler(
   req: NextApiRequest,
@@ -27,10 +24,9 @@ export default async function handler(
       return;
     }
 
-    const authCheck = await shadowAuth({
+    const authCheck = await enforceAuth({
       req,
       action: req.method === "GET" ? "apiKeys:read" : "apiKeys:CUD",
-      allowedAccessLevels: ["organization"],
     });
     if (!authCheck.success) {
       return writeProjectError(res, authCheck.error);
@@ -78,14 +74,17 @@ export default async function handler(
     // Handle different HTTP methods
     switch (req.method) {
       case "GET":
-        return await handleGetApiKeys(req, res, projectId);
+        return await handleGetApiKeys(res, authCheck.ctx, {
+          orgId: authCheck.scope.orgId,
+          projectId,
+        });
       case "POST":
         return await handleCreateApiKey(
           req,
           res,
           projectId,
           authCheck.scope.orgId,
-          authCheck.scope.apiKeyId,
+          authCheck.ctx,
         );
       default:
         res.status(405).json({ message: "Method Not Allowed" });

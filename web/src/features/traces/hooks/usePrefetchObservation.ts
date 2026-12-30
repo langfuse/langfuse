@@ -1,5 +1,5 @@
 import { api, sendAsPostOption } from "@/src/utils/api";
-import { useReadPath } from "@/src/features/events";
+import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 
 export type UsePrefetchObservationParams = {
   projectId: string;
@@ -35,6 +35,7 @@ export function usePrefetchObservation({
         {
           ...sendAsPostOption,
           staleTime: 5 * 60 * 1000, // 5 minutes
+          meta: { silentAllErrors: true },
         },
       );
     } else {
@@ -48,6 +49,7 @@ export function usePrefetchObservation({
         },
         {
           staleTime: 5 * 60 * 1000, // 5 minutes
+          meta: { silentAllErrors: true },
         },
       );
     }

@@ -1,5 +1,5 @@
 import { DatasetStatus } from "@prisma/client";
-import { ColumnDefinition } from "../../tableDefinitions";
+import { ColumnDefinition } from "../../tableDefinitions/types";
 
 export const datasetItemsFilterCols: ColumnDefinition[] = [
   {
@@ -32,8 +32,12 @@ export const datasetItemsFilterCols: ColumnDefinition[] = [
     name: "Status",
     id: "status",
     type: "stringOptions",
-    internal: "di.status::text",
+    internal: "di.status",
     options: Object.values(DatasetStatus).map((value) => ({ value })),
+    postgresEnum: {
+      typeName: "DatasetStatus",
+      values: Object.values(DatasetStatus),
+    },
   },
   {
     name: "Metadata",

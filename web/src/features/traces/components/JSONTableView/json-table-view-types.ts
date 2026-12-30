@@ -37,8 +37,6 @@ export interface JSONTableViewProps<T> {
   getItemKey: (item: T) => string;
 
   // Expandable rows (controlled/uncontrolled pattern)
-  /** Enable expand/collapse functionality */
-  expandable?: boolean;
   /** Render function for expanded content */
   renderExpanded?: (item: T) => ReactNode;
   /** Controlled mode: set of expanded item keys */
@@ -53,24 +51,10 @@ export interface JSONTableViewProps<T> {
   collapsedRowHeight?: number;
   /** Row height when expanded (for virtualization estimates) */
   expandedRowHeight?: number;
-  /** Number of rows to render above and below the visible area */
-  overscan?: number;
-
-  // Sticky header
-  /** Render function for sticky header showing current visible item */
-  stickyHeaderContent?: (topmostItem: T | null, index: number) => ReactNode;
-
-  // Callbacks
-  /** Called when visible items change (for viewport-based prefetching) */
-  onVisibleItemsChange?: (items: T[]) => void;
 
   // Custom row rendering
   /** Render content before columns (e.g., tree indentation) */
   renderRowPrefix?: (item: T, isExpanded: boolean) => ReactNode;
-
-  // Styling
-  /** Additional class name for the container */
-  className?: string;
 }
 
 /**

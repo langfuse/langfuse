@@ -1,9 +1,9 @@
 import { env } from "@/src/env.mjs";
+import { createMediaUploadUrl } from "@/src/features/media/server/mediaService";
 import {
-  createMediaUploadUrl,
   GetMediaUploadUrlQuerySchema,
   GetMediaUploadUrlResponseSchema,
-} from "@/src/features/media/server";
+} from "@/src/features/media/validation";
 import { createAuthedProjectAPIRoute } from "@/src/features/public-api/server/createAuthedProjectAPIRoute";
 import { withMiddlewares } from "@/src/features/public-api/server/withMiddlewares";
 import { ForbiddenError, InvalidRequestError } from "@langfuse/shared";
@@ -24,8 +24,6 @@ export default withMiddlewares({
           "Ingestion suspended: Usage threshold exceeded. Please upgrade your plan.",
         );
       }
-
-      if (auth.scope.accessLevel !== "project") throw new ForbiddenError();
 
       const { projectId } = auth.scope;
       const {

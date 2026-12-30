@@ -1,8 +1,10 @@
-import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import type { Session } from "next-auth";
 import { prisma, Prisma } from "@langfuse/shared/src/db";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { mixpanelIntegrationRouter } from "@/src/features/mixpanel-integration/mixpanel-integration-router";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 import {
   LEGACY_ANALYTICS_EXPORTER_CUTOFF,
@@ -11,6 +13,11 @@ import {
 } from "@langfuse/shared";
 import { decrypt } from "@langfuse/shared/encryption";
 import { env } from "@/src/env.mjs";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
+
+const testRouter = createTRPCRouter({
+  mixpanelIntegration: mixpanelIntegrationRouter,
+});
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const PRE_CUTOFF = new Date(
@@ -37,41 +44,16 @@ const RACED_PREFLIGHT_CREATED_AT = new Date(
     30 * MS_PER_DAY,
 );
 
-const buildSession = (orgId: string, projectId: string): Session => ({
-  expires: "1",
-  user: {
-    id: "user-1",
-    name: "Demo User",
-    canCreateOrganizations: true,
+const buildSession = (orgId: string, projectId: string): Session =>
+  createSession({
     organizations: [
       {
         id: orgId,
         role: "OWNER",
-        plan: "cloud:hobby",
-        cloudConfig: undefined,
-        name: "Test Organization",
-        metadata: {},
-        aiFeaturesEnabled: false,
-        aiTelemetryEnabled: false,
-        projects: [
-          {
-            id: projectId,
-            role: "ADMIN",
-            name: "Test Project",
-            deletedAt: null,
-            retentionDays: null,
-            hasTraces: false,
-            metadata: {},
-            createdAt: new Date().toISOString(),
-          },
-        ],
+        projects: [{ id: projectId, role: "ADMIN", retentionDays: null }],
       },
     ],
-    featureFlags: testFeatureFlags(),
-    admin: true,
-  },
-  environment: {} as any,
-});
+  });
 
 describe("Mixpanel Integration delete", () => {
   afterEach(() => {
@@ -84,7 +66,7 @@ describe("Mixpanel Integration delete", () => {
       session: buildSession(orgId, project.id),
       headers: {},
     });
-    const caller = appRouter.createCaller({ ...ctx, prisma });
+    const caller = testRouter.createCaller({ ...ctx, prisma });
 
     vi.spyOn(prisma.mixpanelIntegration, "delete").mockRejectedValueOnce(
       new Prisma.PrismaClientKnownRequestError(
@@ -130,7 +112,7 @@ describe("Mixpanel Integration legacy export source cutoff gate", () => {
       session: buildSession(orgId, project.id),
       headers: {},
     });
-    const caller = appRouter.createCaller({ ...ctx, prisma });
+    const caller = testRouter.createCaller({ ...ctx, prisma });
     return { project, caller };
   };
 
@@ -806,6 +788,49 @@ describe("Mixpanel Integration legacy export source cutoff gate", () => {
           mixpanelProjectToken: "",
         }),
       ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    });
+
+    it("audit log rows of update and delete contain neither the submitted token nor its ciphertext", async () => {
+      // Unlicensed self-hosted instances persist no audit log rows.
+      (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "us";
+      const { caller, project } = await prepare();
+      await caller.mixpanelIntegration.update({
+        projectId: project.id,
+        ...baseConfig,
+      });
+      const { encryptedMixpanelProjectToken } =
+        await prisma.mixpanelIntegration.findUniqueOrThrow({
+          where: { projectId: project.id },
+        });
+      await caller.mixpanelIntegration.update({
+        projectId: project.id,
+        ...baseConfig,
+        mixpanelProjectToken: "",
+        enabled: false,
+      });
+      await caller.mixpanelIntegration.delete({ projectId: project.id });
+
+      const rows = await prisma.auditLog.findMany({
+        where: { projectId: project.id, resourceType: "mixpanelIntegration" },
+        orderBy: { createdAt: "asc" },
+      });
+      expect(rows.map((row) => row.action)).toEqual([
+        "update",
+        "update",
+        "delete",
+      ]);
+      expect(
+        rows.map((row) => JSON.parse(row.after ?? "null")?.request ?? null),
+      ).toEqual([
+        { projectTokenProvided: true },
+        { projectTokenProvided: false },
+        null,
+      ]);
+      for (const row of rows) {
+        const serialized = JSON.stringify(row);
+        expect(serialized).not.toContain(baseConfig.mixpanelProjectToken);
+        expect(serialized).not.toContain(encryptedMixpanelProjectToken);
+      }
     });
   });
 });

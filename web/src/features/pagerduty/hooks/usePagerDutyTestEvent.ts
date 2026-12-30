@@ -1,8 +1,8 @@
 import { useState } from "react";
 
 import { type PagerDutyRegion } from "@langfuse/shared/pagerduty";
-import { showSuccessToast } from "@/src/features/notifications";
-import { useHasProjectAccess } from "@/src/features/rbac";
+import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { api } from "@/src/utils/api";
 
 /** usePagerDutyTestEvent triggers a critical test alert for the project and resolves it once it is open. */
@@ -20,6 +20,7 @@ export function usePagerDutyTestEvent(
   const resolveTestEvent = api.automations.sendPagerDutyTestEvent.useMutation({
     onSuccess: () => {
       setIsTestAlertOpen(false);
+      // oxlint-disable-next-line typescript/no-deprecated -- External PagerDuty test alert resolved.
       showSuccessToast({
         operation: "automations.sendPagerDutyTestEvent",
         title: "Test event resolved",
@@ -40,6 +41,7 @@ export function usePagerDutyTestEvent(
         step: "trigger",
       });
       setIsTestAlertOpen(true);
+      // oxlint-disable-next-line typescript/no-deprecated -- External PagerDuty test alert sent.
       showSuccessToast({
         operation: "automations.sendPagerDutyTestEvent",
         title: "Test event sent",

@@ -5,7 +5,8 @@ import type * as React from "react";
 import { PopoverController } from "@/src/components/ui/popover";
 import { Input } from "@/src/components/ui/input";
 import { Label } from "@/src/components/ui/label";
-import { showSuccessToast, showToast } from "@/src/features/notifications";
+import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
+import { showToast } from "@/src/features/notifications/showToast";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 
 type RetryBackgroundMigrationPopoverControllerProps = {
@@ -27,6 +28,7 @@ export function RetryBackgroundMigrationPopoverController({
     api.backgroundMigrations.retry.useMutation({
       onSuccess: () => {
         utils.backgroundMigrations.invalidate();
+        // oxlint-disable-next-line typescript/no-deprecated -- Async worker migration retry scheduled as popover closes.
         showSuccessToast({
           operation: "background_migration.retry",
           title: "Migration scheduled for retry",
@@ -108,7 +110,7 @@ export function RetryBackgroundMigrationPopoverController({
               Required for security. This key must match your ADMIN_API_KEY
               environment variable{" ("}
               <a
-                href="https://langfuse.com/self-hosting/administration/organization-management-api#authentication"
+                href="https://langfuse.com/self-hosting/administration/instance-management-api#authentication"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-muted-foreground hover:text-primary underline"

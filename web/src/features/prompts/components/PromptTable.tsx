@@ -10,49 +10,42 @@ import {
   DataTableControls,
 } from "@/src/components/table/data-table-controls";
 import { SearchableTableFilterLayout } from "@/src/components/table/resizable-filter-layout";
-import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
+import { createLinkTableColumn } from "@/src/components/design-system/table/columns/createLinkTableColumn";
 import { createFolderKeyTableColumn } from "@/src/components/design-system/table/columns/createFolderKeyTableColumn";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
-import { useDetailPageLists } from "@/src/features/navigate-detail-pages";
-import { DeletePrompt } from "@/src/features/prompts/components/DeletePrompt";
+import { useDetailPageLists } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
+import { DeletePromptDialogController } from "@/src/features/prompts/components/DeletePromptDialogController";
+import { Button } from "@/src/components/ui/button";
+import { Trash } from "@langfuse/icons";
 import { DeleteFolder } from "@/src/features/prompts/components/DeleteFolder";
 import { DuplicateFolderButton } from "@/src/features/prompts/components/DuplicateFolderButton";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
 import { api } from "@/src/utils/api";
 import { type RouterOutput } from "@/src/utils/types";
-import { TagPromptPopover } from "@/src/features/tag";
+import { TagPromptPopover } from "@/src/features/tag/components/TagPromptPopover";
 import { DataTableToolbar } from "@/src/components/table/data-table-toolbar";
-import {
-  promptFilterConfig,
-  useQueryFilterState,
-  useSidebarFilterState,
-} from "@/src/features/filters";
-import { useOrderByState } from "@/src/features/orderBy";
+import { promptFilterConfig } from "@/src/features/filters/config/prompts-config";
+import { useSidebarFilterState } from "@/src/features/filters/hooks/useSidebarFilterState";
+import { useOrderByState } from "@/src/features/orderBy/hooks/useOrderByState";
 import { joinTableCoreAndMetrics } from "@/src/components/table/utils/joinTableCoreAndMetrics";
-import { Skeleton } from "@/src/components/ui/skeleton";
-import {
-  useFullTextSearch,
-  TableSearchBar,
-  toObservedOptions,
-} from "@/src/features/search-bar";
+import { useFullTextSearch } from "@/src/features/search-bar/hooks/useFullTextSearch";
+import { TableSearchBar } from "@/src/features/search-bar/components/TableSearchBar";
+import { toObservedOptions } from "@/src/features/search-bar/lib/observed-options";
 
-import {
-  useFolderPagination,
-  buildFullPath,
-  FolderBreadcrumb,
-} from "@/src/features/folders";
+import { useFolderPagination } from "@/src/features/folders/hooks/useFolderPagination";
+import { buildFullPath } from "@/src/features/folders/utils";
+import { FolderBreadcrumb } from "@/src/features/folders/components/FolderBreadcrumb";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 
-import {
-  useColumnOrder,
-  useColumnVisibility,
-} from "@/src/features/column-visibility";
+import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
+import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
 import { useTableViewManager } from "@/src/components/table/table-view-presets/hooks/useTableViewManager";
 import { useTableViewFilterChange } from "@/src/components/table/table-view-presets/hooks/useTableViewFilterChange";
 
 import { PROMPTS_FIELD_REGISTRY } from "@/src/features/prompts/constants/promptsSearchRegistry";
+import { usePromptMetrics } from "@/src/features/prompts/hooks/usePromptMetrics";
 
 type PromptTableRow = {
   id: string;
@@ -87,19 +80,6 @@ function createRow(
 export function PromptTable() {
   const projectId = useProjectIdFromURL() ?? "";
   const { setDetailPageList } = useDetailPageLists();
-  const promptMetricsTimeWindow = useMemo(() => {
-    const today = new Date();
-
-    const fromTimestamp = new Date(today);
-    fromTimestamp.setDate(fromTimestamp.getDate() - 7);
-    fromTimestamp.setHours(0, 0, 0, 0);
-
-    const toTimestamp = today;
-
-    return { fromTimestamp, toTimestamp };
-  }, []);
-
-  const [filterState] = useQueryFilterState([], "prompts", projectId);
 
   const [orderByState, setOrderByState] = useOrderByState({
     column: "createdAt",
@@ -127,12 +107,70 @@ export function PromptTable() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchQuery]);
 
+  const promptFilterOptions = api.prompts.filterOptions.useQuery(
+    {
+      projectId,
+    },
+    {
+      trpc: {
+        context: {
+          skipBatch: true,
+        },
+      },
+      refetchOnMount: false,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+      staleTime: Infinity,
+    },
+  );
+
+  const newFilterOptions = useMemo(
+    () => ({
+      type: ["text", "chat"],
+      labels:
+        promptFilterOptions.data?.labels?.map((l) => {
+          return {
+            value: l.value,
+            count:
+              "count" in l && l.count !== undefined
+                ? Number(l.count)
+                : undefined,
+          };
+        }) ?? undefined,
+      tags:
+        promptFilterOptions.data?.tags?.map((t) => {
+          return {
+            value: t.value,
+            count:
+              "count" in t && t.count !== undefined
+                ? Number(t.count)
+                : undefined,
+          };
+        }) ?? undefined,
+      version: [],
+    }),
+    [promptFilterOptions.data],
+  );
+
+  const { viewControllersRef, onExplicitFilterStateChange } =
+    useTableViewFilterChange();
+  const queryFilter = useSidebarFilterState(
+    promptFilterConfig,
+    newFilterOptions,
+    {
+      onExplicitFilterStateChange,
+      loading: promptFilterOptions.isPending,
+      stateLocation: "urlAndSessionStorage",
+      sessionFilterContextId: projectId ?? null,
+    },
+  );
+
   const prompts = api.prompts.all.useQuery(
     {
       page: paginationState.pageIndex,
       limit: paginationState.pageSize,
       projectId,
-      filter: filterState,
+      filter: queryFilter.filterState,
       orderBy,
       pathPrefix: currentFolderPath,
       searchQuery: searchQuery || undefined,
@@ -147,25 +185,14 @@ export function PromptTable() {
       },
     },
   );
-  const promptMetrics = api.prompts.metrics.useQuery(
-    {
-      projectId,
-      promptNames:
-        prompts.data?.prompts.map((p) =>
-          buildFullPath(currentFolderPath, p.name),
-        ) ?? [],
-      ...promptMetricsTimeWindow,
-    },
-    {
-      enabled:
-        Boolean(projectId) && prompts.data && prompts.data.totalCount > 0,
-      trpc: {
-        context: {
-          skipBatch: true,
-        },
-      },
-    },
-  );
+  const promptMetrics = usePromptMetrics({
+    projectId,
+    promptNames:
+      prompts.data?.prompts.map((p) =>
+        buildFullPath(currentFolderPath, p.name),
+      ) ?? [],
+    enabled: Boolean(prompts.data && prompts.data.totalCount > 0),
+  });
   type CoreOutput = RouterOutput["prompts"]["all"]["prompts"][number];
   type MetricsOutput = RouterOutput["prompts"]["metrics"][number];
 
@@ -229,66 +256,9 @@ export function PromptTable() {
     };
   }, [promptsRowData]);
 
-  const promptFilterOptions = api.prompts.filterOptions.useQuery(
-    {
-      projectId,
-    },
-    {
-      trpc: {
-        context: {
-          skipBatch: true,
-        },
-      },
-      refetchOnMount: false,
-      refetchOnWindowFocus: false,
-      refetchOnReconnect: false,
-      staleTime: Infinity,
-    },
-  );
   const filterOptionTags = promptFilterOptions.data?.tags ?? [];
   const allTags = filterOptionTags.map((t) => t.value);
   const totalCount = prompts.data?.totalCount ?? null;
-
-  const newFilterOptions = useMemo(
-    () => ({
-      type: ["text", "chat"],
-      labels:
-        promptFilterOptions.data?.labels?.map((l) => {
-          return {
-            value: l.value,
-            count:
-              "count" in l && l.count !== undefined
-                ? Number(l.count)
-                : undefined,
-          };
-        }) ?? undefined,
-      tags:
-        promptFilterOptions.data?.tags?.map((t) => {
-          return {
-            value: t.value,
-            count:
-              "count" in t && t.count !== undefined
-                ? Number(t.count)
-                : undefined,
-          };
-        }) ?? undefined,
-      version: [],
-    }),
-    [promptFilterOptions.data],
-  );
-
-  const { viewControllersRef, onExplicitFilterStateChange } =
-    useTableViewFilterChange();
-  const queryFilter = useSidebarFilterState(
-    promptFilterConfig,
-    newFilterOptions,
-    {
-      onExplicitFilterStateChange,
-      loading: promptFilterOptions.isPending,
-      stateLocation: "urlAndSessionStorage",
-      sessionFilterContextId: projectId ?? null,
-    },
-  );
 
   useEffect(() => {
     if (prompts.isSuccess) {
@@ -360,33 +330,37 @@ export function PromptTable() {
         return value ?? undefined;
       },
     }),
-    {
+    createLinkTableColumn<PromptTableRow, number>({
       accessorKey: "numberOfObservations",
       header: "Number of Observations (7d)",
-      id: "numberOfObservations",
       size: 170,
       hideBelowMd: true,
-      cell: ({ getValue, row }) => {
-        if (row.original.type === "folder") return null;
+      getCell: (numberOfObservations, { row }) => {
+        if (row.original.type === "folder") return undefined;
+        if (promptMetrics.isError) {
+          return {
+            type: "text",
+            value: "–",
+            tooltip: "Couldn't load observation count",
+          };
+        }
+        if (!promptMetrics.isSuccess) {
+          return { type: "loading", skeleton: "half-width" };
+        }
 
-        const numberOfObservations = getValue<number | undefined>();
         const promptPath = row.original.fullPath;
         const filter = encodeURIComponent(
           `promptName;stringOptions;;any of;${promptPath}`,
         );
-        if (!promptMetrics.isSuccess) {
-          return <Skeleton className="h-3 w-1/2" />;
-        }
-        const displayValue = numberOfObservations?.toLocaleString() ?? "";
-        return (
-          <TextLink
-            path={`/project/${projectId}/observations?filter=${numberOfObservations ? filter : ""}`}
-            value={displayValue}
-            title={displayValue}
-          />
-        );
+        return {
+          type: "link",
+          props: {
+            path: `/project/${projectId}/observations?filter=${numberOfObservations ? filter : ""}`,
+            value: numberOfObservations?.toLocaleString() ?? "",
+          },
+        };
       },
-    },
+    }),
     {
       accessorKey: "tags",
       header: "Tags",
@@ -410,7 +384,7 @@ export function PromptTable() {
               page: 0,
               limit: 50,
               projectId,
-              filter: filterState,
+              filter: queryFilter.filterState,
               orderBy,
             }}
           />
@@ -436,7 +410,21 @@ export function PromptTable() {
         }
 
         const promptPath = rowData.fullPath;
-        return <DeletePrompt promptName={promptPath} />;
+        return (
+          <DeletePromptDialogController promptName={promptPath}>
+            {({ disabled, onClick }) => (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                disabled={disabled}
+                onClick={onClick}
+              >
+                <Trash size="sm" color="default" />
+              </Button>
+            )}
+          </DeletePromptDialogController>
+        );
       },
     },
   ];
