@@ -186,9 +186,9 @@ describe("buildSettingsPages", () => {
           accountPages: [
             ...accountPages,
             {
-              title: "Connected applications",
-              slug: "connected-applications",
-              content: "connected applications",
+              title: "Authorized applications",
+              slug: "authorized-applications",
+              content: "authorized applications",
             },
           ],
           organizationPages,
@@ -198,10 +198,10 @@ describe("buildSettingsPages", () => {
     );
 
     expect(
-      screen.getByRole("link", { name: "Connected applications" }),
+      screen.getByRole("link", { name: "Authorized applications" }),
     ).toHaveAttribute(
       "href",
-      "/account/settings/connected-applications?organizationId=org-1",
+      "/account/settings/authorized-applications?organizationId=org-1",
     );
   });
 });

@@ -33,7 +33,7 @@ import { showSuccessToast } from "@/src/features/notifications/showSuccessToast"
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
-import { ConnectedApplicationsSettings } from "@/src/features/oauth/components/ConnectedApplicationsSettings";
+import { AuthorizedApplicationsSettings } from "@/src/features/oauth/components/AuthorizedApplicationsSettings";
 
 const displayNameSchema = z.object({
   name: StringNoHTML.min(1, "Name cannot be empty").max(
@@ -369,10 +369,10 @@ const getAccountSettingsPages = ({
     ),
   },
   {
-    title: "Connected applications",
-    slug: "connected-applications",
+    title: "Authorized applications",
+    slug: "authorized-applications",
     cmdKKeywords: ["oauth", "mcp", "connections", "claude", "cursor", "revoke"],
-    content: <ConnectedApplicationsSettings />,
+    content: <AuthorizedApplicationsSettings />,
     show: oauthEnabled,
   },
 ];

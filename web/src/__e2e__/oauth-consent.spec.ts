@@ -7,7 +7,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { signIn } from "./utils/auth";
 
 /*
- * The consent page and Connected applications in a real browser, with the
+ * The consent page and Authorized applications in a real browser, with the
  * built-in AI gateway client: an app on this device that signs in through a
  * loopback callback, which the test answers in place of the app.
  */
@@ -63,12 +63,18 @@ async function catchCallback() {
 }
 
 /**
- * pickSeedOrg picks the seed organization when the user has several, which
- * other specs cause by creating organizations as the demo user.
+ * pickSeedOrg checks the seed organization is the one named, when it is the
+ * user's only one, or picks it, when other specs have created organizations as
+ * the demo user.
  */
 async function pickSeedOrg(page: Page) {
+  const named = page.getByRole("group", { name: "Organization" });
   const picker = page.getByRole("combobox", { name: "Organization" });
-  await expect(picker).toBeVisible();
+  await expect(named.or(picker)).toBeVisible();
+  if (await named.isVisible()) {
+    await expect(named).toContainText("Seed Org");
+    return;
+  }
   if ((await picker.textContent())?.includes("Seed Org")) return;
   await picker.click();
   await page.getByRole("option", { name: "Seed Org", exact: true }).click();
@@ -181,37 +187,37 @@ test("an unknown or expired request says so instead of showing a form", async ({
   await expect(page.getByRole("button", { name: /^Authorize/ })).toHaveCount(0);
 });
 
-test("Connected applications groups an app's sign-ins and revoking ends all of them", async ({
+test("Authorized applications groups an app's sign-ins and revoking ends all of them", async ({
   page,
 }) => {
   await page.goto("/auth/sign-in");
   await signIn(page);
-  const settings = "/account/settings/connected-applications";
+  const settings = "/account/settings/authorized-applications";
   const gatewayRow = () =>
     page.getByRole("row").filter({ hasText: "Langfuse AI gateway" });
 
-  /** revokeGateway removes the gateway's connection with the row's button. */
+  /** revokeGateway revokes the gateway's access with the row's button. */
   const revokeGateway = async () => {
     await gatewayRow().getByRole("button", { name: "Revoke" }).click();
     await page
       .getByRole("dialog")
       .getByRole("button", { name: "Revoke" })
       .click();
-    // The dialog closes once the server has ended the connection.
+    // The dialog closes once the server has revoked the access.
     await expect(page.getByRole("dialog")).toBeHidden();
     await expect(gatewayRow()).toHaveCount(0);
   };
 
-  // Start from no gateway connection, whatever earlier tests left.
+  // Start with the gateway not authorized, whatever earlier tests left.
   await page.goto(settings);
   await expect(
-    page.getByRole("heading", { name: "Connected applications" }),
+    page.getByRole("heading", { name: "Authorized applications" }),
   ).toBeVisible();
   await expect(
     page
       .getByRole("button", { name: "Revoke" })
       .first()
-      .or(page.getByText("No applications are connected")),
+      .or(page.getByText("No applications are authorized")),
   ).toBeVisible();
   if ((await gatewayRow().count()) > 0) await revokeGateway();
 
@@ -221,7 +227,7 @@ test("Connected applications groups an app's sign-ins and revoking ends all of t
   await page.goto(settings);
   await expect(gatewayRow()).toHaveCount(1);
   await expect(gatewayRow()).toContainText("Seed Org");
-  await expect(gatewayRow()).toContainText("AI gateway");
+  await expect(gatewayRow()).toContainText("Use models");
 
   await revokeGateway();
   for (const { refresh_token } of [first, second]) {
