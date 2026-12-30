@@ -313,8 +313,7 @@ model OAuthGrant {
   expiresAt              DateTime               @map("expires_at")
   tokens                 OAuthToken[]
 
-  @@index([orgMembershipId])
-  @@index([clientId])
+  @@index([orgMembershipId, clientId])
   @@index([expiresAt])
   @@map("oauth_grants")
 }
