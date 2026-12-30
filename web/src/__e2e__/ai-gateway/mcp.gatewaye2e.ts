@@ -401,7 +401,6 @@ describe("AI gateway MCP end-to-end", () => {
       const [projectAKey, projectBKey] = await Promise.all([
         projectKeyCaller.apiKeys.create({
           scope: "PROJECT",
-          orgId: ORGANIZATION_ID,
           projectId: projectA.id,
           role: "ADMIN",
           name: `MCP E2E Key A ${suffix}`,
@@ -409,7 +408,6 @@ describe("AI gateway MCP end-to-end", () => {
         }),
         projectKeyCaller.apiKeys.create({
           scope: "PROJECT",
-          orgId: ORGANIZATION_ID,
           projectId: projectB.id,
           role: "ADMIN",
           name: `MCP E2E Key B ${suffix}`,

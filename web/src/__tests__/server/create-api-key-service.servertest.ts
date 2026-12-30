@@ -33,7 +33,6 @@ describe("createApiKey", () => {
       });
     const input = {
       scope: "PROJECT",
-      orgId,
       projectId,
       role: "VIEWER",
     } as const;
@@ -52,27 +51,19 @@ describe("createApiKey", () => {
     });
   });
 
-  it("rejects a project key whose project is outside the claimed organization", async () => {
-    const [{ orgId, projectId }, { orgId: otherOrgId }] = await Promise.all([
-      createOrg(),
-      createOrg(),
-    ]);
+  it("rejects a project key for a deleted project", async () => {
+    const { orgId, projectId } = await createOrg();
     const user = await createUser();
-    const ctx = memberContext(user.id, {
-      id: orgId,
-      role: "OWNER",
-      projects: [{ id: projectId, role: "OWNER" }],
+    const ctx = memberContext(user.id, ownerOf(orgId, projectId));
+    await prisma.project.update({
+      where: { id: projectId },
+      data: { deletedAt: new Date() },
     });
 
     await expect(
       createApiKey({
         ctx,
-        input: {
-          scope: "PROJECT",
-          orgId: otherOrgId,
-          projectId,
-          role: "VIEWER",
-        },
+        input: { scope: "PROJECT", projectId, role: "VIEWER" },
       }),
     ).rejects.toBeInstanceOf(LangfuseNotFoundError);
   });
@@ -234,7 +225,6 @@ describe("apiKeys.create", () => {
     await expect(
       caller.apiKeys.create({
         scope: "PROJECT",
-        orgId,
         projectId,
         role: "VIEWER",
         name: "expired",
@@ -313,7 +303,6 @@ describe("apiKeys.create", () => {
         ownerOf(orgId, projectId),
       ).apiKeys.create({
         scope: "PROJECT",
-        orgId,
         projectId,
         role,
         name: `${role} key`,
