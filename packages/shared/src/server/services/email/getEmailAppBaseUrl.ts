@@ -4,6 +4,7 @@ const langfuseCloudUrls = {
   STAGING: "https://staging.langfuse.com",
   HIPAA: "https://hipaa.cloud.langfuse.com",
   JP: "https://jp.cloud.langfuse.com",
+  IN: "https://in.cloud.langfuse.com",
 };
 
 /** Base URL for links in transactional emails: the cloud region's public URL, else NEXTAUTH_URL. */

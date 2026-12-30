@@ -1,14 +1,15 @@
 /* eslint-disable @repo/component-file-structure */
 import React, { useEffect, useImperativeHandle, useRef, useState } from "react";
-import { ExternalLink, Plus } from "@langfuse/icons";
+import { SquareArrowOutUpRight, Plus } from "@langfuse/icons";
 import { useFieldArray, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/src/components/ui/button";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import Header from "@/src/components/layouts/header";
+import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { KeyboardShortcut } from "@/src/components/design-system/KeyboardShortcut/KeyboardShortcut";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import {
   formatAnnotateDescription,
   isTextDataType,
@@ -56,7 +57,7 @@ function AnnotateHeader({
     <div className="relative">
       <Header
         title="Annotate"
-        titleClassName="text-foreground text-[16px] leading-6"
+        titleClassName="text-foreground leading-6"
         help={
           description
             ? {
@@ -154,6 +155,10 @@ export function AnnotationFormContent({
   });
   const { createMutation, updateMutation, deleteMutation } =
     useScoreMutations();
+  const canSaveScores = useHasProjectAccess({
+    projectId: scoreMetadata.projectId,
+    scope: "scores:save",
+  });
   const scoreEditsDisabled = useScoreEditsDisabled(scoreMetadata.projectId);
   const [actions] = useState(() =>
     createAnnotationFormActions({
@@ -175,6 +180,7 @@ export function AnnotationFormContent({
     actions,
     targets,
     isActive,
+    canSaveScores,
   });
   useImperativeHandle(commentFlushRef, () => ({
     flushPendingComments: actions.flushPendingComments,
@@ -253,6 +259,121 @@ export function AnnotationFormContent({
     (field) =>
       isTextDataType(field.dataType) || isNumericDataType(field.dataType),
   );
+  const addScoreAction = (() => {
+    if (!allowManualSelection || !isActive) return null;
+    if (!canSaveScores) {
+      return (
+        <DisabledActionTooltip label="You don't have permission to create scores.">
+          <Button
+            data-add-score
+            type="button"
+            variant="outline"
+            size="sm"
+            className="gap-1.5 text-xs"
+            disabled
+          >
+            <Plus size="base" color="default" aria-hidden="true" />
+            Add score
+          </Button>
+        </DisabledActionTooltip>
+      );
+    }
+    return (
+      <CreateScoreConfigDialogController
+        projectId={scoreMetadata.projectId}
+        onAfterCreate={(config) => {
+          const target = preferredAnnotationTargets(targets).find(
+            (target) => target.configControl.allowManualSelection,
+          );
+          if (!target) return;
+
+          const controlledFields = form.getValues("scoreData");
+          const nextIndex = controlledFields.findIndex(
+            (field) => field.name.localeCompare(config.name) > 0,
+          );
+          insert(nextIndex < 0 ? controlledFields.length : nextIndex, {
+            targetKey: target.key,
+            id: null,
+            configId: config.id,
+            name: config.name,
+            dataType: config.dataType,
+            value: null,
+            stringValue: null,
+            comment: null,
+          });
+          target.configControl.setSelectedConfigIds([
+            ...target.configControl.selectedConfigIds,
+            config.id,
+          ]);
+        }}
+      >
+        {(createControl) => (
+          <DropdownMenu
+            maxHeight="18rem"
+            search={{ placeholder: "Search scores..." }}
+            items={[
+              ...addableOptions.map((option) => ({
+                type: "item" as const,
+                id: option.value,
+                title: option.config.name,
+                badge: <ScoreConfigRowTooltip config={option.config} />,
+                onClick: () => {
+                  const controlledFields = form.getValues("scoreData");
+                  getScoreConfigSelection({
+                    targets,
+                    controlledFields,
+                    insert,
+                    remove,
+                  }).addScore(option.value);
+                },
+              })),
+              { type: "separator", id: "score-config-actions" },
+              {
+                type: "item",
+                id: "create-score-config",
+                title: "Add score config",
+                icon: Plus,
+                disabled: createControl.disabled,
+                searchBehavior: "show-when-no-results",
+                onClick: createControl.openDialog,
+              },
+              {
+                type: "item",
+                id: "view-score-config-settings",
+                title: "Score settings",
+                icon: SquareArrowOutUpRight,
+                searchBehavior: "hide",
+                href: `/project/${scoreMetadata.projectId}/settings/scores`,
+                linkTarget: "_blank",
+                onAfterNavigate: () => {
+                  capture(
+                    "score_configs:manage_configs_item_click",
+                    analyticsData,
+                  );
+                },
+              },
+            ]}
+          >
+            {({ getTriggerProps }) => (
+              <Button
+                data-add-score
+                type="button"
+                variant="outline"
+                size="sm"
+                className="gap-1.5 text-xs"
+                aria-keyshortcuts="s"
+                {...getTriggerProps()}
+              >
+                <Plus size="base" color="default" aria-hidden="true" />
+                Add score
+              </Button>
+            )}
+          </DropdownMenu>
+        )}
+      </CreateScoreConfigDialogController>
+    );
+  })();
+
   return (
     <div
       ref={formRootRef}
@@ -265,109 +386,7 @@ export function AnnotationFormContent({
           saveStatus={<AnnotationSaveStatus form={form} actions={actions} />}
           actionButtons={
             <>
-              {allowManualSelection && isActive ? (
-                <CreateScoreConfigDialogController
-                  projectId={scoreMetadata.projectId}
-                  onAfterCreate={(config) => {
-                    const target = preferredAnnotationTargets(targets).find(
-                      (target) => target.configControl.allowManualSelection,
-                    );
-                    if (!target) return;
-
-                    const controlledFields = form.getValues("scoreData");
-                    const nextIndex = controlledFields.findIndex(
-                      (field) => field.name.localeCompare(config.name) > 0,
-                    );
-                    insert(
-                      nextIndex < 0 ? controlledFields.length : nextIndex,
-                      {
-                        targetKey: target.key,
-                        id: null,
-                        configId: config.id,
-                        name: config.name,
-                        dataType: config.dataType,
-                        value: null,
-                        stringValue: null,
-                        comment: null,
-                      },
-                    );
-                    target.configControl.setSelectedConfigIds([
-                      ...target.configControl.selectedConfigIds,
-                      config.id,
-                    ]);
-                  }}
-                >
-                  {(createControl) => (
-                    <DropdownMenu
-                      maxHeight="18rem"
-                      search={{ placeholder: "Search scores..." }}
-                      items={[
-                        ...addableOptions.map((option) => ({
-                          type: "item" as const,
-                          id: option.value,
-                          title: option.config.name,
-                          badge: (
-                            <ScoreConfigRowTooltip config={option.config} />
-                          ),
-                          onClick: () => {
-                            const controlledFields =
-                              form.getValues("scoreData");
-                            getScoreConfigSelection({
-                              targets,
-                              controlledFields,
-                              insert,
-                              remove,
-                            }).addScore(option.value);
-                          },
-                        })),
-                        { type: "separator", id: "score-config-actions" },
-                        {
-                          type: "item",
-                          id: "create-score-config",
-                          title: "Add score config",
-                          icon: Plus,
-                          disabled: createControl.disabled,
-                          searchBehavior: "show-when-no-results",
-                          onClick: createControl.openDialog,
-                        },
-                        {
-                          type: "item",
-                          id: "view-score-config-settings",
-                          title: "Score settings",
-                          icon: ExternalLink,
-                          searchBehavior: "hide",
-                          href: `/project/${scoreMetadata.projectId}/settings/scores`,
-                          linkTarget: "_blank",
-                          onAfterNavigate: () => {
-                            capture(
-                              "score_configs:manage_configs_item_click",
-                              analyticsData,
-                            );
-                          },
-                        },
-                      ]}
-                    >
-                      {({ getTriggerProps }) => (
-                        <Button
-                          data-add-score
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="gap-1.5 text-xs"
-                          {...getTriggerProps()}
-                        >
-                          <Plus
-                            size="base"
-                            color="default"
-                            aria-hidden="true"
-                          />
-                          Add score
-                        </Button>
-                      )}
-                    </DropdownMenu>
-                  )}
-                </CreateScoreConfigDialogController>
-              ) : null}
+              {addScoreAction}
               {actionButtons}
             </>
           }
@@ -413,6 +432,7 @@ export function AnnotationFormContent({
                 formRootRef={formRootRef}
                 commentSaving={updateMutation.isPending}
                 editsDisabled={scoreEditsDisabled}
+                canSaveScores={canSaveScores}
                 targetOptions={
                   target.configControl.allowManualSelection
                     ? targets
@@ -439,12 +459,16 @@ export function AnnotationFormContent({
             ) : null;
           })}
         </div>
-        {rowCount > 0 && (
+        {rowCount > 0 && canSaveScores && (
           // This legend only exists to advertise keyboard shortcuts, so hide
           // the whole strip on touch viewports rather than just the kbd
           // chips inside it — the shortcuts themselves still
           // work if a physical keyboard is attached.
           <div className="text-muted-foreground hidden flex-wrap items-center gap-x-2 gap-y-1 px-0.5 text-[11px] md:flex">
+            <span className="flex items-center gap-1">
+              <KeyboardShortcut size="sm" keys={["S"]} />
+              select score
+            </span>
             {rowCount > 1 && (
               <span className="flex items-center gap-1">
                 <KeyboardShortcut size="sm" keys={["ArrowUp"]} />
@@ -546,7 +570,7 @@ export function AnnotationForm<Target extends ScoreTarget>(
 ) {
   const { isLoading, target } = usePreparedAnnotationFormTarget(props);
   return isLoading ? (
-    <Skeleton className="h-full w-full" />
+    <div className="bg-skeleton h-full w-full rounded-md" />
   ) : (
     <AnnotationFormContent
       key={target.key}

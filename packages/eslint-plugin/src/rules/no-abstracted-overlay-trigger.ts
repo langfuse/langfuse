@@ -337,11 +337,10 @@ const rule = createRule<Options, "abstractedTrigger">({
 
     return {
       ImportDeclaration(node) {
-        const family = overlayFamilies.find(
-          ({ module }) => module === node.source.value,
-        );
+        const source = node.source.value.replace(/\.pure$/, "");
+        const family = overlayFamilies.find(({ module }) => module === source);
         const controllerFamily = overlayControllerFamilies.find(
-          ({ module }) => module === node.source.value,
+          ({ module }) => module === source,
         );
         if (!family && !controllerFamily) {
           return;
@@ -353,10 +352,7 @@ const rule = createRule<Options, "abstractedTrigger">({
             specifier.imported.type === AST_NODE_TYPES.Identifier
               ? specifier.imported.name
               : String(specifier.imported.value);
-          localImports.set(
-            `${node.source.value}:${importedName}`,
-            specifier.local.name,
-          );
+          localImports.set(`${source}:${importedName}`, specifier.local.name);
         }
       },
       ...returnVisitors,

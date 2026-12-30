@@ -4,11 +4,11 @@ import type { ResourceSpan } from "@langfuse/shared/src/server";
 import {
   createModelParametersBatch,
   modelParametersFixtures,
-} from "../../../packages/shared/src/server/otel/OtelIngestionProcessor.modelParameters.fixtures";
-import { vercelAiSdkMixedToolMessagesFixture } from "../../../packages/shared/src/utils/normalized-io/conventions/providers/ai-sdk/fixtures";
-import { langgraphProductionShapeFixture } from "../../../packages/shared/src/utils/normalized-io/conventions/providers/langchain/fixtures";
-import { pydanticAiProductionShapeFixture } from "../../../packages/shared/src/utils/normalized-io/conventions/providers/pydantic-ai/fixtures";
-import { microsoftAgentProductionShapeFixture } from "../../../packages/shared/src/utils/normalized-io/conventions/providers/otel-genai/fixtures";
+} from "../../../packages/shared/src/server/otel/__tests__/OtelIngestionProcessor.modelParameters.fixtures";
+import { vercelAiSdkMixedToolMessagesFixture } from "../../../packages/shared/src/utils/normalized-io/conventions/providers/ai-sdk/__tests__/fixtures";
+import { langgraphProductionShapeFixture } from "../../../packages/shared/src/utils/normalized-io/conventions/providers/langchain/__tests__/fixtures";
+import { pydanticAiProductionShapeFixture } from "../../../packages/shared/src/utils/normalized-io/conventions/providers/pydantic-ai/__tests__/fixtures";
+import { microsoftAgentProductionShapeFixture } from "../../../packages/shared/src/utils/normalized-io/conventions/providers/otel-genai/__tests__/fixtures";
 import {
   expectRawNativeParity,
   runOtelReplayComparison,
@@ -153,20 +153,20 @@ const providerCases: ProviderCase[] = [
     expectedModelName: "synthetic-value-403",
     expectedUsageDetails: {
       input: 31,
-      output: 96,
+      output: 89,
       accepted_prediction_tokens: 0,
       audio_tokens: 0,
-      reasoning_tokens: 7,
+      output_reasoning_tokens: 7,
       rejected_prediction_tokens: 0,
     },
     expectedFinalUsageDetails: {
       input: 31,
-      output: 96,
+      output: 89,
       accepted_prediction_tokens: 0,
       audio_tokens: 0,
-      reasoning_tokens: 7,
+      output_reasoning_tokens: 7,
       rejected_prediction_tokens: 0,
-      total: 134,
+      total: 127,
     },
     // Known limitation: this provider puts tool calls in `parts`, which the
     // current extractor does not split into tool-call columns. The full output

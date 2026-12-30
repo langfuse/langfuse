@@ -1,5 +1,4 @@
 import { Banner } from "@/src/components/design-system/Banner/Banner";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { SetupInstructionsTabs } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/SetupInstructions/components/SetupInstructionsTabs/SetupInstructionsTabs";
 import {
   type GatewaySecretKey,
@@ -9,6 +8,7 @@ import { useAgentSetupInstructions } from "@/src/features/ai-gateway/components/
 
 type SetupInstructionsProps = {
   organizationId: string;
+  apiKeyId?: string;
   defaultExpanded?: boolean;
   /** Fills the snippets with this key instead of the placeholder. */
   secretKey?: GatewaySecretKey;
@@ -16,14 +16,17 @@ type SetupInstructionsProps = {
 
 export function SetupInstructions({
   organizationId,
+  apiKeyId,
   defaultExpanded,
   secretKey,
 }: SetupInstructionsProps) {
-  const { instructions, isPending, isError } =
-    useAgentSetupInstructions(organizationId);
+  const { instructions, isPending, isError } = useAgentSetupInstructions(
+    organizationId,
+    apiKeyId,
+  );
 
   if (isPending) {
-    return <Skeleton className="h-48 w-full" />;
+    return <div className="bg-skeleton h-48 w-full rounded-md" />;
   }
   if (isError || !instructions) {
     return (

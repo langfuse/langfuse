@@ -47,7 +47,6 @@ import { PostFeedbackBody } from "@/src/features/public-api/types/feedback";
 const scope = {
   projectId: "project-1",
   orgId: "org-1",
-  accessLevel: "project",
   plan: "cloud:pro",
   rateLimitOverrides: [],
   apiKeyId: "api-key-1",

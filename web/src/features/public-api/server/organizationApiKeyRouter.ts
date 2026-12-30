@@ -1,27 +1,24 @@
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { throwIfNoOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
-import { throwIfNoEntitlement } from "@/src/features/entitlements/server/hasEntitlement";
 import {
   createTRPCRouter,
   protectedOrganizationProcedure,
 } from "@/src/server/api/trpc";
 import * as z from "zod";
 import { TRPCError } from "@trpc/server";
-import { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
-import { redis } from "@langfuse/shared/src/server";
 import { LangfuseNotFoundError } from "@langfuse/shared";
-import {
-  createApiKey,
-  orgBoundApiKeyScopes,
-} from "@langfuse/shared/src/server/auth/apiKeys";
-import { OrganizationId, SystemRoleId, UserId } from "@langfuse/shared/rbac";
+import { orgBoundApiKeyScopes } from "@langfuse/shared/src/server/auth/apiKeys";
 import { apiKeyCreationRoleSchema } from "@/src/features/public-api/server/apiKeyCreationRoleSchema";
-import { excludeGatewayApiKeys } from "@/src/features/ai-gateway/server/apiKey/excludeGatewayApiKeys";
+import { createApiKey } from "@/src/features/apiKeys/server/createApiKey";
+import { deleteApiKeys } from "@/src/features/apiKeys/server/fns/deleteApiKeys";
+import { withPrisma } from "@/src/features/context/withPrisma";
 import { invalidateGatewayResolveCacheForApiKey } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import {
   GATEWAY_KEY_ROLES,
   GATEWAY_ROLE,
-} from "@/src/features/ai-gateway/fns/separateGatewayApiKeys";
+} from "@/src/features/ai-gateway/constants/gatewayApiKeySeparation";
+import { listApiKeys } from "@/src/features/apiKeys/server/listApiKeys";
+import { toLegacyApiKeyRow } from "@/src/features/public-api/server/toLegacyApiKeyRow";
 
 // Gateway traffic from keys without a bound user reports the key name as its user ID.
 const GATEWAY_KEY_NAME_REQUIRED = "Gateway keys need a name";
@@ -41,40 +38,17 @@ export const organizationApiKeysRouter = createTRPCRouter({
         scope: "organization:CRUD_apiKeys",
       });
 
-      return ctx.prisma.apiKey.findMany({
-        where: {
+      const { apiKeys } = await listApiKeys({
+        ctx,
+        input: {
           orgId: input.orgId,
-          scope: { in: orgBoundApiKeyScopes },
-          isInAppAgentKey: false,
-          ...(input.includeGatewayKeys ? {} : excludeGatewayApiKeys),
-        },
-        select: {
-          id: true,
-          createdAt: true,
-          expiresAt: true,
-          lastUsedAt: true,
-          note: true,
-          publicKey: true,
-          displaySecretKey: true,
-          createdByUser: {
-            select: {
-              id: true,
-              name: true,
-              email: true,
-              image: true,
-            },
-          },
-          createdByApiKey: {
-            select: {
-              id: true,
-              publicKey: true,
-            },
-          },
-        },
-        orderBy: {
-          createdAt: "asc",
+          scopes: orgBoundApiKeyScopes,
+          includeGatewayKeys: input.includeGatewayKeys,
+          orderBy: { column: "createdAt", order: "ASC" },
         },
       });
+
+      return apiKeys.map(toLegacyApiKeyRow);
     }),
   create: protectedOrganizationProcedure
     .input(
@@ -95,43 +69,9 @@ export const organizationApiKeysRouter = createTRPCRouter({
           path: ["name"],
         }),
     )
-    .mutation(async ({ input, ctx }) => {
-      throwIfNoOrganizationAccess({
-        session: ctx.session,
-        organizationId: input.orgId,
-        scope: "organization:CRUD_apiKeys",
-      });
-      // Issuing organization-scoped keys is a paid feature. Reads and deletes
-      // stay ungated so a downgraded organization can still revoke keys that
-      // were issued while it was entitled.
-      throwIfNoEntitlement({
-        entitlement: "admin-api",
-        sessionUser: ctx.session.user,
-        orgId: input.orgId,
-      });
-
-      const apiKeyMeta = await createApiKey(ctx.prisma, {
-        tenant: OrganizationId(input.orgId),
-        scope: OrganizationId(input.orgId),
-        role: SystemRoleId(input.role),
-        createdBy: UserId(ctx.session.user.id),
-        name: input.name,
-        expiresAt: input.expiresAt,
-      });
-
-      await auditLog({
-        session: ctx.session,
-        resourceType: "apiKey",
-        resourceId: apiKeyMeta.id,
-        action: "create",
-        after: {
-          role: input.role,
-          expiresAt: input.expiresAt ?? null,
-        },
-      });
-
-      return apiKeyMeta;
-    }),
+    .mutation(({ input, ctx }) =>
+      createApiKey({ ctx, input: { ...input, scope: "ORGANIZATION" } }),
+    ),
   updateName: protectedOrganizationProcedure
     .input(
       z.object({
@@ -212,40 +152,20 @@ export const organizationApiKeysRouter = createTRPCRouter({
         organizationId: input.orgId,
         scope: "organization:CRUD_apiKeys",
       });
-      const apiKey = await ctx.prisma.apiKey.findFirst({
-        where: {
+      const [deleted] = await deleteApiKeys({
+        ctx: withPrisma(ctx.session, ctx.prisma),
+        input: {
           id: input.id,
+          isInAppAgentKey: false,
           orgId: input.orgId,
-          scope: { in: orgBoundApiKeyScopes },
         },
       });
 
-      if (!apiKey) {
+      if (!deleted) {
         throw new LangfuseNotFoundError("API key not found");
       }
 
-      if (apiKey.isInAppAgentKey) return false;
-
-      await auditLog({
-        session: ctx.session,
-        resourceType: "apiKey",
-        resourceId: input.id,
-        action: "delete",
-      });
-
-      const deleted = await new ApiAuthService(ctx.prisma, redis).deleteApiKey(
-        input.id,
-        input.orgId,
-        apiKey.scope,
-      );
-      // Any organization key whose role grants gateway:invoke may sit in the
-      // gateway resolve cache, which would otherwise keep it usable until the TTL.
-      if (deleted && apiKey.fastHashedSecretKey) {
-        await invalidateGatewayResolveCacheForApiKey(
-          apiKey.fastHashedSecretKey,
-        );
-      }
-      return deleted;
+      return true;
     }),
 });
 

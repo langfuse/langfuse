@@ -12,7 +12,7 @@
  */
 
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useEffect } from "react";
+import { useCallback, useMemo, useEffect } from "react";
 import { api, sendAsPostOption } from "@/src/utils/api";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import type { EventBatchIOOutput } from "@/src/features/events/server/eventsRouter";
@@ -20,6 +20,8 @@ import {
   type ObservationReturnTypeWithMetadata,
   type ObservationReturnType,
 } from "@/src/server/api/routers/traces";
+import { isTooLargeQueryError } from "@/src/features/traces/fns/isTooLargeQueryError";
+import { useLatched } from "@/src/hooks/useLatched";
 import { stringifyMetadata } from "@/src/utils/clientSideDomainTypes";
 import { cheapHash } from "@/src/hooks/parsedIoCacheKey";
 import { parseIoOffThread } from "@/src/workers/jsonParserWorkerClient";
@@ -63,6 +65,7 @@ export function useParsedObservation({
     {
       enabled: !isV4,
       staleTime: 5 * 60 * 1000, // 5 minutes
+      meta: { silentAllErrors: true },
     },
   );
 
@@ -82,6 +85,7 @@ export function useParsedObservation({
       enabled: isV4,
       staleTime: 5 * 60 * 1000, // 5 minutes
       select: (data): EventBatchIOOutput | undefined => data[0],
+      meta: { silentAllErrors: true },
     },
   );
 
@@ -116,9 +120,30 @@ export function useParsedObservation({
     }
   }, [isV4, eventsQuery.data, baseObservation, observationId]);
 
-  const isLoadingRaw = isV4
-    ? eventsQuery.isLoading
-    : observationQuery.isLoading;
+  const activeQuery = isV4 ? eventsQuery : observationQuery;
+  const observationErrorKey = `${isV4 ? "v4" : "v3"}:${traceId}:${observationId}`;
+  const rawIsError = activeQuery.isError;
+  const isFetchingRaw = activeQuery.isFetching;
+  // Hold the error across an in-place retry: TanStack Query v5 resets an errored
+  // query with no data back to `pending` (`isError: false`) while refetching.
+  const latchedErrorKey = useLatched(
+    rawIsError ? observationErrorKey : null,
+    isFetchingRaw,
+  );
+  const isRetrying = isFetchingRaw && latchedErrorKey === observationErrorKey;
+  const isError = rawIsError || isRetrying;
+  const isTooLarge = rawIsError && isTooLargeQueryError(activeQuery.error);
+  const isLoadingRaw = activeQuery.isLoading && !isRetrying;
+
+  const { refetch: refetchObservationQuery } = observationQuery;
+  const { refetch: refetchEventsQuery } = eventsQuery;
+  const refetch = useCallback(() => {
+    if (isV4) {
+      refetchEventsQuery();
+      return;
+    }
+    refetchObservationQuery();
+  }, [isV4, refetchEventsQuery, refetchObservationQuery]);
 
   // Per-field cache signatures: content-sensitive but never a whole-payload
   // stringify. Memoized on the raw reference (react-query structural sharing
@@ -184,6 +209,12 @@ export function useParsedObservation({
     isWaitingForParsing:
       !!mergedObservation &&
       (parseQuery.isLoading || parseQuery.data === undefined),
+
+    // Error states
+    isError,
+    isTooLarge,
+    isRetrying,
+    refetch,
 
     // Debug info
     parseTime: parseQuery.data?.parseTime,

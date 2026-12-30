@@ -1,4 +1,5 @@
 import {
+  IN_APP_AGENT_PATCH_REPORT_DRAFT_TOOL_NAME,
   IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
   type InAppAgentQuestionnaireResult,
 } from "@langfuse/shared/in-app-agent";
@@ -7,7 +8,16 @@ import type { InAppAgentWindowMessage } from "@/src/features/in-app-agent/compon
 import type { InAppAgentMessageSource } from "@/src/features/in-app-agent/schema";
 import type { InAppAgentToolCallContent } from "@/src/features/in-app-agent/components/utils/utils";
 import { parseQuestionnaireToolResult } from "@/src/features/in-app-agent/fns/parseQuestionnaireToolResult";
+import {
+  readReportLinkFromToolCall,
+  type InAppAgentReportLink,
+} from "@/src/features/in-app-agent/fns/readReportLinkFromToolCall";
 import { deduplicateBy } from "@/src/utils/arrays";
+import type { WidgetPayload } from "@/src/features/mcp/core/widget-payload";
+import {
+  IN_APP_AGENT_RENDER_WIDGET_TOOL_NAME,
+  readWidgetPayloadFromToolResult,
+} from "@/src/features/in-app-agent/widgets/widgetPayload";
 
 export type ConversationDisplayItem =
   | {
@@ -37,6 +47,18 @@ export type ConversationDisplayItem =
       type: "questionnaire";
       key: string;
       answers: InAppAgentQuestionnaireResult["answers"];
+    }
+  | {
+      /** A `renderWidget` chart, shown outside the collapsed activity group. */
+      type: "widget";
+      key: string;
+      payload: WidgetPayload;
+    }
+  | {
+      /** A report created or edited via `patchReportDraft`, shown outside the collapsed activity group. */
+      type: "report";
+      key: string;
+      report: InAppAgentReportLink;
     };
 
 type QuestionnaireDisplayItem = Extract<
@@ -47,11 +69,6 @@ type QuestionnaireDisplayItem = Extract<
 type InAppAgentTextMessage = InAppAgentWindowMessage & {
   content: Extract<InAppAgentMessageContent, { type: "text" }>;
 };
-
-type InAppAgentRedirectActionContent = Extract<
-  InAppAgentMessageContent,
-  { type: "redirectAction" }
->;
 
 /**
  * Group the transcript into what the window renders: user bubbles, a drawer of
@@ -115,17 +132,15 @@ export function buildConversationDisplayItems(
       (turnMessage) => turnMessage.content.type === "reasoning",
     );
     // Trailing text is the answer; text before the turn's last thought is still
-    // work. A proposed redirect is always actionable, so it never stays behind
-    // in the drawer. Declared once, with the activity bucket as its exact
-    // complement, so no message can fall out of both.
+    // work. Declared once, with the activity bucket as its exact complement, so
+    // no message can fall out of both.
     const isAnswerPart = (
       turnMessage: InAppAgentWindowMessage,
       turnIndex: number,
     ) =>
       !isInProgress &&
-      (turnMessage.content.type === "redirectAction" ||
-        (turnMessage.content.type === "text" &&
-          turnIndex > lastReasoningIndex));
+      turnMessage.content.type === "text" &&
+      turnIndex > lastReasoningIndex;
     const answerMessages = turnMessages.filter(isAnswerPart);
     const activityMessages = turnMessages.filter(
       (turnMessage, turnIndex) => !isAnswerPart(turnMessage, turnIndex),
@@ -138,32 +153,52 @@ export function buildConversationDisplayItems(
       ),
       (source) => source.url,
     );
-    // A proposed redirect belongs to the turn, not to whichever block carried
-    // it: the tool result is merged into a preceding text message when there is
-    // one and emitted standalone when there is not, and either can land in the
-    // drawer.
-    const turnRedirectAction = turnMessages.reduce<
-      InAppAgentRedirectActionContent | undefined
-    >(
-      (found, turnMessage) => getRedirectAction(turnMessage) ?? found,
-      undefined,
-    );
-    const joinedAnswer = joinAnswerMessages(
-      answerMessages,
-      turnSources,
-      turnRedirectAction,
-    );
+    let joinedAnswer = joinAnswerMessages(answerMessages, turnSources);
+    if (
+      !isInProgress &&
+      !endsAtQuestionnaire &&
+      !answerMessages.some(
+        (message) =>
+          message.content.type === "text" && message.content.text.trim(),
+      )
+    ) {
+      const seenToolNames = new Set<string>();
+      const failedAction = activityMessages.findLast(
+        (message) =>
+          message.content.type === "toolGroup" &&
+          message.content.tools.toReversed().some((tool) => {
+            // Only the latest attempt determines whether a tool still failed.
+            if (seenToolNames.has(tool.name)) {
+              return false;
+            }
+            seenToolNames.add(tool.name);
+            return tool.status === "failed";
+          }),
+      );
+      if (failedAction) {
+        joinedAnswer = {
+          ...failedAction,
+          id: `${failedAction.id}-failure-notice`,
+          content: {
+            type: "text",
+            text: "An action could not be completed. Open the activity details for more information.",
+          },
+        };
+      }
+    }
     const precedingMessage = visibleMessages[turnStartIndex - 1];
     const followsUser =
       precedingMessage?.role === "user" ||
       Boolean(getQuestionnaireBoundaryTool(precedingMessage));
 
+    const turnKey = getActivityKey(
+      followsUser ? precedingMessage?.id : turnMessages[0]?.id,
+    );
+
     if (activityMessages.length > 0) {
       items.push({
         type: "activity",
-        key: getActivityKey(
-          followsUser ? precedingMessage?.id : turnMessages[0]?.id,
-        ),
+        key: turnKey,
         messages: activityMessages,
         startTimestamp: turnMessages.find(
           (turnMessage) => turnMessage.timestamp !== undefined,
@@ -174,6 +209,9 @@ export function buildConversationDisplayItems(
         isInProgress,
       });
     }
+
+    items.push(...getWidgetItems(turnMessages));
+    items.push(...getReportItems(turnMessages, turnKey));
 
     if (joinedAnswer) {
       items.push({
@@ -204,6 +242,80 @@ export function buildConversationDisplayItems(
   }
 
   return items;
+}
+
+/** The turn's successful `renderWidget` results, as charts. */
+function getWidgetItems(
+  turnMessages: InAppAgentWindowMessage[],
+): ConversationDisplayItem[] {
+  const items: ConversationDisplayItem[] = [];
+  for (const message of turnMessages) {
+    if (message.content.type !== "toolGroup") {
+      continue;
+    }
+    message.content.tools.forEach((tool, index) => {
+      if (
+        tool.name !== IN_APP_AGENT_RENDER_WIDGET_TOOL_NAME ||
+        tool.status !== "succeeded"
+      ) {
+        return;
+      }
+      const payload = readWidgetPayloadFromToolResult(tool.result);
+      if (payload) {
+        items.push({
+          type: "widget",
+          key: `${message.id}-widget-${index}`,
+          payload,
+        });
+      }
+    });
+  }
+  return items;
+}
+
+/** Deduplicated links to reports created or updated by `patchReportDraft` in a turn. */
+function getReportItems(
+  turnMessages: InAppAgentWindowMessage[],
+  turnKey: string,
+): ConversationDisplayItem[] {
+  const reportsById = new Map<
+    string,
+    { reportId: string; title?: string; url: string }
+  >();
+
+  for (const message of turnMessages) {
+    if (message.content.type !== "toolGroup") {
+      continue;
+    }
+    for (const tool of message.content.tools) {
+      if (
+        tool.name !== IN_APP_AGENT_PATCH_REPORT_DRAFT_TOOL_NAME ||
+        tool.status !== "succeeded"
+      ) {
+        continue;
+      }
+      const parsed = readReportLinkFromToolCall(tool);
+      if (!parsed) {
+        continue;
+      }
+      const existing = reportsById.get(parsed.reportId);
+      reportsById.set(parsed.reportId, {
+        reportId: parsed.reportId,
+        url: parsed.url,
+        title: parsed.title ?? existing?.title,
+      });
+    }
+  }
+
+  return [...reportsById.values()].map((report) => ({
+    type: "report" as const,
+    key: `${turnKey}-report-${report.reportId}`,
+    report: {
+      reportId: report.reportId,
+      title: report.title ?? "Report",
+      url: report.url,
+    },
+  }));
 }
 
 /**
@@ -269,18 +381,6 @@ function toQuestionnaireItem(
     : null;
 }
 
-function getRedirectAction(
-  message: InAppAgentWindowMessage,
-): InAppAgentRedirectActionContent | undefined {
-  if (message.content.type === "redirectAction") {
-    return message.content;
-  }
-
-  return message.content.type === "text"
-    ? message.content.redirectAction
-    : undefined;
-}
-
 /**
  * Fold a turn's answer blocks into the single bubble the user reads. Each field
  * takes the last block that defined it, except `sources`, which arrive already
@@ -289,7 +389,6 @@ function getRedirectAction(
 function joinAnswerMessages(
   messages: InAppAgentWindowMessage[],
   turnSources: InAppAgentMessageSource[],
-  turnRedirectAction: InAppAgentRedirectActionContent | undefined,
 ): InAppAgentWindowMessage | null {
   const textMessages = messages.filter(
     (message): message is InAppAgentTextMessage =>
@@ -297,9 +396,8 @@ function joinAnswerMessages(
   );
   const lastText = textMessages.at(-1);
 
-  // A turn can end on a bare redirect with no text to attach it to.
   if (!lastText) {
-    return messages.at(-1) ?? null;
+    return null;
   }
 
   const lastDefined = <T>(
@@ -325,7 +423,6 @@ function joinAnswerMessages(
         : {}),
       ...(turnSources.length > 0 ? { sources: turnSources } : {}),
       ...(feedback ? { feedback } : {}),
-      ...(turnRedirectAction ? { redirectAction: turnRedirectAction } : {}),
     },
   };
 }

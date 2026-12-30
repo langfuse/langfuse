@@ -23,10 +23,16 @@ type TopicAction = {
   badge?: string;
 };
 
-const NO_WRITE_ACCESS = "You need permission to edit Topics.";
+export const NO_WRITE_ACCESS = "You need permission to edit Topics.";
 
-function createDisabledReason(state: AutomaticProcessingState) {
+function createDisabledReason(
+  state: AutomaticProcessingState,
+  kind: "live maps" | "snapshots",
+) {
   if (state.status === "unconfigured") return "Set up Topics first.";
+  if (state.status === "paused") return "Topics is paused.";
+  if (state.status === "off")
+    return `Turn on Topics in Settings to create ${kind}.`;
   return undefined;
 }
 
@@ -49,7 +55,7 @@ export function refreshMapDisabledReason({
   if (!canWrite) return NO_WRITE_ACCESS;
   if (state.status === "paused") return "Topics is paused.";
   if (state.status !== "on")
-    return "Turn on automatic processing to refresh this map.";
+    return "Turn on Topics in Settings to refresh this map.";
   if (rule.enabled === false)
     return "Turn on live updates to refresh this map.";
   if (setupActive) return "This map's first topics are still being built.";
@@ -64,9 +70,9 @@ export function refreshMapDisabledReason({
 
 /**
  * One action policy for the Edit map button, the map picker and both
- * overflow-menu presentations. Creating and refreshing maps live in the map
- * picker, so the overflow menu keeps page-wide actions; it offers creating
- * only while the picker is hidden, e.g. during onboarding.
+ * overflow-menu presentations. Creating, refreshing and deleting maps live in
+ * the map picker, so the overflow menu keeps page-wide actions; it offers
+ * creating only while the picker is hidden, e.g. during onboarding.
  */
 export function prepareTopicsActions({
   automaticProcessing,
@@ -113,7 +119,7 @@ export function prepareTopicsActions({
   const menu: TopicAction[] = [
     {
       id: "history",
-      label: "History",
+      label: "Snapshot history",
       icon: History,
       onSelect: onHistory,
     },
@@ -139,7 +145,7 @@ export function prepareTopicsActions({
         onSelect: onNewMap,
         disabledReason: !canWrite
           ? NO_WRITE_ACCESS
-          : (createDisabledReason(state) ?? mapDisabledReason),
+          : (createDisabledReason(state, "live maps") ?? mapDisabledReason),
       }
     : null;
   const newSnapshot = onNewSnapshot
@@ -147,7 +153,7 @@ export function prepareTopicsActions({
         onSelect: onNewSnapshot,
         disabledReason: !canWrite
           ? NO_WRITE_ACCESS
-          : createDisabledReason(state),
+          : createDisabledReason(state, "snapshots"),
       }
     : null;
   if (!mapPickerShown) {

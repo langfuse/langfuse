@@ -227,7 +227,6 @@ export function IOPreviewJSONSimple({
           <IOSection title="Input">
             <LargeJsonFieldFallback
               title="Input"
-              hideTitle
               serialized={inputProbe.serialized}
               isString={inputProbe.isString}
               charCount={inputProbe.size}
@@ -262,7 +261,6 @@ export function IOPreviewJSONSimple({
           <IOSection title="Output" actions={outputActions}>
             <LargeJsonFieldFallback
               title="Output"
-              hideTitle
               serialized={outputProbe.serialized}
               isString={outputProbe.isString}
               charCount={outputProbe.size}
@@ -326,7 +324,6 @@ export function IOPreviewJSONSimple({
           <IOSection title="Metadata">
             <LargeJsonFieldFallback
               title="Metadata"
-              hideTitle
               serialized={metadataProbe.serialized}
               isString={metadataProbe.isString}
               charCount={metadataProbe.size}

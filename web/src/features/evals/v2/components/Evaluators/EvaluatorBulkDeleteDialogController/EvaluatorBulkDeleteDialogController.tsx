@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
 
 export type EvaluatorDeleteSelection =
   | { scope: "selected"; evaluatorIds: string[] }
@@ -15,6 +16,8 @@ export function EvaluatorBulkDeleteDialogController({
     ) => void;
   }) => ReactNode;
 }) {
+  const [error, setError] = useState<string | undefined>();
+
   return (
     <ConfirmationDialogController<{
       selection: EvaluatorDeleteSelection;
@@ -31,12 +34,26 @@ export function EvaluatorBulkDeleteDialogController({
       text="All versions and evaluation rule assignments will be deleted."
       confirmLabel="Delete evaluators"
       variant="destructive"
-      onConfirm={({ selection, onConfirm }) => onConfirm(selection)}
+      error={error}
+      onAfterDismiss={() => setError(undefined)}
+      onConfirm={async ({ selection, onConfirm }) => {
+        setError(undefined);
+        try {
+          await onConfirm(selection);
+        } catch (err) {
+          setError(
+            formatActionError(err, "Couldn't delete evaluators. Try again."),
+          );
+          throw err;
+        }
+      }}
     >
       {({ openDialog }) =>
         children({
-          openDialog: (selection, onConfirm) =>
-            openDialog({ selection, onConfirm }),
+          openDialog: (selection, onConfirm) => {
+            setError(undefined);
+            openDialog({ selection, onConfirm });
+          },
         })
       }
     </ConfirmationDialogController>

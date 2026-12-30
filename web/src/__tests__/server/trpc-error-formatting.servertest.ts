@@ -14,7 +14,7 @@ vi.mock("@/src/env.mjs", async (importOriginal) => {
   return { ...actual, env: { ...actual.env } };
 });
 
-import type { Session } from "next-auth";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { TRPCError } from "@trpc/server";
 import * as z from "zod";
 import {
@@ -28,21 +28,19 @@ import { reportTRPCError } from "@/src/server/utils/trpc-utils";
 import {
   createInnerTRPCContext,
   createTRPCRouter,
-  protectedProcedureWithoutTracing,
+  authenticatedProcedure,
 } from "@/src/server/api/trpc";
 import { env } from "@/src/env.mjs";
 
 const throwClickHouseResourceError = async (message: string) => {
   const router = createTRPCRouter({
-    clickhouse: protectedProcedureWithoutTracing
-      .input(z.object({}))
-      .query(() => {
-        throw ClickHouseResourceError.wrapIfResourceError(new Error(message));
-      }),
+    clickhouse: authenticatedProcedure.input(z.object({})).query(() => {
+      throw ClickHouseResourceError.wrapIfResourceError(new Error(message));
+    }),
   });
   const caller = router.createCaller(
     createInnerTRPCContext({
-      session: { user: { id: "user-1" } } as Session,
+      session: createSession(),
       headers: {},
     }),
   );
@@ -215,7 +213,7 @@ describe("tRPC error formatting", () => {
   describe("over HTTP", () => {
     const fetchFailing = (thrown: unknown) => {
       const router = createTRPCRouter({
-        failing: protectedProcedureWithoutTracing.query(() => {
+        failing: authenticatedProcedure.query(() => {
           throw thrown;
         }),
       });
@@ -225,7 +223,7 @@ describe("tRPC error formatting", () => {
         router,
         createContext: () =>
           createInnerTRPCContext({
-            session: { user: { id: "user-1" } } as Session,
+            session: createSession(),
             headers: {},
           }),
         onError: reportTRPCError,

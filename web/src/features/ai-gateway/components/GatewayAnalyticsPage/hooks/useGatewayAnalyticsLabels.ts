@@ -2,6 +2,8 @@ import { useMemo } from "react";
 
 import { toLabelMap } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/fns/toLabelMap";
 import type { GatewayAnalyticsLabelSource } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/types/gatewayAnalyticsWidget";
+import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
+import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import { api } from "@/src/utils/api";
 
 /**
@@ -10,9 +12,14 @@ import { api } from "@/src/utils/api";
  */
 export function useGatewayAnalyticsLabels(organizationId: string): {
   labels: Record<GatewayAnalyticsLabelSource, ReadonlyMap<string, string>>;
+  groupLabels: ReadonlyMap<string, string>;
+  apiKeyOwnerById: ReadonlyMap<string, string | null>;
   isPending: boolean;
   hasGatewayKeys: boolean | undefined;
+  hasGroups: boolean | undefined;
+  hasGroupsEntitlement: boolean;
 } {
+  const hasGroupsEntitlement = useHasEntitlement(GATEWAY_GROUPS_ENTITLEMENT);
   const { data, isPending } = api.aiGateway.getAnalyticsLabels.useQuery({
     orgId: organizationId,
   });
@@ -24,9 +31,21 @@ export function useGatewayAnalyticsLabels(organizationId: string): {
     }),
     [data],
   );
+  const groupLabels = useMemo(() => toLabelMap(data?.groups ?? []), [data]);
+  const apiKeyOwnerById = useMemo(
+    () =>
+      new Map<string, string | null>(
+        (data?.apiKeys ?? []).map((key) => [key.id, key.ownerUserId]),
+      ),
+    [data],
+  );
   return {
     labels,
+    groupLabels,
+    apiKeyOwnerById,
     isPending,
     hasGatewayKeys: data ? data.apiKeys.length > 0 : undefined,
+    hasGroups: data ? data.groups.length > 0 : undefined,
+    hasGroupsEntitlement,
   };
 }

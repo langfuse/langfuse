@@ -131,23 +131,31 @@ describe("GatewayModelRoutingService", () => {
     });
   });
 
-  it("skips connections that do not allow an implicitly routed model", () => {
+  it("skips connections that do not allow an implicitly routed model under policies", () => {
     const restrictedConnections = [
       {
         id: "openai-restricted",
         name: "OpenAI restricted",
         provider: "OPENAI",
-        allowedModels: ["gpt-4o"],
+        allowedModels: null,
       },
       {
         id: "openai-compatible",
         name: "OpenAI compatible",
         provider: "OPENAI",
-        allowedModels: ["gpt-6-sol"],
+        allowedModels: null,
       },
     ] as const;
 
-    expect(routingService.resolve("gpt-6-sol", restrictedConnections)).toEqual({
+    expect(
+      routingService.resolve(
+        "gpt-6-sol",
+        restrictedConnections,
+        undefined,
+        null,
+        [["OpenAI restricted:gpt-4o", "OpenAI compatible:gpt-6-sol"]],
+      ),
+    ).toEqual({
       connection: restrictedConnections[1],
       providerModel: "gpt-6-sol",
     });
@@ -164,7 +172,7 @@ describe("GatewayModelRoutingService", () => {
     });
   });
 
-  it("uses an unrestricted connection for an implicitly routed model", () => {
+  it("uses an unrestricted connection for an implicitly routed model under policies", () => {
     const unrestrictedConnection = {
       id: "openai-unrestricted",
       name: "OpenAI unrestricted",
@@ -173,15 +181,21 @@ describe("GatewayModelRoutingService", () => {
     } as const;
 
     expect(
-      routingService.resolve("gpt-6-sol", [
-        {
-          id: "openai-restricted",
-          name: "OpenAI restricted",
-          provider: "OPENAI",
-          allowedModels: [],
-        },
-        unrestrictedConnection,
-      ]),
+      routingService.resolve(
+        "gpt-6-sol",
+        [
+          {
+            id: "openai-restricted",
+            name: "OpenAI restricted",
+            provider: "OPENAI",
+            allowedModels: null,
+          },
+          unrestrictedConnection,
+        ],
+        undefined,
+        null,
+        [["OpenAI unrestricted:*"]],
+      ),
     ).toEqual({
       connection: unrestrictedConnection,
       providerModel: "gpt-6-sol",
@@ -196,20 +210,41 @@ describe("GatewayModelRoutingService", () => {
           id: "openai-primary",
           name: "OpenAI primary",
           provider: "OPENAI",
-          allowedModels: ["gpt-4o"],
+          allowedModels: null,
         },
         {
           id: "openai-secondary",
           name: "OpenAI secondary",
           provider: "OPENAI",
-          allowedModels: [],
+          allowedModels: null,
         },
       ] as const;
 
-      expect(routingService.resolve(model, restrictedConnections)).toEqual({
+      expect(
+        routingService.resolve(model, restrictedConnections, undefined, null, [
+          ["OpenAI primary:gpt-4o"],
+        ]),
+      ).toEqual({
         connection: restrictedConnections[0],
         providerModel: model,
       });
     },
   );
+
+  it("prefers a directly allowed connection over a needs_price connection for bare models", () => {
+    const connections = [
+      { id: "openai-a", name: "openai-a", provider: "OPENAI" },
+      { id: "openai-b", name: "openai-b", provider: "OPENAI" },
+    ] as const;
+
+    expect(
+      routingService.resolve("gpt-unpriced", connections, undefined, null, [
+        { allowedModels: ["*"], onlyPricedModels: true },
+        { allowedModels: ["openai-b:*"], onlyPricedModels: false },
+      ]),
+    ).toEqual({
+      connection: connections[1],
+      providerModel: "gpt-unpriced",
+    });
+  });
 });

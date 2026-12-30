@@ -1,8 +1,9 @@
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
+import { useEffect, useRef } from "react";
 import type * as React from "react";
 
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
-import { api } from "@/src/utils/api";
+import { api, reportNonTrpcError, reportTrpcError } from "@/src/utils/api";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { DeleteAutomationDialog } from "./DeleteAutomationDialog";
 
@@ -27,19 +28,28 @@ export const DeleteAutomationDialogController = ({
     projectId,
     scope: "automations:CUD",
   });
+  const dialogSessionRef = useRef(0);
+  const pendingSessionRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      dialogSessionRef.current += 1;
+    };
+  }, []);
 
   const deleteAutomationMutation = api.automations.deleteAutomation.useMutation(
     {
       onSuccess: () => {
-        showSuccessToast({
-          operation: "automation.delete",
-          title: "Automation deleted",
-          description: "The automation has been deleted successfully.",
-        });
-
         onSuccess?.();
 
         utils.automations.invalidate();
+      },
+      onError: (error) => {
+        const isInlineVisible =
+          pendingSessionRef.current === dialogSessionRef.current;
+        reportTrpcError(error, "automations", {
+          showToast: !isInlineVisible,
+        });
       },
     },
   );
@@ -49,22 +59,39 @@ export const DeleteAutomationDialogController = ({
     : { reason: "You don't have permission to delete this automation." };
 
   const handleDelete = async (closeDialog: () => void) => {
+    const requestSession = dialogSessionRef.current;
+    pendingSessionRef.current = requestSession;
     try {
       await deleteAutomationMutation.mutateAsync({
         projectId,
         automationId,
       });
-      closeDialog();
-    } catch {
-      // The tRPC error handler owns mutation failures; keep the dialog open.
+      if (dialogSessionRef.current === requestSession) {
+        dialogSessionRef.current += 1;
+        closeDialog();
+      }
+    } catch (error) {
+      reportNonTrpcError(error, "automations");
     }
   };
 
   return (
     <DialogController
+      onDismiss={() => {
+        dialogSessionRef.current += 1;
+        deleteAutomationMutation.reset();
+      }}
       renderDialog={({ closeDialog }) => (
         <DeleteAutomationDialog
           isPending={deleteAutomationMutation.isPending}
+          error={
+            deleteAutomationMutation.error
+              ? formatActionError(
+                  deleteAutomationMutation.error,
+                  "Couldn't delete automation. Try again.",
+                )
+              : null
+          }
           onConfirm={() => handleDelete(closeDialog)}
         />
       )}

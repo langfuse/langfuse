@@ -1,8 +1,8 @@
 import { useForm } from "react-hook-form";
-import { ExternalLink } from "@langfuse/icons";
+import { SquareArrowOutUpRight } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
-import { Input as DesignSystemInput } from "@/src/components/design-system/Input/Input";
+import { Input as DesignSystemInput } from "@/src/components/design-system/fields/Input/Input";
 import { LangfuseWordmark } from "@/src/components/design-system/LangfuseWordmark/LangfuseWordmark";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import {
@@ -168,7 +168,7 @@ export function OnboardingSurvey(props: OnboardingSurveyProps) {
                               className="text-primary inline-flex items-center gap-1 hover:underline"
                             >
                               Learn more
-                              <ExternalLink size="sm" />
+                              <SquareArrowOutUpRight size="sm" />
                             </a>
                           </p>
                         </div>

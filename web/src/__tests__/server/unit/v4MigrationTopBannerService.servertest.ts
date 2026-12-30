@@ -1,11 +1,7 @@
 import type { PrismaClient } from "@langfuse/shared/src/db";
-import type { Session } from "next-auth";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  V4_MIGRATION_DECEMBER_DEADLINE_MESSAGE,
-  V4_MIGRATION_DELAYED_DEADLINE_MESSAGE,
-  V4_MIGRATION_TOP_BANNER_MESSAGE,
-} from "@/src/features/v4-migration/v4MigrationBannerCopy";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
+import { V4_MIGRATION_TOP_BANNER_MESSAGE } from "@/src/features/v4-migration/v4MigrationBannerCopy";
 import { getV4MigrationTopBannerState } from "@/src/features/v4-migration/server/v4MigrationTopBannerService";
 
 const mocks = vi.hoisted(() => ({
@@ -24,42 +20,43 @@ vi.mock("@/src/features/v4/server/v4TransitionService", () => ({
   getMigrationActionsByProject: mocks.getMigrationActionsByProject,
 }));
 
-const session = {
-  user: {
-    organizations: [
-      {
-        id: "org-a",
-        name: "Org A",
-        projects: [{ id: "project-a", name: "Project A", deletedAt: null }],
-      },
-      {
-        id: "org-b",
-        name: "Org B",
-        projects: [{ id: "project-b", name: "Project B", deletedAt: null }],
-      },
-      {
-        id: "org-c",
-        name: "Org C",
-        projects: [
-          { id: "project-c", name: "Project C", deletedAt: null },
-          {
-            id: "project-deleted",
-            name: "Deleted Project",
-            deletedAt: new Date("2026-01-01"),
-          },
-        ],
-      },
-      {
-        id: "demo-org",
-        name: "Demo",
-        projects: [{ id: "demo-project", name: "Demo", deletedAt: null }],
-      },
-    ],
-  },
-} as unknown as Session;
+const session = createSession({
+  organizations: [
+    {
+      id: "org-a",
+      name: "Org A",
+      role: "OWNER",
+      projects: [{ id: "project-a", name: "Project A", deletedAt: null }],
+    },
+    {
+      id: "org-b",
+      name: "Org B",
+      role: "OWNER",
+      projects: [{ id: "project-b", name: "Project B", deletedAt: null }],
+    },
+    {
+      id: "org-c",
+      name: "Org C",
+      role: "OWNER",
+      projects: [
+        { id: "project-c", name: "Project C", deletedAt: null },
+        {
+          id: "project-deleted",
+          name: "Deleted Project",
+          deletedAt: new Date("2026-01-01"),
+        },
+      ],
+    },
+    {
+      id: "demo-org",
+      name: "Demo",
+      role: "OWNER",
+      projects: [{ id: "demo-project", name: "Demo", deletedAt: null }],
+    },
+  ],
+});
 
 const actionNeeded = {
-  forceV3Experience: false,
   sdkActionNeeded: true,
   experimentsActionNeeded: false,
   apisActionNeeded: false,
@@ -115,29 +112,26 @@ describe("getV4MigrationTopBannerState", () => {
     ).resolves.toMatchObject({ severity: "off", message: null });
   });
 
-  it("counts actionable projects and excludes forced-v3 projects", async () => {
-    const projectIds = ["project-a", "project-ready", "project-partner"];
-    const scopedSession = {
-      ...session,
-      user: {
-        ...session.user!,
-        organizations: [
-          {
-            ...session.user!.organizations[0],
-            projects: projectIds.map((id) => ({
-              id,
-              name: id,
-              deletedAt: null,
-            })),
-          },
-        ],
-      },
-    } as unknown as Session;
+  it("counts projects that still need a migration action", async () => {
+    const projectIds = ["project-a", "project-ready"];
+    const scopedSession = createSession({
+      organizations: [
+        {
+          id: "org-a",
+          name: "Org A",
+          role: "OWNER",
+          projects: projectIds.map((id) => ({
+            id,
+            name: id,
+            deletedAt: null,
+          })),
+        },
+      ],
+    });
     mocks.getMigrationActionsByProject.mockResolvedValue(
       new Map([
         ["project-a", actionNeeded],
         ["project-ready", noActionNeeded],
-        ["project-partner", { ...actionNeeded, forceV3Experience: true }],
       ]),
     );
 
@@ -181,7 +175,8 @@ describe("getV4MigrationTopBannerState", () => {
         cutoffExemptProjectIds: ["project-a"],
       }),
     ).resolves.toMatchObject({
-      message: V4_MIGRATION_DELAYED_DEADLINE_MESSAGE,
+      message:
+        "Action required: Deadline delayed by one week, until November 23, 2026. Some features may stop working after that for at least one of your projects.",
       variant: "delayed",
       href: "/v4-migration",
       linkLabel: "Check migration status",
@@ -229,7 +224,8 @@ describe("getV4MigrationTopBannerState", () => {
         cutoffExemptProjectIds: ["project-a"],
       }),
     ).resolves.toMatchObject({
-      message: V4_MIGRATION_DECEMBER_DEADLINE_MESSAGE,
+      message:
+        "Action required: Deadline delayed until December 31, 2026. Some features may stop working after that for at least one of your projects.",
       variant: "december",
       href: "/v4-migration",
     });

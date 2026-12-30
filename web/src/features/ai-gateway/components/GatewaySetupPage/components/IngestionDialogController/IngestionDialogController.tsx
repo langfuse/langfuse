@@ -33,6 +33,7 @@ export function IngestionDialogController({
   async function handleSave(settings: GatewayIngestionSettings) {
     const isSaved = await saveIngestion(settings);
     if (isSaved) {
+      // oxlint-disable-next-line typescript/no-deprecated -- Legacy ingestion settings save confirmation toast.
       showSuccessToast({
         operation: "aiGateway.updateConfig",
         title: "Ingestion settings saved",

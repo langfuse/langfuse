@@ -1,6 +1,9 @@
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { EventsQueryBuilder } from "../queries/clickhouse-sql/event-query-builder";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseStream,
 } from "../repositories/clickhouse";
 import { convertDateToClickhouseDateTime } from "../clickhouse/client";
@@ -15,7 +18,7 @@ const MAX_SNAPSHOT_BYTES = 10 * 1024 * 1024;
 export class TopicTraceTooLarge extends Error {
   readonly name = "TopicTraceTooLarge";
   constructor() {
-    super("Trace exceeds the Topics PoC limit (2,000 observations or 10 MiB)");
+    super("Trace exceeds the Topics limit (2,000 observations or 10 MiB)");
   }
 }
 
@@ -47,6 +50,7 @@ export async function loadTopicTranscript(params: {
 }) {
   const { projectId, traceId, timestamp } = params;
   // ID-only requests first discover source bounds without reading transcript payloads.
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const boundsBuilder = new EventsQueryBuilder({ projectId })
     .selectRaw(
       "count() AS count",
@@ -76,9 +80,8 @@ export async function loadTopicTranscript(params: {
     clickhouseSettings: { max_threads: 2, max_execution_time: 30 },
   });
   if (!bounds || Number(bounds.count) === 0)
-    throw new Error(
-      "Trace not found in this project's v4 events; legacy-only traces are not supported by this PoC",
-    );
+    return { transcript: null, executionIssues: [] };
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const builder = new EventsQueryBuilder({ projectId })
     .selectRaw(
       "e.project_id",
@@ -164,10 +167,8 @@ export async function loadTopicTranscript(params: {
     if (isResultOverflow(error)) throw new TopicTraceTooLarge();
     throw error;
   }
-  if (!observations.length)
-    throw new Error(
-      "Trace not found in this project's v4 events; legacy-only traces are not supported by this PoC",
-    );
+  if (observations.length === 0)
+    return { transcript: null, executionIssues: [] };
   if (new Set(observations.map(({ id }) => id)).size !== observations.length)
     throw new Error("Trace snapshot contains duplicate observation IDs");
   // Order by start time; ties use stable IDs.

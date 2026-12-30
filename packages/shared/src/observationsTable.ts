@@ -90,11 +90,12 @@ export const observationsTableCols: ColumnDefinition[] = [
     internal: '"latency"',
   },
   {
-    name: "Tokens per second",
+    name: "Output tokens per second",
     id: "tokensPerSecond",
     type: "number",
     internal: 'o."completion_tokens" / "latency"',
     nullable: true,
+    aliases: ["Tokens per second"],
   },
   {
     name: "Input Cost ($)",

@@ -26,13 +26,14 @@ export function useSetGatewayBudgets(organizationId: string) {
   /** Resolves true once saved; the error stays on `mutation` otherwise. */
   const setBudgets = async (params: {
     tab: GatewaySpendTab;
+    scope?: "GROUP" | "GROUP_MEMBER_DEFAULT";
     subjects: GatewayBudgetTarget;
     spendLimit: GatewaySpendLimit | null;
   }) => {
     try {
       await mutation.mutateAsync({
         orgId: organizationId,
-        scope: GATEWAY_SPEND_TABS[params.tab].scope,
+        scope: params.scope ?? GATEWAY_SPEND_TABS[params.tab].scope,
         subjects: params.subjects,
         spendLimit: params.spendLimit,
       });

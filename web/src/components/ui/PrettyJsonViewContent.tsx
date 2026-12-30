@@ -11,7 +11,6 @@ import React, {
 } from "react";
 import { cn } from "@/src/utils/tailwind";
 
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { LangfuseMediaView } from "@/src/components/ui/LangfuseMediaView";
 
 import { JSONView } from "@/src/components/ui/CodeJsonViewer";
@@ -40,7 +39,8 @@ import {
   getValueStringLength,
   isJsonRowExpandable,
 } from "@/src/components/table/ValueCell";
-import { ItemBadge, type LangfuseItemType } from "@/src/components/ItemBadge";
+import { LangfuseEntityBadge } from "@/src/components/design-system/LangfuseEntityBadge/LangfuseEntityBadge.pure";
+import { type LangfuseItemType } from "@/src/components/design-system/LangfuseEntityTypeIcon/LangfuseEntityTypeIcon.pure";
 
 import { LargeStringFallback } from "@/src/components/ui/LargeStringFallback";
 
@@ -209,12 +209,10 @@ function JsonPrettyTable({
   data,
   expandAllRef,
   onExpandStateChange,
-  noBorder = false,
   expanded,
   onExpandedChange,
   onLazyLoadChildren,
   onForceUpdate,
-  smartDefaultsLevel,
   expandedCells,
   toggleCellExpansion,
   stickyTopLevelKey = false,
@@ -224,14 +222,12 @@ function JsonPrettyTable({
   data: JsonTableRow[];
   expandAllRef?: React.RefObject<(() => void) | null>;
   onExpandStateChange?: (allExpanded: boolean) => void;
-  noBorder?: boolean;
   expanded: ExpandedState;
   onExpandedChange: (
     updater: ExpandedState | ((prev: ExpandedState) => ExpandedState),
   ) => void;
   onLazyLoadChildren?: (rowId: string) => void;
   onForceUpdate?: () => void;
-  smartDefaultsLevel?: number | null;
   expandedCells: Set<string>;
   toggleCellExpansion: (cellId: string) => void;
   stickyTopLevelKey?: boolean;
@@ -320,7 +316,7 @@ function JsonPrettyTable({
         >
           {itemBadgeType && (
             <span className="mr-1 inline-block align-middle">
-              <ItemBadge type={itemBadgeType} isSmall={true} />
+              <LangfuseEntityBadge type={itemBadgeType} isSmall={true} />
             </span>
           )}
           {renderKeyText(row.original.key)}
@@ -482,16 +478,8 @@ function JsonPrettyTable({
     }
   }, [expandAllRef, handleToggleExpandAll]);
 
-  useEffect(() => {
-    if (smartDefaultsLevel != null && smartDefaultsLevel > 0) {
-      expandRowsWithLazyLoading((expandableRows) =>
-        expandableRows.filter((row) => row.depth < smartDefaultsLevel),
-      );
-    }
-  }, [smartDefaultsLevel, expandRowsWithLazyLoading]);
-
   return (
-    <div className={cn("w-full", !noBorder && "rounded-sm border")}>
+    <div className="w-full">
       <table className="w-full table-auto caption-bottom border-separate border-spacing-0 space-y-4 overflow-auto text-sm">
         <thead className="sr-only">
           <tr>
@@ -582,9 +570,9 @@ export function PrettyJsonViewContent(props: {
             )}
           >
             <div className="space-y-2">
-              <Skeleton className="h-3 w-3/4" />
-              <Skeleton className="h-3 w-1/2" />
-              <Skeleton className="h-3 w-2/3" />
+              <div className="bg-skeleton h-3 w-3/4 rounded-md" />
+              <div className="bg-skeleton h-3 w-1/2 rounded-md" />
+              <div className="bg-skeleton h-3 w-2/3 rounded-md" />
               {isParsing && (
                 <div className="text-muted-foreground mt-2 text-xs">
                   Parsing in background...
@@ -647,20 +635,18 @@ export function PrettyJsonViewContent(props: {
               )}
             >
               {isLoading ? (
-                <Skeleton className="m-3 h-3 w-3/4" />
+                <div className="bg-skeleton m-3 h-3 w-3/4 rounded-md" />
               ) : (
                 <JsonPrettyTable
                   data={tableData}
                   expandAllRef={expandAllRef}
                   onExpandStateChange={setAllRowsExpanded}
-                  noBorder={true}
                   expanded={
                     actualExpansionState === false ? {} : actualExpansionState
                   }
                   onExpandedChange={handleTableExpandedChange}
                   onLazyLoadChildren={handleLazyLoadChildren}
                   onForceUpdate={handleForceUpdate}
-                  smartDefaultsLevel={null}
                   expandedCells={expandedCells}
                   toggleCellExpansion={toggleCellExpansion}
                   stickyTopLevelKey={props.stickyTopLevelKey}

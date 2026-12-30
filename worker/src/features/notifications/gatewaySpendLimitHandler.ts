@@ -2,6 +2,7 @@ import { render } from "@react-email/render";
 import {
   createMailTransport,
   getEmailAppBaseUrl,
+  getEmailSender,
   type NotificationEventType,
 } from "@langfuse/shared/src/server";
 import {
@@ -73,15 +74,29 @@ export async function handleGatewaySpendLimitNotification({
       limits: emailLimits,
       receiverEmail: to,
       receiverName,
-      link: `${baseUrl}/organization/${orgId}/ai-gateway/${scope.type === "API_KEY" ? "api-keys" : "budgets"}`,
+      link: `${baseUrl}/organization/${orgId}/ai-gateway/${getEmailPathForScope(scope.type)}`,
       emailFromAddress: env.EMAIL_FROM_ADDRESS,
     }),
   );
 
   await createMailTransport(env.SMTP_CONNECTION_URL).sendMail({
     to,
-    from: `Langfuse <${env.EMAIL_FROM_ADDRESS}>`,
+    from: getEmailSender(env.EMAIL_FROM_ADDRESS),
     subject: getGatewaySpendLimitEmailSubject(scope, orgName, emailLimits),
     html,
   });
+}
+
+function getEmailPathForScope(
+  scopeType: GatewaySpendLimitPayload["scope"]["type"],
+) {
+  switch (scopeType) {
+    case "API_KEY":
+      return "api-keys";
+    case "GROUP":
+      return "budgets?tab=groups";
+    case "USER":
+    case "ORGANIZATION":
+      return "budgets";
+  }
 }

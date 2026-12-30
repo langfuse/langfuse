@@ -17,7 +17,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { XIcon, Check } from "@langfuse/icons";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
-import { ActionButton } from "@/src/components/ActionButton";
+import { LockedActionButton } from "@/src/features/plan-locks/components/LockedActionButton/LockedActionButton";
 import { cn } from "@/src/utils/tailwind";
 import {
   Command,
@@ -213,15 +213,15 @@ export default function ProtectedLabelsSettings({
                 </FormItem>
               )}
             />
-            <ActionButton
+            <LockedActionButton
+              lock="protected-labels"
               type="submit"
               variant="secondary"
               loading={addProtectedLabel.isPending}
               hasAccess={hasAccess}
-              hasEntitlement={hasEntitlement}
             >
               Add
-            </ActionButton>
+            </LockedActionButton>
           </form>
         </Form>
       </Card>

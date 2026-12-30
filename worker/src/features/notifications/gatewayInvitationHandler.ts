@@ -2,6 +2,7 @@ import { render } from "@react-email/render";
 import {
   createMailTransport,
   getEmailAppBaseUrl,
+  getEmailSender,
   type NotificationEventType,
 } from "@langfuse/shared/src/server";
 import {
@@ -83,7 +84,7 @@ export async function handleGatewayInvitationNotification({
 
   await createMailTransport(env.SMTP_CONNECTION_URL).sendMail({
     to,
-    from: `Langfuse <${env.EMAIL_FROM_ADDRESS}>`,
+    from: getEmailSender(env.EMAIL_FROM_ADDRESS),
     subject:
       audience.kind === "invitee"
         ? `${inviterName} invited you to the AI Gateway in "${orgName}" on Langfuse`

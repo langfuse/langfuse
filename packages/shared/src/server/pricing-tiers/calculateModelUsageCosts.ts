@@ -17,6 +17,15 @@ const AGGREGATE_CACHE_CREATION_USAGE_TYPES = [
   "cache_creation_input_tokens",
   "input_cache_creation",
 ];
+const TTL_CACHE_WRITE_USAGE_TYPES = new Set([
+  "input_cache_write_30m_tokens",
+  "input_cache_write_12h_tokens",
+]);
+const AGGREGATE_CACHE_WRITE_USAGE_TYPES = [
+  "input_cache_write_tokens",
+  "cache_write_tokens",
+  "input_cache_creation",
+];
 
 type PricingAttributes = { modelParameters?: unknown; metadata?: unknown };
 type CalculatedCosts = {
@@ -113,6 +122,11 @@ function calculateInferredCosts(
         prices.get(key),
       ).find((value) => value != null);
     }
+    if (price == null && TTL_CACHE_WRITE_USAGE_TYPES.has(usageType)) {
+      price = AGGREGATE_CACHE_WRITE_USAGE_TYPES.map((key) =>
+        prices.get(key),
+      ).find((value) => value != null);
+    }
     if (units != null && price != null) {
       costEntries.push([usageType, price.mul(units).toNumber()]);
     }
@@ -151,10 +165,7 @@ export function calculateModelUsageCosts({
   const { cost_details, total_cost } =
     calculateProvidedCosts(providedCostDetails ?? {}) ??
     calculateInferredCosts(usageDetails, matchedTier);
-  if (
-    !Object.prototype.hasOwnProperty.call(cost_details, "total") &&
-    total_cost != null
-  ) {
+  if (!Object.hasOwn(cost_details, "total") && total_cost != null) {
     cost_details.total = total_cost;
   }
   return {

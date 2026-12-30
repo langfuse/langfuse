@@ -1,4 +1,5 @@
 import type {
+  EvalTargetObject,
   EvalTemplateType,
   FilterState,
   ObservationVariableMapping,
@@ -52,6 +53,7 @@ type RuleSetupStoreActions = {
   setName: (name: string) => void;
   setFilter: (filter: FilterState) => void;
   setSampling: (sampling: number) => void;
+  setIdleSeconds: (idleSeconds: string | null) => void;
   attachEvaluator: (assignment: RuleDraftAssignment) => void;
   detachEvaluator: (evaluatorId: string) => void;
   setVariableMapping: (
@@ -59,11 +61,15 @@ type RuleSetupStoreActions = {
     variableMapping: ObservationVariableMapping[],
   ) => void;
   setSelectedObservation: (observation: SampleObservation | null) => void;
+  setTargetObject: (targetObject: EvalTargetObject) => void;
 };
 
-type RuleSetupStoreState = RuleDraft & {
+export type RuleSetupStoreState = RuleDraft & {
   initialDraft: RuleDraft;
   selectedObservation: SampleObservation | null;
+  targetObject: EvalTargetObject;
+  /** Unsaved idle time input, empty to clear it; null while unchanged. */
+  idleSeconds: string | null;
   actions: RuleSetupStoreActions;
 };
 

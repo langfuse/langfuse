@@ -12,18 +12,14 @@ vi.mock("next-auth/react", () => ({
 
 const mockSession = ({
   aiGateway,
-  langfuseTopics = false,
   email,
   enableExperimentalFeatures = false,
   internalFeatures,
-  unifiedTraceSessionView = false,
 }: {
   aiGateway: boolean;
-  langfuseTopics?: boolean;
   email?: string;
   enableExperimentalFeatures?: boolean;
   internalFeatures?: boolean;
-  unifiedTraceSessionView?: boolean;
 }) => {
   vi.mocked(useSession).mockReturnValue({
     data: {
@@ -32,14 +28,12 @@ const mockSession = ({
         email,
         featureFlags: testFeatureFlags({
           aiGateway: false,
-          langfuseTopics,
-          unifiedTraceSessionView,
           [INTERNAL_FEATURE_FLAG]: internalFeatures,
         }),
         organizations: [
           {
             id: "org-1",
-            featureFlags: testFeatureFlags({ aiGateway, langfuseTopics }),
+            featureFlags: testFeatureFlags({ aiGateway }),
             projects: [],
           },
         ],
@@ -49,28 +43,6 @@ const mockSession = ({
 };
 
 describe("useIsFeatureEnabled", () => {
-  it.each([false, true])(
-    "requires explicit unified trace/session opt-in (%s), independent of internal access",
-    (unifiedTraceSessionView) => {
-      mockSession({
-        aiGateway: false,
-        email: "staff@clickhouse.com",
-        enableExperimentalFeatures: true,
-        internalFeatures: true,
-        unifiedTraceSessionView,
-      });
-      const { result, rerender } = renderHook(() =>
-        useIsFeatureEnabled("unifiedTraceSessionView", {
-          projectId: "project-1",
-        }),
-      );
-      expect(result.current).toBe(unifiedTraceSessionView);
-
-      mockSession({ aiGateway: false, unifiedTraceSessionView });
-      rerender();
-      expect(result.current).toBe(unifiedTraceSessionView);
-    },
-  );
   it("honors preview preferences for internal users while preserving the deployment override", () => {
     mockSession({ aiGateway: false, email: "staff@clickhouse.com" });
     const { result, rerender } = renderHook(() =>
@@ -129,29 +101,26 @@ describe("useIsFeatureEnabled", () => {
     const { result } = renderHook(() => ({
       internal: useInternalFeaturesEnabled(),
       aiGateway: useIsFeatureEnabled("aiGateway"),
-      langfuseTopics: useIsFeatureEnabled("langfuseTopics"),
     }));
     expect(result.current).toEqual({
       internal: expected,
       aiGateway: false,
-      langfuseTopics: false,
     });
   });
 
-  it("requires explicit opt-in for restricted and internal preview flags even for internal users on experimental deployments", () => {
+  it("requires explicit opt-in for restricted flags even for internal users on experimental deployments", () => {
     mockSession({
       aiGateway: false,
       email: "staff@clickhouse.com",
       enableExperimentalFeatures: true,
     });
-    const { result, rerender } = renderHook(() => ({
-      aiGateway: useIsFeatureEnabled("aiGateway", { organizationId: "org-1" }),
-      langfuseTopics: useIsFeatureEnabled("langfuseTopics"),
-    }));
-    expect(result.current).toEqual({ aiGateway: false, langfuseTopics: false });
+    const { result, rerender } = renderHook(() =>
+      useIsFeatureEnabled("aiGateway", { organizationId: "org-1" }),
+    );
+    expect(result.current).toBe(false);
 
-    mockSession({ aiGateway: true, langfuseTopics: true });
+    mockSession({ aiGateway: true });
     rerender();
-    expect(result.current).toEqual({ aiGateway: true, langfuseTopics: true });
+    expect(result.current).toBe(true);
   });
 });

@@ -34,7 +34,7 @@ import {
   BatchActionType,
   buildExperimentPath,
 } from "@langfuse/shared";
-import { numberFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { useOrderByState } from "@/src/features/orderBy/hooks/useOrderByState";
 import {
   customRowHeightMenu,
@@ -59,7 +59,6 @@ import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { type VisibilityState } from "@tanstack/react-table";
 import { useStore } from "zustand";
 import { createIdTableColumn } from "@/src/components/design-system/table/columns/createIdTableColumn";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { useDetailPageLists } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { useTableViewManager } from "@/src/components/table/table-view-presets/hooks/useTableViewManager";
 import { useTableViewFilterChange } from "@/src/components/table/table-view-presets/hooks/useTableViewFilterChange";
@@ -75,6 +74,11 @@ import { useExperimentsTableData } from "../../hooks/useExperimentsTableData";
 import { type ExperimentsTableRow, type ExperimentsTableProps } from "./types";
 import { useExperimentFilterOptions } from "../../hooks/useExperimentFilterOptions";
 import { RunEvaluationDialog } from "@/src/features/batch-actions/components/RunEvaluationDialog/index";
+import {
+  formatQueuedEvaluationMessage,
+  QueuedEvaluationStatus,
+} from "@/src/features/batch-actions/components/QueuedEvaluationStatus";
+import { useExperimentLaunchStatus } from "@/src/features/experiments/hooks/useExperimentLaunchStatus";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { ExperimentChartsLayout } from "../ExperimentChartsLayout";
 import { metricOptionsFromScoreColumns } from "../../fns/metricOptionsFromScoreColumns";
@@ -135,6 +139,7 @@ function ExperimentsMultiSelectActionMenu({
   const router = useRouter();
   const capture = usePostHogClientCapture();
   const [showRunEvaluationDialog, setShowRunEvaluationDialog] = useState(false);
+  const queuedEvaluation = useExperimentLaunchStatus(projectId);
   // Page-scoped and in table order, so the first id is the topmost selected
   // row — the compare baseline.
   const selectedExperimentIds = useStore(
@@ -213,7 +218,9 @@ function ExperimentsMultiSelectActionMenu({
     );
   };
 
-  if (selectedExperimentIds.length === 0) return null;
+  const hasQueuedEvaluation = queuedEvaluation.status.kind === "started";
+
+  if (selectedExperimentIds.length === 0 && !hasQueuedEvaluation) return null;
 
   // Build table actions - Compare is disabled (not hidden) when >MAX_SELECTED_EXPERIMENTS rows selected
   const tooManySelected =
@@ -253,20 +260,32 @@ function ExperimentsMultiSelectActionMenu({
 
   return (
     <>
-      <TableActionMenu
-        projectId={projectId}
-        actions={tableActions}
-        tableName={BatchExportTableName.Sessions}
-        selectedCount={selectedExperimentIds.length}
-        onClearSelection={clearSelection}
-        onCustomAction={(actionId) => {
-          if (actionId === ActionId.ExperimentCompare) {
-            handleCompareSelected();
-          } else if (actionId === ActionId.ObservationBatchEvaluation) {
-            setShowRunEvaluationDialog(true);
-          }
-        }}
-      />
+      {queuedEvaluation.status.kind === "started" ? (
+        <QueuedEvaluationStatus
+          ref={queuedEvaluation.setStatusRef}
+          projectId={projectId}
+          label={queuedEvaluation.status.label}
+          onDismiss={queuedEvaluation.dismiss}
+          onPauseReset={queuedEvaluation.onPauseReset}
+          onResumeReset={queuedEvaluation.onResumeReset}
+        />
+      ) : null}
+      {selectedExperimentIds.length > 0 ? (
+        <TableActionMenu
+          projectId={projectId}
+          actions={tableActions}
+          tableName={BatchExportTableName.Sessions}
+          selectedCount={selectedExperimentIds.length}
+          onClearSelection={clearSelection}
+          onCustomAction={(actionId) => {
+            if (actionId === ActionId.ExperimentCompare) {
+              handleCompareSelected();
+            } else if (actionId === ActionId.ObservationBatchEvaluation) {
+              setShowRunEvaluationDialog(true);
+            }
+          }}
+        />
+      ) : null}
       {showRunEvaluationDialog && (
         <RunEvaluationDialog
           projectId={projectId}
@@ -277,7 +296,15 @@ function ExperimentsMultiSelectActionMenu({
           onClose={() => {
             setShowRunEvaluationDialog(false);
           }}
-          onSuccess={clearSelection}
+          onCloseAutoFocus={queuedEvaluation.onDialogCloseAutoFocus}
+          onSuccess={(summary) => {
+            clearSelection();
+            if (summary) {
+              queuedEvaluation.markStarted({
+                label: formatQueuedEvaluationMessage(summary),
+              });
+            }
+          }}
           sourceTable="experiments"
         />
       )}
@@ -320,10 +347,8 @@ function ExperimentPromptBadges({
 
 export default function ExperimentsTable({
   projectId,
-  defaultFilter,
   fixedFilter = [],
   sessionFilterContextId,
-  showControlsInPageHeader = false,
 }: ExperimentsTableProps) {
   const router = useRouter();
 
@@ -420,19 +445,6 @@ export default function ExperimentsTable({
     // v4-only surface — drives `isV4` on filters:* analytics.
     isV4: true,
   });
-
-  // Apply default filter on mount (only if no existing filter)
-  const hasAppliedDefaultFilter = useRef(false);
-  useEffect(() => {
-    if (
-      defaultFilter &&
-      defaultFilter.length > 0 &&
-      !hasAppliedDefaultFilter.current
-    ) {
-      hasAppliedDefaultFilter.current = true;
-      queryFilter.setFilterState(defaultFilter, { origin: "system" });
-    }
-  }, [defaultFilter, queryFilter]);
 
   // Create ref-based wrapper to avoid stale closure when queryFilter updates
   const queryFilterRef = useRef(queryFilter);
@@ -551,6 +563,7 @@ export default function ExperimentsTable({
     prefix: "Trace",
     isFilterDataPending: experiments.status === "loading",
     presentKeys: presentScoreKeys?.traceItem,
+    compactRows,
   });
 
   // Observation-level item scores (scores on observations, observation_id IS NOT NULL)
@@ -574,6 +587,7 @@ export default function ExperimentsTable({
         : [],
     isFilterDataPending: experiments.status === "loading",
     presentKeys: presentScoreKeys?.observationItem,
+    compactRows,
   });
 
   // Experiment-level scores (direct dataset_run_id match)
@@ -596,6 +610,7 @@ export default function ExperimentsTable({
     prefix: "Experiment",
     isFilterDataPending: experiments.status === "loading",
     presentKeys: presentScoreKeys?.experiment,
+    compactRows,
   });
 
   const availableMetricOptions = useMemo(
@@ -650,7 +665,11 @@ export default function ExperimentsTable({
       accessorKey: "itemCount",
       header: getExperimentsColumnName("itemCount"),
       size: 100,
-      formatter: (value) => numberFormatter(value, 0, 0),
+      formatter: (value) =>
+        formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }),
     }),
     {
       accessorKey: "errorCount",
@@ -659,7 +678,10 @@ export default function ExperimentsTable({
       size: 100,
       cell: ({ row }) => {
         const value: number = row.getValue("errorCount");
-        const formatted = numberFormatter(value, 0);
+        const formatted = formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        });
 
         if (value <= 0) {
           return <Badge color="filled" text={formatted} />;
@@ -746,7 +768,8 @@ export default function ExperimentsTable({
       headerTooltip: {
         description: "Average duration of the root span per experiment item.",
       },
-      formatter: (value) => `Ø ${numberFormatter(value / 1000, 4)}s`,
+      formatter: (value) =>
+        `Ø ${formatNumber(value / 1000, { minimumFractionDigits: 4, maximumFractionDigits: 4 })}s`,
       metricsLoading,
     }),
     createExperimentMetricColumn<ExperimentsTableRow>({
@@ -755,7 +778,8 @@ export default function ExperimentsTable({
       header: getExperimentsColumnName("totalCost"),
       size: 100,
       enableHiding: true,
-      formatter: (value) => `$${numberFormatter(value, 6)}`,
+      formatter: (value) =>
+        `$${formatNumber(value, { minimumFractionDigits: 6, maximumFractionDigits: 6 })}`,
       metricsLoading,
     }),
     {
@@ -765,7 +789,7 @@ export default function ExperimentsTable({
       enableHiding: true,
       cell: () => {
         return isTraceItemScoreLoading ? (
-          <Skeleton className="h-3 w-1/2" />
+          <div className="bg-skeleton h-3 w-1/2 rounded-md" />
         ) : null;
       },
       columns: traceItemScoreColumns,
@@ -777,7 +801,7 @@ export default function ExperimentsTable({
       enableHiding: true,
       cell: () => {
         return isObservationItemScoreLoading ? (
-          <Skeleton className="h-3 w-1/2" />
+          <div className="bg-skeleton h-3 w-1/2 rounded-md" />
         ) : null;
       },
       columns: observationItemScoreColumns,
@@ -789,7 +813,7 @@ export default function ExperimentsTable({
       enableHiding: true,
       cell: () => {
         return isExperimentScoreColumnLoading ? (
-          <Skeleton className="h-3 w-1/2" />
+          <div className="bg-skeleton h-3 w-1/2 rounded-md" />
         ) : null;
       },
       columns: experimentScoreColumns,
@@ -971,18 +995,16 @@ export default function ExperimentsTable({
   return (
     <DataTableControlsProvider tableName={filterConfig.tableName}>
       <div className="flex h-full w-full flex-col">
-        {showControlsInPageHeader && (
-          <TableHeaderControls
-            timeRange={timeRange}
-            setTimeRange={setTimeRange}
-            desktopOnly
-          />
-        )}
+        <TableHeaderControls
+          timeRange={timeRange}
+          setTimeRange={setTimeRange}
+          desktopOnly
+        />
         <StickySearchableTableFilterLayout
           search={
             <TableSearchBar
               spacing="page"
-              size={showControlsInPageHeader ? "large" : "default"}
+              size="large"
               key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
               isV4={true}
               filterState={queryFilter.searchBarFilterState}
@@ -1016,8 +1038,6 @@ export default function ExperimentsTable({
               rowHeight={rowHeight}
               setRowHeight={setRowHeight}
               customRowHeight={customRowHeightMenu(rowHeights)}
-              timeRange={showControlsInPageHeader ? undefined : timeRange}
-              setTimeRange={showControlsInPageHeader ? undefined : setTimeRange}
               actionButtons={[
                 <ExperimentsMultiSelectActionMenu
                   key="experiments-multi-select-actions"

@@ -202,7 +202,7 @@ export function EvaluatorAlertButton(props: EvaluatorAlertButtonProps) {
             <CommandSeparator className="mx-0" />
             {connectedAlerts.length > 0 ? (
               <div className="flex items-center justify-between gap-3 p-2">
-                <span className="text-muted-foreground flex h-8 items-center px-1 text-sm leading-none">
+                <span className="text-muted-foreground flex h-7 items-center px-1 text-sm leading-none">
                   Add alert
                 </span>
                 <div className="flex flex-wrap items-center justify-end gap-1.5">
@@ -211,7 +211,7 @@ export function EvaluatorAlertButton(props: EvaluatorAlertButtonProps) {
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="h-8 cursor-pointer gap-1.5"
+                      className="h-7 cursor-pointer gap-1.5"
                       disabled={createDisabled}
                       onClick={() =>
                         openAlertCreation(
@@ -231,7 +231,7 @@ export function EvaluatorAlertButton(props: EvaluatorAlertButtonProps) {
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="h-8 cursor-pointer gap-1.5"
+                      className="h-7 cursor-pointer gap-1.5"
                       disabled={createDisabled}
                       onClick={() =>
                         openAlertCreation(

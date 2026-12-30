@@ -44,8 +44,18 @@ export const IN_APP_AGENT_QUICK_ACTION_CONTEXT_LABELS: Record<
 > = {
   observability: "Observe",
   prompts: "Prompts",
-  evaluation: "Evaluation",
-  dashboards: "Dashboard",
+  evaluation: "Evals",
+  dashboards: "Dashboards",
+};
+
+export const IN_APP_AGENT_QUICK_ACTION_CONTEXT_ICONS: Record<
+  InAppAgentQuickActionContext,
+  IconComponent
+> = {
+  observability: ListTree,
+  prompts: FileJson,
+  evaluation: Lightbulb,
+  dashboards: LayoutDashboard,
 };
 
 export type InAppAgentQuickAction = {
@@ -56,15 +66,11 @@ export type InAppAgentQuickAction = {
   icon: IconComponent;
 };
 
-export const IN_APP_AGENT_QUICK_ACTION_CONTEXT_ICONS: Record<
-  InAppAgentQuickActionContext,
-  IconComponent
-> = {
-  observability: ListTree,
-  dashboards: LayoutDashboard,
-  prompts: FileJson,
-  evaluation: Lightbulb,
-};
+/** A starter outside the quick-action picker: a label and the prompt it fills in. */
+export type InAppAgentStarter = Pick<
+  InAppAgentQuickAction,
+  "id" | "label" | "prompt"
+>;
 
 export type InAppAgentSubmitOptions = {
   /** Force a fresh conversation instead of appending to the selected one. */
@@ -73,9 +79,12 @@ export type InAppAgentSubmitOptions = {
   entryPoint?:
     | "chat"
     | "add-widget-modal"
+    | "new-dashboard-modal"
     | "command_menu"
     | "evaluators-empty-state"
-    | "skill-editor";
+    | "skill-editor"
+    | "topic-facet-editor"
+    | "home_composer";
 };
 
 // Version 1 starter sets. Idea is that periodic curation replaces sets when usage
@@ -190,6 +199,15 @@ const IN_APP_AGENT_QUICK_ACTIONS_BY_CONTEXT = {
   InAppAgentQuickActionContext,
   readonly InAppAgentQuickAction[]
 >;
+
+/** Starter groups under Home's Ask box: the quick-action set of every context. */
+export const IN_APP_AGENT_HOME_STARTER_GROUPS: ReadonlyArray<{
+  context: InAppAgentQuickActionContext;
+  starters: readonly InAppAgentStarter[];
+}> = IN_APP_AGENT_QUICK_ACTION_CONTEXTS.map((context) => ({
+  context,
+  starters: IN_APP_AGENT_QUICK_ACTIONS_BY_CONTEXT[context],
+}));
 
 const IN_APP_AGENT_FOCUSED_QUICK_ACTIONS = {
   trace: [
@@ -329,7 +347,7 @@ const IN_APP_AGENT_FOCUSED_QUICK_ACTIONS = {
       description: "See the largest topics and what they cover",
       icon: Layers,
       prompt:
-        "Summarize the live topics of the facet selected in the current URL (or all active facets if none is selected): list the largest topics by trace count over the last seven days, describe what each covers based on a sample of its trace summaries, and say how many traces are outliers or still awaiting a map. If the URL selects a snapshot (map=analysis:...), first say that you can only read live topic maps, not snapshots, and ask whether to continue with the live topics.",
+        "Summarize the live topics of the facet selected in the current URL (or all active facets if none is selected): list the largest topics by trace count over the last seven days, describe what each covers based on a sample of its trace summaries, and say how many traces are outliers or still awaiting a map. If the URL selects a snapshot (map=snapshot_... or map=analysis:...), first say that you can only read live topic maps, not snapshots, and ask whether to continue with the live topics.",
     },
     {
       id: "spot-trending-topics",
@@ -337,7 +355,7 @@ const IN_APP_AGENT_FOCUSED_QUICK_ACTIONS = {
       description: "Compare topic volume with the previous week",
       icon: TrendingUp,
       prompt:
-        "Compare the live topics' trace counts for the facet selected in the current URL (or all active facets if none is selected) over the last seven days against the seven days before, highlight topics that are new, growing, or shrinking, and explain what drives the biggest changes based on a sample of their trace summaries. If the URL selects a snapshot (map=analysis:...), first say that you can only read live topic maps, not snapshots, and ask whether to continue with the live topics.",
+        "Compare the live topics' trace counts for the facet selected in the current URL (or all active facets if none is selected) over the last seven days against the seven days before, highlight topics that are new, growing, or shrinking, and explain what drives the biggest changes based on a sample of their trace summaries. If the URL selects a snapshot (map=snapshot_... or map=analysis:...), first say that you can only read live topic maps, not snapshots, and ask whether to continue with the live topics.",
     },
     {
       id: "create-dataset-from-topic",
@@ -378,7 +396,7 @@ const IN_APP_AGENT_FOCUSED_QUICK_ACTIONS = {
 
 // Coarse section -> tab classifier for the quick-action picker.
 // getInAppAgentScreenContextDescription() in context.ts classifies the same
-// URL at entity granularity (for the banner and focused action sets).
+// URL at entity granularity (for the page tag and focused action sets).
 const QUICK_ACTION_CONTEXT_BY_PROJECT_SECTION: Record<
   string,
   InAppAgentQuickActionContext

@@ -48,10 +48,12 @@ const PeekViewExperimentItemDetail = ({
     <TraceDetailBody
       header={header}
       trace={trace.data}
+      rootIOStatus={trace.rootIOStatus}
       isPlaceholderData={trace.isPlaceholderData}
       context="peek"
       keySuffix={peekId}
       truncatedAtObservations={trace.truncatedAtObservations}
+      errorState={trace.errorState}
     />
   );
 };

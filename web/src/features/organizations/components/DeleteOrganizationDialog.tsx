@@ -4,7 +4,7 @@ import { useForm, type UseFormReturn } from "react-hook-form";
 import * as z from "zod";
 
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
-import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
+import Link from "next/link";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import {
   Form,
@@ -125,11 +125,21 @@ function deleteOrganizationDialogBody({
       <Dialog.Body>
         <p>{PROJECTS_STILL_DELETING_MESSAGE}</p>
         <p>
-          <TextLink
-            path={ORGANIZATION_DELETION_DOCS_URL}
-            value="Deleting an organization"
-            external
-          />
+          <Link
+            className="text-link hover:text-link-hover inline-block max-w-full text-xs leading-normal font-bold"
+            href={ORGANIZATION_DELETION_DOCS_URL}
+            title="Deleting an organization"
+            prefetch={false}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span
+              className="inline-block max-w-full truncate align-middle leading-normal"
+              title="Deleting an organization"
+            >
+              Deleting an organization
+            </span>
+          </Link>
         </p>
       </Dialog.Body>
     );

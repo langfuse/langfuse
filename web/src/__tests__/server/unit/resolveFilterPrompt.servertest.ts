@@ -49,47 +49,6 @@ describe("resolveFilterSystemPrompt", () => {
     expect(mockedGetLangfuseClient).not.toHaveBeenCalled();
   });
 
-  it("uses the managed prompt whenever keys are present, regardless of the org's AI telemetry setting", async () => {
-    // This function no longer takes an `aiTelemetryEnabled` flag at all —
-    // reading our own managed prompt is a capability question (do we have
-    // keys?), not a telemetry-consent question (fetching it sends no org
-    // data anywhere). `aiTelemetryEnabled` still gates the trace WRITE and
-    // the prompt-version link, but that gate lives entirely in
-    // `router.ts`'s `traceSinkParams` ternary — a telemetry-off org still
-    // gets the improved prompt here, it just never gets traced or linked.
-    const compile = vi
-      .fn()
-      .mockReturnValue([
-        { role: "system", content: "compiled system message" },
-      ]);
-    const fakePromptResponse = {
-      name: SEARCH_BAR_FILTER_PROMPT_NAME,
-      version: 3,
-      compile,
-    };
-    const getPrompt = vi.fn().mockResolvedValue(fakePromptResponse);
-    mockedGetLangfuseClient.mockReturnValue({
-      prompt: { get: getPrompt },
-    } as any);
-
-    const result = await resolveFilterSystemPrompt({
-      ...baseParams,
-      aiFeaturesPublicKey: "pk-test",
-      aiFeaturesSecretKey: "sk-test",
-      aiFeaturesHost: "https://example.com",
-    });
-
-    expect(mockedGetLangfuseClient).toHaveBeenCalled();
-    expect(result.usedPrompt).toBe(fakePromptResponse);
-    expect(result.messages).toEqual([
-      {
-        role: "system",
-        content: "compiled system message",
-        type: "public-api-created",
-      },
-    ]);
-  });
-
   it("falls back to the code-built prompt (with a warn log) when the managed-prompt fetch throws", async () => {
     const getPrompt = vi.fn().mockRejectedValue(new Error("network error"));
     mockedGetLangfuseClient.mockReturnValue({

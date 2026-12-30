@@ -178,7 +178,7 @@ export function ResizableSplitLayout({
         </ResizablePanel>
       )}
       {secondaryPosition === "left" && showSecondaryHandle && (
-        <ResizableHandle key="secondary-handle" withHandle />
+        <ResizableHandle key="secondary-handle" variant="section" />
       )}
       <ResizablePanel
         key={PRIMARY_PANEL_ID}
@@ -194,7 +194,7 @@ export function ResizableSplitLayout({
         </div>
       </ResizablePanel>
       {secondaryPosition === "right" && showSecondaryHandle && (
-        <ResizableHandle key="secondary-handle" withHandle />
+        <ResizableHandle key="secondary-handle" variant="section" />
       )}
       {secondaryPosition === "right" && renderSecondaryPanel && (
         <ResizablePanel

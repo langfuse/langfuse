@@ -13,12 +13,16 @@ import { api } from "@/src/utils/api";
 export function useGatewayApiKeysTableData({
   organizationId,
   searchQuery,
+  userIds,
+  groupIds,
   orderBy,
   pageIndex,
   pageSize,
 }: {
   organizationId: string;
   searchQuery: string;
+  userIds?: string[];
+  groupIds?: string[];
   orderBy: OrderByState;
   pageIndex: number;
   pageSize: number;
@@ -27,6 +31,8 @@ export function useGatewayApiKeysTableData({
     {
       orgId: organizationId,
       searchQuery,
+      userIds: userIds && userIds.length > 0 ? userIds : undefined,
+      groupIds: groupIds && groupIds.length > 0 ? groupIds : undefined,
       orderBy,
       page: pageIndex,
       limit: pageSize,

@@ -9,6 +9,8 @@ const PAGE_SIZE = 10;
 type GatewayBudgetsTableStoreState = {
   searchQuery: string;
   status: GatewayBudgetStatus;
+  userIds: string[];
+  groupIds: string[];
   pagination: { pageIndex: number; pageSize: number };
   selectionStore: ReturnType<typeof createTableSelectionStore>;
 };
@@ -30,6 +32,8 @@ export function getGatewayBudgetsTableStore(
   const store = createStore<GatewayBudgetsTableStoreState>(() => ({
     searchQuery: "",
     status: "all",
+    userIds: [],
+    groupIds: [],
     pagination: { pageIndex: 0, pageSize: PAGE_SIZE },
     selectionStore: createTableSelectionStore(),
   }));

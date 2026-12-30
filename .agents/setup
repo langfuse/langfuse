@@ -23,7 +23,7 @@ ensure_env_defaults() {
   done < "$fallback_path"
 }
 
-required_node_major=24
+required_node_major=26
 current_node_major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
 
 if [ "$current_node_major" != "$required_node_major" ]; then
@@ -36,7 +36,7 @@ if [ "$current_node_major" != "$required_node_major" ]; then
   curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
     | gpg --dearmor \
     | sudo tee /etc/apt/keyrings/nodesource.gpg >/dev/null
-  echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_24.x nodistro main" \
+  echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_${required_node_major}.x nodistro main" \
     | sudo tee /etc/apt/sources.list.d/nodesource.list >/dev/null
 
   sudo apt-get update
@@ -44,7 +44,7 @@ if [ "$current_node_major" != "$required_node_major" ]; then
 
   # The orb image may have an older toolchain in /usr/local/bin, which takes
   # precedence over the NodeSource binaries in /usr/bin.
-  for command_name in node npm npx corepack; do
+  for command_name in node npm npx; do
     sudo ln -sf "/usr/bin/$command_name" "/usr/local/bin/$command_name"
   done
 fi
@@ -52,6 +52,18 @@ fi
 if [ "$(node -p 'process.versions.node.split(".")[0]')" != "$required_node_major" ]; then
   echo "Node.js $required_node_major is required."
   exit 1
+fi
+
+# Orb shells need a system-wide pnpm to keep using the pin after setup exits.
+required_pnpm_version="$(node -p "require('./package.json').devEngines.packageManager.version")"
+if [[ "$(node -p 'process.execPath')" == /usr/bin/node && "$(pnpm --version 2>/dev/null)" != "$required_pnpm_version" ]]; then
+  if [[ "$(/usr/bin/corepack pnpm --version 2>/dev/null)" == "$required_pnpm_version" ]]; then
+    sudo /usr/bin/corepack enable --install-directory /usr/local/bin pnpm
+  else
+    pnpm_dir=/usr/local/share/langfuse/pnpm
+    sudo /usr/bin/npm install --prefix "$pnpm_dir" --no-save "pnpm@$required_pnpm_version"
+    sudo ln -sf "$pnpm_dir/node_modules/.bin/pnpm" /usr/local/bin/pnpm
+  fi
 fi
 
 export CODEX_SERVICES_ROOT="${CODEX_SERVICES_ROOT:-/tmp/langfuse-services}"

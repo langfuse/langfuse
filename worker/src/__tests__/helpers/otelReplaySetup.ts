@@ -27,6 +27,7 @@ vi.mock("../../env", async (importOriginal) => {
       LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED: "false",
       LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS: [],
       LANGFUSE_OTEL_DIRECT_IMPLEMENTATION: "ts",
+      LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS: [],
       LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: "otel-replay-test",
       LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: "otel-replay/",
       LANGFUSE_OBSERVATION_FIELD_OVERFLOW_ENABLED: "false",
@@ -89,12 +90,15 @@ export function configureDefaultOtelReplayMocks(): void {
     // Exercise the production evaluation parser on corpus and property replays.
     observationRules: [{}],
     traceTranscriptRules: [],
+    sessionTranscriptRules: [],
   });
   otelReplayMocks.hasNoEvalConfigsCache.mockResolvedValue(true);
   otelReplayMocks.createEvalSchedulerDeps.mockImplementation(() => ({
     collectTraceActivity: vi.fn(),
     flushTraceActivity: vi.fn().mockResolvedValue(undefined),
     traceTranscriptRules: Promise.resolve([]),
+    collectSessionActivity: vi.fn(),
+    flushSessionActivity: vi.fn().mockResolvedValue(undefined),
   }));
   otelReplayMocks.scheduleObservationEvals.mockResolvedValue(undefined);
 }
@@ -128,6 +132,8 @@ export function configureOtelReplayEnvironment(
       env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS,
     LANGFUSE_OTEL_DIRECT_IMPLEMENTATION:
       env.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION,
+    LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS:
+      env.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS,
     LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: env.LANGFUSE_S3_MEDIA_UPLOAD_BUCKET,
     LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: env.LANGFUSE_S3_MEDIA_UPLOAD_PREFIX,
     LANGFUSE_ENABLE_BLOB_STORAGE_FILE_LOG:
@@ -153,6 +159,7 @@ export function configureOtelReplayEnvironment(
     LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS:
       options.earlyMediaExtractionEnabled ? ["*"] : [],
     LANGFUSE_OTEL_DIRECT_IMPLEMENTATION: options.directImplementation ?? "ts",
+    LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS: [],
     LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: "otel-replay-test",
     LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: "otel-replay/",
     LANGFUSE_ENABLE_BLOB_STORAGE_FILE_LOG: "false",

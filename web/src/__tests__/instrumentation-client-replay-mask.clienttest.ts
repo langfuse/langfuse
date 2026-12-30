@@ -4,31 +4,20 @@
  * Session Replay masking and SDK data collection guard.
  *
  * All cloud regions (including HIPAA) report to the same US Sentry org.
- * The compliance safeguard for Session Replay is the unconditional
- * `maskAllText` / `maskAllInputs` / `blockAllMedia` configuration in
- * `web/instrumentation-client.ts`: replays are masked in every deployment.
- * Removing or weakening that configuration would ship unmasked replay of
- * user content (prompts, traces, PII/PHI) to Sentry.
+ * HIPAA never installs Replay. Wherever Replay is available, all text and
+ * inputs must be masked and media blocked. Every region also restricts what
+ * the SDK collects for errors and performance traces.
  *
- * Scope note: the mask covers Session Replay ONLY. Error-event payloads
- * (message, breadcrumbs, extra, tags) are never masked — for those, the
- * capture-contract rule "no user content in messages/extra/tags" (skill
- * rule 7) is the compliance boundary.
- * SDK data collection must also exclude user information and payload content.
- *
- * These tests import the REAL `web/instrumentation-client.ts` module (the
- * file Next.js executes in the browser) with `@sentry/nextjs` mocked, and
- * assert on the arguments Sentry actually receives. They intentionally do
- * NOT test a copy of the config or an exported predicate: if the replay
- * options move, stop flowing into `Sentry.init`, or change values, these
- * tests fail. If this file fails after an instrumentation change, the
- * change weakens the compliance mask — fix the change, not the test.
+ * Import the browser entry point so these checks exercise the configuration
+ * passed to Sentry before session hydration.
  */
 
 type ReplayOptions = {
   maskAllText: boolean;
   maskAllInputs: boolean;
   blockAllMedia: boolean;
+  block?: string[];
+  beforeAddRecordingEvent?: (event: unknown) => unknown;
 };
 
 const { initMock, replayIntegrationMock, replaySentinel } = vi.hoisted(() => {
@@ -48,21 +37,13 @@ vi.mock("@sentry/nextjs", () => ({
   captureConsoleIntegration: vi.fn(() => ({ name: "CaptureConsole" })),
   browserProfilingIntegration: vi.fn(() => ({ name: "BrowserProfiling" })),
   captureRouterTransitionStart: vi.fn(),
+  withStaticSpan: (callback: (span: unknown) => unknown) => callback,
   setTag: vi.fn(),
   getActiveSpan: vi.fn(),
   getRootSpan: vi.fn(),
 }));
 
-/**
- * Executes the real instrumentation-client module under the given cloud
- * region and returns the options `Sentry.replayIntegration` was called with.
- * Also asserts the resulting integration instance is actually wired into
- * `Sentry.init` — a replay integration that is configured but never passed
- * to init would silently disable replay instead of masking it.
- */
-async function loadReplayOptions(
-  region: string | undefined,
-): Promise<ReplayOptions> {
+async function loadSentryOptions(region: string | undefined) {
   vi.resetModules();
   initMock.mockClear();
   replayIntegrationMock.mockClear();
@@ -71,20 +52,75 @@ async function loadReplayOptions(
   await import("@/instrumentation-client");
 
   expect(initMock).toHaveBeenCalledTimes(1);
-  expect(replayIntegrationMock).toHaveBeenCalledTimes(1);
-  expect(initMock.mock.calls[0]![0].integrations).toContain(replaySentinel);
-
-  return replayIntegrationMock.mock.calls[0]![0]!;
+  return initMock.mock.calls[0]![0];
 }
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
-describe("Session Replay masking is unconditional (compliance guard)", () => {
-  // Every region must be fully masked. `toStrictEqual` on the whole
-  // options object is deliberate: any new replay option must be reviewed
-  // here for its compliance impact before it can ship.
+describe("Sentry browser privacy settings", () => {
+  it("keeps genuine errors while scrubbing agent URLs at every telemetry seam", async () => {
+    const secret = "private-agent-sentry-sentinel";
+    const url = `https://cloud.langfuse.com/project/p/agents?agent=${secret}`;
+    const options = await loadSentryOptions("EU");
+    const hooks = options as typeof options & {
+      beforeSend: (event: unknown) => unknown;
+      beforeBreadcrumb: (event: unknown) => unknown;
+      beforeSendSpan: (event: unknown) => unknown;
+    };
+    const privacy = options.integrations.find(
+      (integration) =>
+        (integration as { name?: string }).name === "AgentIdentityPrivacy",
+    ) as { processEvent: (event: unknown) => unknown };
+    const error = {
+      request: { url },
+      exception: {
+        values: [
+          { type: "TypeError", value: "A real rendering invariant failed" },
+        ],
+      },
+      breadcrumbs: [{ category: "navigation", data: { to: url } }],
+    };
+    const actual = hooks.beforeSend(error);
+    expect(actual).not.toBeNull();
+    expect(actual).toHaveProperty("exception", error.exception);
+    expect(JSON.stringify(actual)).not.toContain(secret);
+    for (const result of [
+      privacy.processEvent({
+        request: { url },
+        spans: [{ data: { agentScope: { name: secret } } }],
+      }),
+      hooks.beforeBreadcrumb({ data: { to: url } }),
+      hooks.beforeSendSpan({
+        data: {
+          "http.url": url,
+          "agentScope.name": secret,
+          "http.status_code": 500,
+        },
+      }),
+    ]) {
+      expect(JSON.stringify(result)).not.toContain(secret);
+    }
+    const recorder =
+      replayIntegrationMock.mock.calls[0]?.[0].beforeAddRecordingEvent;
+    expect(
+      JSON.stringify(recorder?.({ type: 5, data: { payload: { href: url } } })),
+    ).not.toContain(secret);
+  });
+
+  it("does not start an unmaskable replay on a cold agent identity URL", async () => {
+    vi.stubGlobal("window", {
+      location: {
+        href: "https://cloud.langfuse.com/project/p/agents?agent=private-agent",
+      },
+    });
+    const options = await loadSentryOptions("EU");
+    expect(replayIntegrationMock).not.toHaveBeenCalled();
+    expect(options.integrations).toContainEqual({ name: "BrowserTracing" });
+  });
+
   const regions: [string | undefined, string][] = [
     ["EU", "the EU cloud region"],
     ["US", "the US cloud region"],
@@ -98,14 +134,30 @@ describe("Session Replay masking is unconditional (compliance guard)", () => {
   ];
 
   it.each(regions)(
-    "region %j (%s) gets replay masking and restrictive SDK data collection",
+    "protects browser telemetry in region %j (%s)",
     async (region) => {
-      await expect(loadReplayOptions(region)).resolves.toStrictEqual({
-        maskAllText: true,
-        maskAllInputs: true,
-        blockAllMedia: true,
-      });
-      expect(initMock.mock.calls[0]![0]).toHaveProperty("dataCollection", {
+      vi.stubEnv("NEXT_PUBLIC_LANGFUSE_TRACING_SAMPLE_RATE", "0.1");
+      const options = await loadSentryOptions(region);
+
+      if (region === "HIPAA") {
+        expect(replayIntegrationMock).not.toHaveBeenCalled();
+        expect(options.integrations).not.toContain(replaySentinel);
+        expect(options).toHaveProperty("tracesSampleRate", 0.1);
+        expect(options.integrations).toContainEqual({ name: "BrowserTracing" });
+      } else {
+        expect(replayIntegrationMock).toHaveBeenCalledTimes(1);
+        // Review every recorder option, including additions that weaken masking.
+        expect(replayIntegrationMock.mock.calls[0]![0]).toStrictEqual({
+          maskAllText: true,
+          maskAllInputs: true,
+          blockAllMedia: true,
+          block: [".ph-no-capture"],
+          beforeAddRecordingEvent: expect.any(Function),
+        });
+        expect(options.integrations).toContain(replaySentinel);
+      }
+
+      expect(options).toHaveProperty("dataCollection", {
         userInfo: false,
         cookies: false,
         httpHeaders: {
@@ -114,7 +166,7 @@ describe("Session Replay masking is unconditional (compliance guard)", () => {
         },
         httpBodies: [],
         urlQueryParams: {
-          deny: ["forwarded", "-ip", "remote-", "via", "-user"],
+          deny: ["forwarded", "-ip", "remote-", "via", "-user", "email"],
         },
         genAI: { inputs: false, outputs: false },
         databaseQueryData: false,

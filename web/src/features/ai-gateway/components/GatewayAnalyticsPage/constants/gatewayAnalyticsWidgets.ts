@@ -1,3 +1,5 @@
+import { AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY } from "@langfuse/shared";
+
 import type { GatewayAnalyticsWidget } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/types/gatewayAnalyticsWidget";
 
 const BREAKDOWN_ROW_LIMIT = 20;
@@ -8,6 +10,15 @@ const KEY_OWNER_PRESENT_FILTER: GatewayAnalyticsWidget["filters"][number] = {
   operator: "is not null",
   value: "",
   type: "null",
+};
+
+/** Excludes MCP observations so LLM request counts do not double-count MCP calls. */
+const NON_MCP_TRAFFIC_FILTER: GatewayAnalyticsWidget["filters"][number] = {
+  column: "metadata",
+  type: "stringObject",
+  key: AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY,
+  operator: "is not set",
+  value: "",
 };
 
 export const GATEWAY_COST_OVER_TIME_WIDGET: GatewayAnalyticsWidget = {
@@ -53,11 +64,11 @@ export const GATEWAY_ANALYTICS_WIDGETS: readonly GatewayAnalyticsWidget[] = [
   {
     id: "requests",
     name: "Requests",
-    description: "Observations recorded by the gateway",
+    description: "LLM requests recorded by the gateway",
     view: "observations",
     dimensions: [],
     metrics: [{ measure: "count", agg: "count" }],
-    filters: [],
+    filters: [NON_MCP_TRAFFIC_FILTER],
     chartType: "NUMBER",
     chartConfig: { type: "NUMBER" },
     size: "small",
@@ -79,11 +90,11 @@ export const GATEWAY_ANALYTICS_WIDGETS: readonly GatewayAnalyticsWidget[] = [
   {
     id: "requests-per-user",
     name: "Requests per user",
-    description: `Top ${BREAKDOWN_ROW_LIMIT} users by requests; service keys are excluded`,
+    description: `Top ${BREAKDOWN_ROW_LIMIT} users by LLM requests; service keys are excluded`,
     view: "observations",
     dimensions: [{ field: "aiGatewayKeyOwnerUserId" }],
     metrics: [{ measure: "count", agg: "count" }],
-    filters: [KEY_OWNER_PRESENT_FILTER],
+    filters: [KEY_OWNER_PRESENT_FILTER, NON_MCP_TRAFFIC_FILTER],
     chartType: "HORIZONTAL_BAR",
     chartConfig: { type: "HORIZONTAL_BAR", row_limit: BREAKDOWN_ROW_LIMIT },
     dimensionLabels: "users",

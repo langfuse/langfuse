@@ -14,7 +14,7 @@ import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
 import { cn } from "@/src/utils/tailwind";
 
-import { useMessageSearch } from "./context";
+import { useMessageSearch } from "./MessageSearchProvider";
 
 export function MessageSearchToolbar({ className }: { className?: string }) {
   const {
@@ -46,7 +46,7 @@ export function MessageSearchToolbar({ className }: { className?: string }) {
       <Button
         variant="outline"
         size="sm"
-        className={cn("h-8 gap-2", className)}
+        className={cn("h-7 gap-2", className)}
         onClick={openSearch}
         aria-label="Find in messages"
       >

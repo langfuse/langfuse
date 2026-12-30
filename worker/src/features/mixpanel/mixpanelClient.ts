@@ -8,6 +8,55 @@ import {
 } from "../analyticsIntegrationEgress";
 import type { MixpanelEvent } from "./transformers";
 
+const MAX_MIXPANEL_ERROR_DETAIL_LENGTH = 500;
+
+// Statuses whose JSON `error` field explains a rejected token, project, or
+// region (e.g. "project 123 does not reside in this region; send requests to
+// ..."). Other bodies, such as a 400's failed_records, can echo submitted
+// event payloads and are never kept.
+const MIXPANEL_DETAIL_STATUSES = new Set([401, 403]);
+
+function mixpanelErrorDetail(
+  statusCode: number,
+  body: string,
+  projectToken: string,
+): string | undefined {
+  if (!MIXPANEL_DETAIL_STATUSES.has(statusCode)) return undefined;
+  let error: unknown;
+  try {
+    error = (JSON.parse(body) as { error?: unknown } | null)?.error;
+  } catch {
+    return undefined;
+  }
+  if (typeof error !== "string") return undefined;
+  const detail = (
+    projectToken ? error.replaceAll(projectToken, "[redacted]") : error
+  )
+    .trim()
+    .slice(0, MAX_MIXPANEL_ERROR_DETAIL_LENGTH);
+  return detail || undefined;
+}
+
+// The message stays a fixed string because it reaches logs and BullMQ.
+// `detail` is Mixpanel's own explanation, kept only for the customer-facing
+// error on the integration. customerFaultClassification keys Mixpanel-only
+// status handling on `name`.
+export class MixpanelApiError extends Error {
+  readonly statusCode: number;
+  readonly detail: string | undefined;
+
+  constructor(
+    statusCode: number,
+    statusText: string,
+    detail: string | undefined,
+  ) {
+    super(`Mixpanel API error: ${statusCode} ${statusText}`);
+    this.name = "MixpanelApiError";
+    this.statusCode = statusCode;
+    this.detail = detail;
+  }
+}
+
 type MixpanelClientConfig = {
   projectToken: string;
   /**
@@ -160,11 +209,14 @@ export class MixpanelClient {
           `Failed to send events to Mixpanel: ${response.status} ${response.statusText}`,
           { body: errorText },
         );
-        throw Object.assign(
-          new Error(
-            `Mixpanel API error: ${response.status} ${response.statusText}`,
+        throw new MixpanelApiError(
+          response.status,
+          response.statusText,
+          mixpanelErrorDetail(
+            response.status,
+            errorText,
+            this.config.projectToken,
           ),
-          { statusCode: response.status },
         );
       }
 

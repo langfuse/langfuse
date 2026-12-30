@@ -2,7 +2,9 @@
 export const GATEWAY_PAGE_SLUGS = {
   overview: "index",
   models: "models",
+  mcp: "mcp",
   budgets: "budgets",
+  guardrails: "guardrails",
   apiKeys: "api-keys",
 } as const;
 

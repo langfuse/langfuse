@@ -18,38 +18,48 @@ export function AgentInstructionsPanel({
   const capture = usePostHogClientCapture();
   const agent = { orgId: organizationId, agentId: instructions.id };
 
+  const handleCopyForAgent = () =>
+    capture("ai_gateway:agent_setup_instructions_copied", {
+      ...agent,
+      source: "copy_for_agent",
+    });
+
+  const handleExpand = () =>
+    capture("ai_gateway:agent_setup_instructions_viewed", {
+      ...agent,
+      hasProviderWarning: instructions.warning !== undefined,
+    });
+
+  const handleStepCopy = (stepNumber: number) =>
+    capture("ai_gateway:agent_setup_instructions_copied", {
+      ...agent,
+      source: "step_code",
+      stepNumber,
+    });
+
+  const handleStepDownload = (hasSecretKey: boolean) =>
+    capture("ai_gateway:agent_setup_profile_downloaded", {
+      ...agent,
+      hasSecretKey,
+    });
+
   return (
     <div className="flex flex-col items-start gap-3">
       <CopyForAgentButton
         instructions={instructions}
-        onAfterCopy={() =>
-          capture("ai_gateway:agent_setup_instructions_copied", {
-            ...agent,
-            source: "copy_for_agent",
-          })
-        }
+        onAfterCopy={handleCopyForAgent}
       />
       {/* Inactive tabs unmount, so switching tabs collapses the peek again. */}
       <div className="w-full">
         <ExpandableContentPeek
           expandLabel="Show all steps"
           defaultExpanded={defaultExpanded}
-          onAfterExpand={() =>
-            capture("ai_gateway:agent_setup_instructions_viewed", {
-              ...agent,
-              hasProviderWarning: instructions.warning !== undefined,
-            })
-          }
+          onAfterExpand={handleExpand}
         >
           <AgentSetupSteps
             instructions={instructions}
-            onAfterStepCopy={(stepNumber) =>
-              capture("ai_gateway:agent_setup_instructions_copied", {
-                ...agent,
-                source: "step_code",
-                stepNumber,
-              })
-            }
+            onAfterStepCopy={handleStepCopy}
+            onAfterStepDownload={handleStepDownload}
           />
         </ExpandableContentPeek>
       </div>

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import type { FilterState } from "@langfuse/shared";
 import {
@@ -87,7 +87,7 @@ describe("KeyValueFilterBuilder", () => {
     Element.prototype.scrollIntoView = vi.fn();
   });
 
-  it("shows selected keys in the combobox even when keyOptions omit them", () => {
+  it("shows selected keys in the combobox even when keyOptions omit them", async () => {
     render(
       <KeyValueFilterBuilder
         mode="numeric"
@@ -99,7 +99,7 @@ describe("KeyValueFilterBuilder", () => {
 
     fireEvent.click(screen.getAllByRole("combobox")[0]);
 
-    expect(screen.getAllByText("missing-key")).not.toHaveLength(0);
+    expect(await screen.findAllByText("missing-key")).not.toHaveLength(0);
   });
 
   it("keeps a facet with nothing enumerated on free text while typing a key", () => {
@@ -162,7 +162,7 @@ describe("KeyValueFilterBuilder", () => {
     expect(screen.getByDisplayValue("draft-key")).toBeInTheDocument();
 
     const value = screen.getByDisplayValue("core");
-    value.focus();
+    act(() => value.focus());
     fireEvent.change(value, { target: { value: "" } });
     expect(screen.getByDisplayValue("team")).toBeInTheDocument();
     expect(value).toHaveFocus();
@@ -185,30 +185,8 @@ describe("KeyValueFilterBuilder", () => {
     expect(screen.getByDisplayValue("draft-key")).toBeInTheDocument();
   });
 
-  it("offers numeric metadata comparisons but no numeric equals", () => {
-    const options = stringRowOperatorOptions(
-      { key: "attempt", operator: "=", value: "2" },
-      true,
-    );
-
-    expect(options.map((option) => option.value)).toEqual([
-      "=",
-      "contains",
-      "does not contain",
-      "is set",
-      "is not set",
-      "number:>",
-      "number:<",
-      "number:>=",
-      "number:<=",
-    ]);
-  });
-
-  it("offers numeric equals only on a row that already carries one", () => {
-    const options = stringRowOperatorOptions(
-      { key: "attempt", operator: "=", value: "2", valueType: "number" },
-      true,
-    );
+  it("offers numeric equals beside text equals on a numeric metadata facet", () => {
+    const options = stringRowOperatorOptions(true);
 
     expect(options.map((option) => option.value)).toContain("number:=");
   });

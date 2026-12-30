@@ -10,6 +10,7 @@ import {
   convertDateToClickhouseDateTime,
   getBillableEventsLedgerStart,
   getBillableUnitCountsByProjectAndBucket,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
 } from "@langfuse/shared/src/server";
 import { env } from "@/src/env.mjs";
@@ -121,9 +122,7 @@ const getBucketStarts = (
 /**
  * Billable units per bucket, project and unit type from the legacy traces,
  * observations and scores tables, the only ones a `legacy` deployment writes:
- * rows counted by `created_at` in a half-open window, no FINAL. Scores include
- * the listable data types, plus CORRECTION rows created at or after the
- * billing cutoff.
+ * rows counted by `created_at` in a half-open window, no FINAL.
  */
 const getLegacyBillableUnitsByBucket = async ({
   projectIds,

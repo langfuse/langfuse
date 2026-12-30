@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { providerIcons } from "@/src/features/ai-gateway/constants/providerIcons";
 import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
 

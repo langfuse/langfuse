@@ -20,6 +20,7 @@ import { type IOPreviewContentMode } from "../IOPreview";
 export interface ChatMessageBody {
   message: ChatMlMessage;
   toolCallNumbers?: number[];
+  toolCalls: ReturnType<typeof parseToolCallsFromMessage>;
   showThinking: boolean;
   showToolCalls: boolean;
 }
@@ -71,6 +72,7 @@ export function ChatMessageController({
   const [collapsed, setCollapsed] = useState(defaultCollapsed ?? false);
   const sectionTitle = title || (isOutputMessage ? "Output" : "Input");
   const showData = contentMode !== "conversation";
+  const toolCalls = parseToolCallsFromMessage(message);
 
   const data = ((): MessageData | { kind: "empty" } => {
     // Avoid content parsing while the caller is rendering only the header.
@@ -104,7 +106,7 @@ export function ChatMessageController({
         includeMessageExtras: true,
       };
     }
-    if (parseToolCallsFromMessage(message).length > 0) return { kind: "tools" };
+    if (toolCalls.length > 0) return { kind: "tools" };
     if (hasAdditionalData(message)) {
       return {
         kind: "data",
@@ -137,12 +139,11 @@ export function ChatMessageController({
     body: {
       message,
       toolCallNumbers,
+      toolCalls,
       showThinking: includeMessageExtras,
       showToolCalls:
         data.kind === "tools" ||
-        (includeMessageExtras &&
-          showData &&
-          parseToolCallsFromMessage(message).length > 0),
+        (includeMessageExtras && showData && toolCalls.length > 0),
     },
     actions: collapsed
       ? []

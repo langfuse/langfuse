@@ -5,14 +5,20 @@ import {
   type MetricUnit,
 } from "./chart-props";
 import { type DashboardWidgetChartType } from "@langfuse/shared/src/db";
-import { compactNumberFormatter, numberFormatter } from "@/src/utils/numbers";
+
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 
 export function parseMetricUnit(
   unit: string | undefined,
 ): MetricUnit | undefined {
+  // Per-count costs and durations share the numerator's display format.
   switch (unit) {
     case "USD":
+    case "USD/integer":
+      return "USD";
     case "milliseconds":
+    case "milliseconds/integer":
+      return "milliseconds";
     case "tokens":
     case "traces":
       return unit;
@@ -144,36 +150,6 @@ export const isTimeSeriesChart = (
  */
 export const getEvenTickInterval = (pointCount: number, maxTicks = 8): number =>
   pointCount <= maxTicks ? 0 : Math.ceil(pointCount / maxTicks) - 1;
-
-/**
- * Maps chart types to their human-readable display names.
- */
-export function getChartTypeDisplayName(
-  chartType: DashboardWidgetChartType,
-): string {
-  switch (chartType) {
-    case "LINE_TIME_SERIES":
-      return "Line Chart (Time Series)";
-    case "AREA_TIME_SERIES":
-      return "Area Chart (Time Series)";
-    case "BAR_TIME_SERIES":
-      return "Bar Chart (Time Series)";
-    case "HORIZONTAL_BAR":
-      return "Horizontal Bar Chart (Total Value)";
-    case "VERTICAL_BAR":
-      return "Vertical Bar Chart (Total Value)";
-    case "PIE":
-      return "Pie Chart (Total Value)";
-    case "NUMBER":
-      return "Big Number (Total Value)";
-    case "HISTOGRAM":
-      return "Histogram (Total Value)";
-    case "PIVOT_TABLE":
-      return "Pivot Table (Total Value)";
-    default:
-      return "Unknown Chart Type";
-  }
-}
 
 export function valueFormatter(
   value: number | string,
@@ -371,7 +347,7 @@ const formatWithConstrainedDecimals = ({
  *   notation below `1e-3`.
  * - `style === "full"` preserves more detail for non-zero sub-unit values by
  *   using compact decimal formatting for `1e-3 <= |value| < 1` and exponential
- *   notation below `1e-3`; otherwise it falls back to `numberFormatter`.
+ *   notation below `1e-3`; otherwise it falls back to `formatNumber`.
  *
  * `maxCharacters` is an optional space constraint that may reduce fractional
  * digits or exponential precision for either style.
@@ -466,7 +442,12 @@ export function formatMetric(
       );
     }
 
-    return applyNegative({ main: compactNumberFormatter(absValue, 3) });
+    return applyNegative({
+      main: formatNumber(absValue, {
+        notation: "compact",
+        maximumFractionDigits: 3,
+      }),
+    });
   }
 
   if (maxCharacters) {
@@ -475,5 +456,10 @@ export function formatMetric(
     );
   }
 
-  return applyNegative({ main: numberFormatter(absValue, 0, 2) });
+  return applyNegative({
+    main: formatNumber(absValue, {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 2,
+    }),
+  });
 }

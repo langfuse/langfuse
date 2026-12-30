@@ -5,6 +5,18 @@ import {
   type Plan,
 } from "@langfuse/shared";
 
+import {
+  type CloudPlan,
+  pricingPlans,
+} from "@/src/ee/features/billing/constants/pricingPlans";
+import { formatPlanPrice } from "@/src/ee/features/billing/fns/formatPlanPrice";
+
+/** A plan a customer can subscribe to, named and priced as the plan table has it. */
+const checkoutOf = (plan: CloudPlan) => ({
+  title: pricingPlans[plan].name,
+  price: formatPlanPrice(plan),
+});
+
 const isTestEnvironment =
   env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION === "DEV" ||
   env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION === "STAGING";
@@ -14,17 +26,7 @@ type StripeProduct = {
   orderKey?: number | undefined; // to check whether a plan is upgraded or downgraded
   mappedPlan: Plan;
   // include checkout if product can be subscribed to by new users
-  checkout: {
-    title: string;
-    description: string;
-    price: string;
-    usagePrice: string;
-    mainFeatures: string[];
-    cta?: {
-      label: string;
-      href: string;
-    };
-  } | null;
+  checkout: { title: string; price: string } | null;
 };
 
 // Backward-compatible export: same name and shape as before
@@ -33,82 +35,25 @@ export const stripeProducts: StripeProduct[] = [
     stripeProductId: stripeProductIdByPlan["cloud:core"],
     mappedPlan: "cloud:core",
     orderKey: 29,
-    checkout: {
-      title: "Core",
-      description:
-        "Great to get started for most projects with unlimited users and 90 days data access.",
-      price: "$29 / month",
-      usagePrice: "$8-6* per 100k units",
-      mainFeatures: [
-        "90 days data access",
-        "Unlimited users",
-        "Unlimited evaluators",
-        "Support via Email/Chat",
-      ],
-    },
+    checkout: checkoutOf("cloud:core"),
   },
   {
     stripeProductId: stripeProductIdByPlan["cloud:pro"],
     mappedPlan: "cloud:pro",
     orderKey: 199,
-    checkout: {
-      title: "Pro",
-      description:
-        "For projects that scale and need unlimited data access, high rate limits, and Slack support.",
-      price: "$199 / month",
-      usagePrice: "$8-6* per 100k units",
-      mainFeatures: [
-        "Everything in Core",
-        "3 years data access",
-        "Unlimited annotation queues",
-        "Data retention management",
-        "High rate limits",
-        "SOC2, ISO27001 reports",
-      ],
-    },
+    checkout: checkoutOf("cloud:pro"),
   },
   {
     stripeProductId: stripeProductIdByPlan["cloud:team"],
     mappedPlan: "cloud:team",
     orderKey: 499,
-    checkout: {
-      title: "Pro + Teams Add-on",
-      description: "Organizational and security controls for larger teams.",
-      price: "$499 / month",
-      usagePrice: "$8-6* per 100k units",
-      mainFeatures: [
-        "Everything in Pro",
-        "Enterprise SSO (e.g. Okta)",
-        "SSO enforcement",
-        "Fine-grained RBAC",
-        "Support via Slack",
-      ],
-    },
+    checkout: checkoutOf("cloud:team"),
   },
   {
     stripeProductId: stripeProductIdByPlan["cloud:enterprise"],
     mappedPlan: "cloud:enterprise",
     orderKey: 2499,
-    checkout: {
-      title: "Enterprise",
-      description:
-        "For large scale teams. Enterprise-grade support and security.",
-      price: "$2499 / month",
-      usagePrice: "$8-6* per 100k units",
-      mainFeatures: [
-        "Everything in Pro + Teams",
-        "Audit Logs",
-        "SCIM API",
-        "Custom rate limits",
-        "Uptime SLA",
-        "Support SLA",
-        "Dedicated support engineer",
-      ],
-      cta: {
-        label: "Contact Sales",
-        href: "https://langfuse.com/talk-to-us",
-      },
-    },
+    checkout: checkoutOf("cloud:enterprise"),
   },
 ];
 
@@ -118,10 +63,7 @@ const stripeUsageProduct = {
     : "prod_T4nLLI2vn876J2",
 };
 
-export const isUpgrade = (
-  oldProductId: string,
-  newProductId: string,
-): boolean => {
+const isUpgrade = (oldProductId: string, newProductId: string): boolean => {
   const oldProduct = stripeProducts.find(
     (product) => product.stripeProductId === oldProductId,
   );

@@ -1,11 +1,8 @@
-import { TimeRangePicker } from "@/src/components/date-picker";
 import { DataTableRefreshButton } from "@/src/components/table/DataTableRefreshButton";
+import { TableTimeRangePicker } from "@/src/components/table/TableTimeRangePicker";
 import { type RefreshInterval } from "@/src/components/table/utils/refresh-intervals";
 import { PageHeaderControlsPortal } from "@/src/components/layouts/page-header-controls-slot";
-import {
-  TABLE_AGGREGATION_OPTIONS,
-  type TimeRange,
-} from "@/src/utils/date-range-utils";
+import { type TimeRange } from "@/src/utils/date-range-utils";
 import { cn } from "@/src/utils/tailwind";
 
 type RefreshControls = {
@@ -41,12 +38,10 @@ export function TableHeaderControls({
   return (
     <PageHeaderControlsPortal>
       <div className={cn("contents", desktopOnly && "hidden md:contents")}>
-        <TimeRangePicker
+        <TableTimeRangePicker
+          header
           timeRange={timeRange}
-          onTimeRangeChange={setTimeRange}
-          timeRangePresets={TABLE_AGGREGATION_OPTIONS}
-          className="my-0 max-w-full overflow-x-auto"
-          triggerClassName="px-2"
+          setTimeRange={setTimeRange}
         />
         {refresh && (
           <DataTableRefreshButton

@@ -14,8 +14,6 @@ interface SlackTestMessageButtonProps {
   selectedChannel: SlackChannel | null;
   /** Whether the button should be disabled */
   disabled?: boolean;
-  /** Button variant */
-  variant?: ButtonProps["variant"];
   /** Button size */
   size?: ButtonProps["size"];
   /** Custom button text */
@@ -26,10 +24,6 @@ interface SlackTestMessageButtonProps {
     name?: string;
     isPrivate?: boolean;
   }) => void;
-  /** Callback when test message fails */
-  onError?: (error: Error) => void;
-  /** Whether to show the button text */
-  showText?: boolean;
   /** Whether the user has access to send test messages */
   hasAccess?: boolean;
 }
@@ -44,18 +38,14 @@ export const SlackTestMessageButton: React.FC<SlackTestMessageButtonProps> = ({
   projectId,
   selectedChannel,
   disabled = false,
-  variant = "default",
   size = "default",
   buttonText = "Send Test Message",
   onSuccess,
-  onError,
-  showText = true,
   hasAccess = true,
 }) => {
   const { sendTestMessage, isPending } = useSlackTestMessage({
     projectId,
     onSuccess,
-    onError,
   });
 
   const handleTestMessage = async () => {
@@ -70,19 +60,19 @@ export const SlackTestMessageButton: React.FC<SlackTestMessageButtonProps> = ({
     <Button
       onClick={handleTestMessage}
       disabled={isDisabled}
-      variant={variant}
+      variant="default"
       size={size}
       className="flex items-center gap-2"
     >
       {isPending ? (
         <>
           <div className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-          {showText && <span>Sending...</span>}
+          <span>Sending...</span>
         </>
       ) : (
         <>
           <Zap size="base" />
-          {showText && <span>{buttonText}</span>}
+          <span>{buttonText}</span>
         </>
       )}
     </Button>

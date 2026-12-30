@@ -84,6 +84,7 @@ import {
   chbWebhookHandler,
   verifyChbSignature,
 } from "@/src/ee/features/billing/server/chb/chbWebhookHandler";
+import { stripeProducts } from "@/src/ee/features/billing/utils/stripeCatalogue";
 import { logger } from "@langfuse/shared/src/server";
 
 vi.spyOn(logger, "error").mockImplementation((() => {}) as never);
@@ -777,6 +778,120 @@ describe("chbWebhookHandler", () => {
    * CHB-billed org has to start out with the same thresholds, or its billing
    * page offers spend alerts that nobody ever configured.
    */
+  describe("migration from Stripe", () => {
+    const anchor = new Date("2026-06-15T00:00:00Z");
+    const coreProductId = stripeProducts.find(
+      (product) => product.mappedPlan === "cloud:core",
+    )?.stripeProductId;
+
+    // An org whose migration is scheduled: still billed through Stripe, and
+    // named by its migration only.
+    const migratingOrg = (startDate: string) => ({
+      id: ORG_ID,
+      name: "Org",
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+      cloudBillingCycleAnchor: anchor,
+      cloudConfig: {
+        stripe: {
+          customerId: "cus_1",
+          activeSubscriptionId: "sub_1",
+          activeProductId: coreProductId,
+          activeUsageProductId: "prod_usage",
+          subscriptionStatus: "active",
+        },
+        migration: {
+          status: "scheduled",
+          chbOrganizationId: CHB_ORG_ID,
+          planCode: "LANGFUSE_CORE",
+          startDate,
+          scheduledAt: "2026-06-12T00:00:00.000Z",
+          fromStripe: {
+            customerId: "cus_1",
+            subscriptionId: "sub_1",
+            productId: coreProductId,
+          },
+        },
+      },
+    });
+
+    // The regular lookup by clickhouse.organizationId misses; the migration
+    // names the org.
+    const lookUpByMigration = (org: ReturnType<typeof migratingOrg>) =>
+      mocks.findOrg.mockImplementation(
+        async (args: { where: { cloudConfig: { path: string[] } } }) =>
+          args.where.cloudConfig.path[0] === "migration" ? org : null,
+      );
+
+    // Plan resolution reads the region from shared's env, not env.mjs.
+    const originalRegion = sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+    beforeEach(() => {
+      Object.assign(sharedEnv, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "EU" });
+    });
+    afterEach(() => {
+      Object.assign(sharedEnv, {
+        NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: originalRegion,
+      });
+    });
+
+    it("switches the org only once its start has come, and CHB meters from the start", async () => {
+      // `/migrate` may announce the plan days ahead: acknowledged, not applied.
+      const inTwoDays = new Date(
+        Date.now() + 2 * 24 * 60 * 60 * 1000,
+      ).toISOString();
+      lookUpByMigration(migratingOrg(inTwoDays));
+
+      const early = await chbWebhookHandler(post(attachedPlanUpdated()));
+
+      expect(early.status).toBe(200);
+      expect(mocks.getAttachedPlan).not.toHaveBeenCalled();
+      expect(mocks.updateOrg).not.toHaveBeenCalled();
+
+      const startDate = new Date(Date.now() - 60_000).toISOString();
+      lookUpByMigration(migratingOrg(startDate));
+      mocks.findProjects.mockResolvedValue([{ id: "project-1" }]);
+
+      const response = await chbWebhookHandler(
+        post({ ...attachedPlanUpdated(), eventId: "evt_2" }),
+      );
+
+      expect(response.status).toBe(200);
+      // The live Stripe subscription is expected here, not a contradiction.
+      expect(mocks.traceException).not.toHaveBeenCalled();
+      expect(mocks.updateOrg).toHaveBeenCalledTimes(1);
+      const { cloudConfig, ...orgColumns } = orgColumnsOfUpdate();
+      expect(cloudConfig).toMatchObject({
+        stripe: null,
+        clickhouse: {
+          organizationId: CHB_ORG_ID,
+          attachedPlanId: "plan_1",
+          planCode: "LANGFUSE_CORE",
+        },
+        migration: {
+          status: "switched",
+          switchedAt: expect.any(String),
+          fromStripe: { customerId: "cus_1", subscriptionId: "sub_1" },
+        },
+      });
+      // The billing cycle runs on: no new anchor, no seeded spend alerts.
+      expect(orgColumns).not.toHaveProperty("cloudBillingCycleAnchor");
+      expect(mocks.createSpendAlert).not.toHaveBeenCalled();
+      expect(mocks.sendChbProjectEvent).toHaveBeenCalledWith({
+        type: "LANGFUSE_PROJECT_CREATED",
+        chbOrganizationId: CHB_ORG_ID,
+        projectId: "project-1",
+        effectiveAt: new Date(startDate),
+      });
+      // Same plan before and after, but SFDC learns the billing-org link.
+      expect(mocks.sfdcUpsertOrg).toHaveBeenCalledWith(
+        expect.objectContaining({
+          plan: "Core",
+          clickhouseOrgId: CHB_ORG_ID,
+          convertedToPaidAt: anchor,
+        }),
+      );
+    });
+  });
+
   describe("default spend alerts", () => {
     const seededThresholds = () =>
       mocks.createSpendAlert.mock.calls.map(

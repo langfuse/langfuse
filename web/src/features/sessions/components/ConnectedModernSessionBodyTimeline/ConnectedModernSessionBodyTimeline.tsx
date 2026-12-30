@@ -1,3 +1,4 @@
+/* eslint-disable boundaries/dependencies -- TODO: component privacy */
 import { type ComponentProps, useRef, useState } from "react";
 import { type FilterState } from "@langfuse/shared";
 
@@ -30,6 +31,11 @@ type ConnectedModernSessionBodyTimelineProps = {
   projectId: string;
   sessionId: string;
   openPeek: OpenPeek;
+  activePeek?: Extract<
+    ComponentProps<typeof ConnectedSessionConversationTimeline>,
+    { state: "loaded" }
+  >["activePeek"];
+  initialTraceId?: string;
   filterState?: FilterState;
   sidebarMode: ComponentProps<
     typeof ConnectedSessionConversationTimeline
@@ -45,6 +51,8 @@ export function ConnectedModernSessionBodyTimeline({
   projectId,
   sessionId,
   openPeek,
+  activePeek,
+  initialTraceId,
   filterState,
   sidebarMode,
   annotationActions,
@@ -83,9 +91,15 @@ export function ConnectedModernSessionBodyTimeline({
   const traceIndexById = new Map(
     traces.map((trace, index) => [trace.id, index] as const),
   );
+  const targetIndex = initialTraceId
+    ? traces.findIndex((trace) => trace.id === initialTraceId)
+    : -1;
   const activeChunkIndices = new Set<number>();
   {
     const highestChunkIndex = Math.max(
+      targetIndex >= 0
+        ? Math.floor(targetIndex / SIDEBAR_TRACE_CHUNK_SIZE)
+        : -1,
       debouncedSearchQuery
         ? Math.ceil(traces.length / SIDEBAR_TRACE_CHUNK_SIZE) - 1
         : Math.min(
@@ -142,11 +156,18 @@ export function ConnectedModernSessionBodyTimeline({
       };
     }),
   );
+  const timelineItems = entries.map((entry) => ({
+    trace: traces[entry.traceIndex]!,
+    itemId: entry.itemId,
+  }));
+  const openedPrefixLoaded =
+    targetIndex < 0 ||
+    traces.slice(0, targetIndex + 1).every((trace) => {
+      const result = resultsByTraceId.get(trace.id);
+      return result !== undefined && result.state !== "loading";
+    });
   const timelineController = useSessionConversationTimelineController(
-    entries.map((entry) => ({
-      trace: traces[entry.traceIndex]!,
-      itemId: entry.itemId,
-    })),
+    timelineItems,
     (nextTraceIds) =>
       setTimelineVisibleTraceIds((current) => {
         if (
@@ -156,6 +177,8 @@ export function ConnectedModernSessionBodyTimeline({
           return current;
         return nextTraceIds;
       }),
+    initialTraceId,
+    tracesState.type === "loaded" && openedPrefixLoaded,
   );
   const expandedTraceIds = new Set(
     entries
@@ -246,11 +269,13 @@ export function ConnectedModernSessionBodyTimeline({
 
   return (
     <ConnectedSessionConversationTimeline
+      initialTraceId={initialTraceId}
       customization={customization}
       {...(tracesState.type === "loading"
         ? { state: "loading" }
         : {
             state: "loaded",
+            activePeek,
             search,
             searchQuery,
             isSearchPending,

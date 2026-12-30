@@ -22,23 +22,21 @@ export function TopicsHeaderActions({ actions }: { actions: TopicsActions }) {
       <DropdownMenu
         ariaLabel="Topics actions"
         placement="bottom-end"
-        items={[
-          ...actions.menu.map((action) => ({
-            id: action.id,
-            type: "item" as const,
-            title: action.label,
-            icon: action.icon,
-            badge: action.badge ? (
-              <Badge text={action.badge} size="sm" />
-            ) : undefined,
-            disabled: action.disabledReason
-              ? { reason: action.disabledReason }
-              : undefined,
-            // The reason's title tooltip never shows on touch screens.
-            description: action.disabledReason,
-            onClick: action.onSelect,
-          })),
-        ]}
+        items={actions.menu.map((action) => ({
+          id: action.id,
+          type: "item" as const,
+          title: action.label,
+          icon: action.icon,
+          badge: action.badge ? (
+            <Badge text={action.badge} size="sm" />
+          ) : undefined,
+          disabled: action.disabledReason
+            ? { reason: action.disabledReason }
+            : undefined,
+          // The reason's title tooltip never shows on touch screens.
+          description: action.disabledReason,
+          onClick: action.onSelect,
+        }))}
       >
         {({ getTriggerProps }) => (
           <IconButton

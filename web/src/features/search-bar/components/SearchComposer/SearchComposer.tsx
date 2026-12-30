@@ -4,16 +4,20 @@ import {
   QueryInput,
   useQueryInputController,
   type QueryCompletionPlan,
-} from "@/src/components/design-system/QueryInput/QueryInput";
+} from "@/src/components/design-system/fields/QueryInput/QueryInput";
 import {
   useSearchBarStore,
   useSearchBarStoreApi,
   useSearchBarCommit,
 } from "../../store/SearchBarStoreProvider";
 import { draftsSemanticallyEqual } from "../../store/searchBarStore";
-import { deriveQueryTokens } from "../../lib/fns/deriveQueryTokens";
+import { validateQuery } from "../../lib/validate";
+import {
+  deriveQueryTokens,
+  type FilterValueWarning,
+} from "../../lib/fns/deriveQueryTokens";
 import { EVENTS_FIELD_REGISTRY, type FieldRegistry } from "../../lib/fields";
-import type { CompareOp, Span } from "../../lib/ast";
+import type { FilterNode, Span } from "../../lib/ast";
 import { getRecentSearches } from "../../lib/recent-searches";
 import {
   scoreTypeContextFromObserved,
@@ -33,11 +37,42 @@ import {
 import { composerPlaceholder } from "../presentation";
 import { FilterValuesPopover } from "./FilterValuesPopover";
 import type { ManagedEnvironmentPolicyConfig } from "@/src/features/filters/lib/managedEnvironmentPolicy";
+import { AiFeaturesOffHint } from "@/src/features/ai-features/components/AiFeaturesOffHint";
 import { PopoverController } from "@/src/components/ui/popover";
 import {
+  applyTokenFacetAction,
   createTokenFacetState,
   type TokenFacetState,
 } from "../../lib/fns/tokenFacet";
+
+const ASK_AI = {
+  label: "Ask AI",
+  title: "Ask AI to build or refine filters",
+} as const;
+
+function askAiAction({
+  onActivateAi,
+  aiFeaturesOffOrganizationId,
+}: {
+  onActivateAi: (() => void) | undefined;
+  aiFeaturesOffOrganizationId: string | undefined;
+}) {
+  if (onActivateAi) return { ...ASK_AI, onClick: onActivateAi };
+  if (aiFeaturesOffOrganizationId === undefined) return undefined;
+  return {
+    ...ASK_AI,
+    renderDisabled: (button: React.ReactNode) => (
+      <AiFeaturesOffHint
+        organizationId={aiFeaturesOffOrganizationId}
+        entryPoint="search_ask_ai"
+        requirement="AI filters require AI features to be enabled for this organization."
+        label={ASK_AI.title}
+      >
+        {button}
+      </AiFeaturesOffHint>
+    ),
+  };
+}
 
 type ValuePickerState = {
   state: TokenFacetState;
@@ -60,27 +95,42 @@ export function SearchComposer({
   observed,
   managedEnvironmentPolicy,
   erroredColumns,
+  retryingColumns,
   onActivateAi,
+  aiFeaturesOffOrganizationId,
   onRequestColumns,
+  onRetryColumn,
   onQueryPresetPick,
   presetSections,
   fieldReason,
+  valueWarnings,
   freeTextReason,
+  locked,
   registry = EVENTS_FIELD_REGISTRY,
   size = "default",
 }: {
   inputId?: string;
   projectId?: string;
   size?: React.ComponentProps<typeof QueryInput>["size"];
+  /** Filters the host applies itself, shown before the query. See `lockedQuery`. */
+  locked?: React.ComponentProps<typeof QueryInput>["locked"];
   observed: ObservedOptions | undefined;
   managedEnvironmentPolicy?: ManagedEnvironmentPolicyConfig;
   erroredColumns?: ReadonlySet<string>;
+  retryingColumns?: ReadonlySet<string>;
   onActivateAi?: () => void;
+  /** Set while only the organization's AI features setting keeps Ask AI off. */
+  aiFeaturesOffOrganizationId?: string;
   onRequestColumns?: (columns: readonly string[]) => void;
+  onRetryColumn?: (column: string) => void;
   presetSections?: QueryPresetSection[];
   onQueryPresetPick?: (presetId: string) => void;
-  fieldReason?: (field: string, op?: CompareOp) => string | null;
+  fieldReason?: (
+    field: string,
+    filter?: Pick<FilterNode, "op" | "quoted" | "values">,
+  ) => string | null;
   freeTextReason?: string | null;
+  valueWarnings?: readonly FilterValueWarning[];
   registry?: FieldRegistry;
 }) {
   const store = useSearchBarStoreApi();
@@ -103,6 +153,7 @@ export function SearchComposer({
     scoreTypes,
     registry,
     showDiagnostics,
+    valueWarnings,
     fieldReason,
     freeTextReason,
   });
@@ -229,6 +280,7 @@ export function SearchComposer({
     token: Span,
     anchor: HTMLButtonElement,
     openPopover: () => void,
+    valueToToggle?: string,
   ) {
     const initialState = createTokenFacetState(
       store.getState().draft,
@@ -244,12 +296,28 @@ export function SearchComposer({
       from: token.from,
     };
     restoreValuePickerFocusRef.current = false;
+    const nextState =
+      valueToToggle === undefined
+        ? initialState
+        : applyTokenFacetAction(
+            initialState,
+            [],
+            { kind: "toggle", value: valueToToggle },
+            registry,
+            managedEnvironmentPolicy,
+          );
+    const state =
+      nextState === initialState ||
+      (validateQuery(nextState.query, scoreTypes, registry).valid &&
+        applyValuePickerEdit(initialState.query, nextState))
+        ? nextState
+        : initialState;
     const base = reference.getBoundingClientRect();
     const leftOffset = rect.left - base.left;
     const topOffset = rect.top - base.top;
     setValuePicker({
-      state: initialState,
-      tokenFrom: token.from,
+      state,
+      tokenFrom: state.expression === null ? null : state.span.from,
       virtualRef: {
         current: {
           getBoundingClientRect: () => {
@@ -303,6 +371,8 @@ export function SearchComposer({
             managedEnvironmentPolicy={managedEnvironmentPolicy}
             canRequestValues={onRequestColumns !== undefined}
             erroredColumns={erroredColumns}
+            retryingColumns={retryingColumns}
+            onRetryColumn={onRetryColumn}
             onClose={() => {
               restoreValuePickerFocusRef.current = true;
               closePopover();
@@ -324,16 +394,9 @@ export function SearchComposer({
             value={draft}
             diagnostics={showDiagnostics ? diagnostics : []}
             tokens={tokens}
+            locked={locked}
             placeholder={composerPlaceholder(registry)}
-            action={
-              onActivateAi
-                ? {
-                    label: "Ask AI",
-                    title: "Ask AI to build or refine filters",
-                    onClick: onActivateAi,
-                  }
-                : undefined
-            }
+            action={askAiAction({ onActivateAi, aiFeaturesOffOrganizationId })}
             onValueChange={(value) => store.getState().actions.setDraft(value)}
             onCommit={(value, reason) => {
               const state = store.getState();
@@ -341,7 +404,17 @@ export function SearchComposer({
               return commit(reason);
             }}
             onRemoveToken={(token) => {
-              store.getState().actions.removeChipSpan(token.from, token.to);
+              const { actions, draft } = store.getState();
+              const replacement = token.warning?.replacement;
+              if (replacement != null) {
+                actions.setDraft(
+                  draft.slice(0, token.from) +
+                    replacement +
+                    draft.slice(token.to),
+                );
+              } else {
+                actions.removeChipSpan(token.from, token.to);
+              }
               if (store.getState().draftValid) commit("pick");
             }}
             areEquivalent={(left, right) =>
@@ -357,8 +430,8 @@ export function SearchComposer({
                   }
                 : undefined
             }
-            onEditToken={(token, anchor) =>
-              openValuePicker(token, anchor, openPopover)
+            onEditToken={(token, anchor, valueToToggle) =>
+              openValuePicker(token, anchor, openPopover, valueToToggle)
             }
           />
         </>

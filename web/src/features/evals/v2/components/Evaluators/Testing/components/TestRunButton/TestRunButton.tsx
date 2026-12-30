@@ -1,17 +1,24 @@
 import { Play } from "@langfuse/icons";
 
-import { Button } from "@/src/components/ui/button";
+import { Button } from "@/src/components/design-system/Button/Button";
+import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
+
+const ENABLED_HINT = "Run the evaluator on the selected sample";
 
 /** Starts a test run for the evaluator's currently selected sample. */
 export function TestRunButton({
   isPending,
   onRun,
   disabledReason,
+  label = "Run test on this sample",
+  showIcon = true,
 }: {
   isPending: boolean;
   onRun: () => void;
   disabledReason: string | null;
+  label?: string;
+  showIcon?: boolean;
 }) {
   const button = (
     <Button
@@ -20,30 +27,27 @@ export function TestRunButton({
       size="sm"
       loading={isPending}
       disabled={Boolean(disabledReason)}
-      title={
-        disabledReason ? undefined : "Run the evaluator on the selected sample"
-      }
-      className={disabledReason ? "pointer-events-none" : undefined}
       onClick={onRun}
-    >
-      <Play size="base" color="default" __rawClassName="mr-1.5" />
-      Run test on this sample
-    </Button>
+      text={label}
+      icon={showIcon ? Play : undefined}
+    />
   );
 
-  return disabledReason ? (
-    <Tooltip label={disabledReason}>
+  if (disabledReason) {
+    return (
+      <DisabledActionTooltip label={disabledReason}>
+        {button}
+      </DisabledActionTooltip>
+    );
+  }
+
+  return (
+    <Tooltip label={ENABLED_HINT}>
       {({ getTriggerProps }) => (
-        <span
-          {...getTriggerProps()}
-          className="inline-flex cursor-not-allowed"
-          tabIndex={0}
-        >
+        <span {...getTriggerProps()} className="inline-flex">
           {button}
         </span>
       )}
     </Tooltip>
-  ) : (
-    button
   );
 }

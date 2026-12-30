@@ -68,8 +68,16 @@ jobs:
 
       - name: Run Claude Code security review
         uses: ./.github/actions/claude-code-security-review
+        env:
+          # Langfuse AI Gateway (EU region); Claude Code and Anthropic SDK append /v1/messages.
+          ANTHROPIC_BASE_URL: "https://gateway.cloud.langfuse.com/anthropic"
+          ANTHROPIC_CUSTOM_HEADERS: |-
+            langfuse-environment: github-actions
+            langfuse-tags: claude-code-security-review,github-actions
+            langfuse-session-id: langfuse/langfuse:security-review:pr-${{ github.event.pull_request.number }}
+            langfuse-metadata: repo:langfuse/langfuse,pr:${{ github.event.pull_request.number }},run_id:${{ github.run_id }}
         with:
-          claude-api-key: ${{ secrets.CLAUDE_API_KEY }}
+          claude-api-key: ${{ secrets.LANGFUSE_AI_GATEWAY_KEY }}
           claude-model: claude-opus-4-1-20250805
           comment-pr: true
           run-every-commit: true

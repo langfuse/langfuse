@@ -82,7 +82,7 @@ export const [createScoreTool, handleCreateScore] = defineTool({
   action: "scores:save",
   baseSchema: CreateScoreBaseSchema,
   inputSchema: PostScoreBodyV1,
-  destructiveHint: true,
+  annotations: { destructiveHint: true },
   handler: async (input, context) => {
     return await runMcpTool({
       spanName: "mcp.scores.create",
@@ -100,7 +100,6 @@ export const [createScoreTool, handleCreateScore] = defineTool({
             orgId: context.orgId,
             apiKeyId: context.apiKeyId,
             publicKey: context.publicKey,
-            accessLevel: context.accessLevel,
             isIngestionSuspended: false,
           },
         };

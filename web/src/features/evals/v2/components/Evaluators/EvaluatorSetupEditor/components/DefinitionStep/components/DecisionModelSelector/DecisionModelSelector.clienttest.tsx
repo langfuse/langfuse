@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { createEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { EvaluatorSetupStoreProvider } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import { DecisionModelSelector } from "./DecisionModelSelector";
 
 const connection = vi.hoisted(() => ({
@@ -49,11 +50,12 @@ describe("DecisionModelSelector", () => {
     store.getState().actions.selectModel({ provider: "jev", model });
 
     render(
-      <DecisionModelSelector
-        projectId="project"
-        store={store}
-        onConfigureProviders={vi.fn()}
-      />,
+      <EvaluatorSetupStoreProvider store={store}>
+        <DecisionModelSelector
+          projectId="project"
+          onConfigureProviders={vi.fn()}
+        />
+      </EvaluatorSetupStoreProvider>,
       { wrapper: LayerProvider },
     );
 
@@ -70,11 +72,12 @@ describe("DecisionModelSelector", () => {
     });
 
     render(
-      <DecisionModelSelector
-        projectId="project"
-        store={store}
-        onConfigureProviders={vi.fn()}
-      />,
+      <EvaluatorSetupStoreProvider store={store}>
+        <DecisionModelSelector
+          projectId="project"
+          onConfigureProviders={vi.fn()}
+        />
+      </EvaluatorSetupStoreProvider>,
       { wrapper: LayerProvider },
     );
 

@@ -1,10 +1,14 @@
 import { Accordion } from "@/src/components/design-system/Accordion/Accordion";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { Button } from "@/src/components/ui/button";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { api } from "@/src/utils/api";
 import { useDatasetVersion } from "../hooks/useDatasetVersion";
-import { Clock, MoreVertical, Copy, ExternalLink } from "@langfuse/icons";
+import {
+  Clock,
+  MoreVertical,
+  Copy,
+  SquareArrowOutUpRight,
+} from "@langfuse/icons";
 import {
   format,
   isToday,
@@ -72,6 +76,7 @@ export function DatasetVersionHistoryPanel({
   const copyVersionTimestamp = (version: Date) => {
     const isoTimestamp = version.toISOString();
     navigator.clipboard.writeText(isoTimestamp);
+    // oxlint-disable-next-line typescript/no-deprecated -- Copy timestamp from a closing dropdown menu.
     showSuccessToast({
       operation: "dataset_version_timestamp.copy",
       title: "Copied!",
@@ -89,9 +94,9 @@ export function DatasetVersionHistoryPanel({
   if (isLoading) {
     return (
       <div className="flex h-full flex-col gap-2 p-4">
-        <Skeleton className="h-8 w-full" />
-        <Skeleton className="h-8 w-full" />
-        <Skeleton className="h-8 w-full" />
+        <div className="bg-skeleton h-8 w-full rounded-md" />
+        <div className="bg-skeleton h-8 w-full rounded-md" />
+        <div className="bg-skeleton h-8 w-full rounded-md" />
       </div>
     );
   }
@@ -187,7 +192,7 @@ export function DatasetVersionHistoryPanel({
                 type: "item",
                 id: "documentation",
                 title: "How to use in experiments",
-                icon: ExternalLink,
+                icon: SquareArrowOutUpRight,
                 onClick: openDocumentation,
               },
             ]}
@@ -197,7 +202,7 @@ export function DatasetVersionHistoryPanel({
                 {...getTriggerProps()}
                 variant="ghost"
                 size="icon"
-                className="h-8 w-8 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+                className="h-7 w-7 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
               >
                 <MoreVertical size="base" color="default" />
                 <span className="sr-only">Version actions</span>

@@ -1,10 +1,11 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import { api } from "@/src/utils/api";
 import {
   TableViewPresetTableName,
   type FilterState,
   type OrderByState,
   type TableViewPresetState,
-  type ColumnDefinition,
+  type UiColumnDefinition,
 } from "@langfuse/shared";
 import { type NextRouter, useRouter } from "next/router";
 import { useEffect, useCallback, useState, useRef } from "react";
@@ -55,7 +56,7 @@ interface UseTableStateProps {
   stateUpdaters: TableStateUpdaters;
   validationContext?: {
     columns?: LangfuseColumnDef<any, any>[];
-    filterColumnDefinition?: ColumnDefinition[];
+    filterColumnDefinition?: UiColumnDefinition[];
     expandableFilterColumns?: string[];
     migrateFilterState?: FilterStateMigration;
     /**

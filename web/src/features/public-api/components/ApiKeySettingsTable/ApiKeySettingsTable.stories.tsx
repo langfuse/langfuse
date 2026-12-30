@@ -20,6 +20,7 @@ const apiKey = {
     image: "https://i.pravatar.cc/150?u=ada@example.com",
   },
   createdByApiKey: null,
+  role: null,
 };
 
 export const Default = meta.story({
@@ -66,6 +67,29 @@ export const WithGatewayKeyFilter = meta.story({
     gatewayKeyFilter: {
       includeGatewayKeys: false,
       onIncludeGatewayKeysChange: fn(),
+    },
+  },
+});
+
+export const WithPermissions = meta.story({
+  args: {
+    ...Default.input.args,
+    permissionsAction: { scope: "project", onClick: fn() },
+    data: {
+      status: "success",
+      data: [
+        {
+          ...apiKey,
+          id: "key-1",
+          note: "Terraform",
+          role: "LEGACY_PROJECT_API_KEY",
+        },
+        { ...apiKey, id: "key-2", note: "CI pipeline", role: "INGEST" },
+        { ...apiKey, id: "key-3", note: "Dashboard sync", role: "VIEWER" },
+        { ...apiKey, id: "key-4", note: "Eval runner", role: "ADMIN" },
+        { ...apiKey, id: "key-5", note: "Notebook", role: "MEMBER" },
+        { ...apiKey, id: "key-6", note: "Web app", role: "APPLICATION" },
+      ],
     },
   },
 });

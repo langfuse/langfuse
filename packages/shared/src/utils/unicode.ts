@@ -8,6 +8,10 @@ const HIGH_SURROGATE_END = 0xdbff;
 const LOW_SURROGATE_START = 0xdc00;
 const LOW_SURROGATE_END = 0xdfff;
 
+// A JSON string must escape control characters, `"` and `\`.
+const isJsonUnsafe = (codeUnit: number): boolean =>
+  codeUnit < 0x20 || codeUnit === 0x22 || codeUnit === 0x5c;
+
 /**
  * Decodes ONLY \uXXXX unicode escapes. Does not touch other escapes like \" \\n \\t etc.
  * Handles surrogate pairs (\uD83D\uDE00 -> 😀). Robust to truncation/invalid hex.
@@ -27,6 +31,24 @@ const LOW_SURROGATE_END = 0xdfff;
 export function decodeUnicodeEscapesOnly(
   input: string,
   greedy = false,
+): string {
+  return decode(input, greedy, false);
+}
+
+/**
+ * Greedy {@link decodeUnicodeEscapesOnly} for JSON text: leaves an escape
+ * untouched when it encodes a control character, `"` or `\`, which a JSON
+ * string must keep escaped.
+ */
+export function decodeUnicodeEscapesForJson(input: string): string {
+  return decode(input, true, true);
+}
+
+// `keepJsonUnsafe` only applies in greedy mode.
+function decode(
+  input: string,
+  greedy: boolean,
+  keepJsonUnsafe: boolean,
 ): string {
   if (input.indexOf("\\") === -1) return input;
 
@@ -92,6 +114,11 @@ export function decodeUnicodeEscapesOnly(
       if (j < n && input.charCodeAt(j) === U_CHAR && j + 5 <= n) {
         const codeUnit = parseHex4(input, j + 1);
         if (codeUnit !== -1) {
+          if (keepJsonUnsafe && isJsonUnsafe(codeUnit)) {
+            // Keep the backslash run and the escape as they are.
+            i = j + 5;
+            continue;
+          }
           // Emit everything up to the backslash run
           if (lastEmit < i) out.push(input.slice(lastEmit, i));
 

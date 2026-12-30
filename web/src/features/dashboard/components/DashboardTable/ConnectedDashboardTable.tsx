@@ -1,12 +1,10 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
-import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { useEffect, useMemo, useState } from "react";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
 import { useOrderByState } from "@/src/features/orderBy/hooks/useOrderByState";
 import { NumberParam, useQueryParams, withDefault } from "use-query-params";
-import { api } from "@/src/utils/api";
+import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
 import { safeExtract } from "@/src/utils/map-utils";
 import { useDetailPageLists } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
@@ -14,12 +12,14 @@ import { EditDialogDashboardContent } from "@/src/features/dashboard/components/
 import { ConnectedCloneDashboardDialogController } from "@/src/features/dashboard/components/ConnectedCloneDashboardDialogController";
 import { useRouter } from "next/router";
 import { DialogController } from "@/src/components/ui/dialog";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
+import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import { PaginationBar } from "@/src/components/design-system/PaginationBar/PaginationBar";
 import { type AsyncTableData } from "@/src/components/design-system/table/Table";
+import { formatDashboardActionError } from "@/src/features/dashboard/lib/formatDashboardError";
 import { assertUnreachable } from "@/src/utils/types";
 import { DashboardTable, type DashboardTableRow } from "./DashboardTable";
-import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 
 export function ConnectedDashboardTable() {
   const projectId = useProjectIdFromURL() as string;
@@ -30,38 +30,36 @@ export function ConnectedDashboardTable() {
   const hasAccess = useHasProjectAccess({ projectId, scope: "dashboards:CUD" });
   const [selectedDashboard, setSelectedDashboard] =
     useState<DashboardTableRow | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const cloneDashboard = api.dashboard.cloneDashboard.useMutation({
     onSuccess: () => {
+      setActionError(null);
       utils.dashboard.invalidate();
-      showSuccessToast({
-        operation: "dashboard.clone",
-        title: "Dashboard cloned",
-        description: "The dashboard has been cloned successfully",
-      });
     },
     onError: (error) => {
-      showErrorToast(
-        "Failed to clone dashboard",
-        error.message,
-        classifyTrpcToastError(error, "dashboard.clone"),
+      reportTrpcErrorWithoutToast(error, "dashboards");
+      setActionError(
+        formatDashboardActionError(
+          error,
+          "Couldn't clone dashboard. Please try again.",
+        ),
       );
     },
   });
   const deleteDashboard = api.dashboard.delete.useMutation({
     onSuccess: () => {
+      setDeleteError(null);
       capture("dashboard:delete_dashboard_button_click");
-      showSuccessToast({
-        operation: "dashboard.delete",
-        title: "Dashboard deleted",
-        description: "The dashboard has been deleted successfully",
-      });
       utils.dashboard.invalidate();
     },
     onError: (error) => {
-      showErrorToast(
-        "Failed to delete dashboard",
-        error.message,
-        classifyTrpcToastError(error, "dashboard.delete"),
+      reportTrpcErrorWithoutToast(error, "dashboards");
+      setDeleteError(
+        formatDashboardActionError(
+          error,
+          "Couldn't delete dashboard. Please try again.",
+        ),
       );
     },
   });
@@ -84,6 +82,7 @@ export function ConnectedDashboardTable() {
     },
     {
       enabled: Boolean(projectId),
+      meta: { silentAllErrors: true },
       trpc: {
         context: {
           skipBatch: true,
@@ -111,8 +110,7 @@ export function ConnectedDashboardTable() {
         dashboards.data?.dashboards.map((d) => ({ id: d.id })),
       );
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dashboards.isSuccess, dashboards.data]);
+  }, [dashboards.isSuccess, dashboards.data, setDetailPageList]);
 
   const {
     status: dashboardStatus,
@@ -120,6 +118,12 @@ export function ConnectedDashboardTable() {
     error: dashboardError,
   } = dashboards;
   const tableData = useMemo<AsyncTableData<DashboardTableRow[]>>(() => {
+    if (dashboardData) {
+      return {
+        status: "success",
+        data: safeExtract(dashboardData, "dashboards", []),
+      };
+    }
     if (dashboardStatus === "pending") return { status: "loading" };
     if (dashboardStatus === "error") {
       return { status: "error", error: dashboardError.message };
@@ -159,8 +163,11 @@ export function ConnectedDashboardTable() {
               confirmLabel="Delete dashboard"
               variant="destructive"
               loading={deleteDashboard.isPending}
+              error={deleteError ?? undefined}
+              onAfterDismiss={() => setDeleteError(null)}
               onConfirm={async () => {
                 if (!selectedDashboard) return;
+                setDeleteError(null);
 
                 await deleteDashboard.mutateAsync({
                   projectId,
@@ -170,66 +177,92 @@ export function ConnectedDashboardTable() {
             >
               {({ openDialog: openDeleteDialog }) => (
                 <div className="flex min-h-0 flex-1 flex-col">
-                  <DashboardTable
-                    projectId={projectId}
-                    topBorder={false}
-                    hasAccess={hasAccess}
-                    loadingRowCount={Math.min(paginationState.pageSize, 8)}
-                    onEdit={(dashboard) => {
-                      setSelectedDashboard(dashboard);
-                      if (dashboard.owner === "PROJECT") {
-                        openEditDialog();
-                        return;
-                      }
+                  {actionError ? (
+                    <div className="px-4 pt-3">
+                      <Banner
+                        variant="error"
+                        onDismiss={() => setActionError(null)}
+                      >
+                        {actionError}
+                      </Banner>
+                    </div>
+                  ) : null}
+                  {dashboardStatus === "error" && !dashboardData ? (
+                    <div className="flex flex-1 items-center justify-center p-8">
+                      <InlineErrorState
+                        message="Couldn't load dashboards"
+                        onRetry={() => {
+                          dashboards.refetch();
+                        }}
+                        isRetrying={dashboards.isFetching}
+                      />
+                    </div>
+                  ) : (
+                    <>
+                      <DashboardTable
+                        projectId={projectId}
+                        topBorder={false}
+                        hasAccess={hasAccess}
+                        loadingRowCount={Math.min(paginationState.pageSize, 8)}
+                        onEdit={(dashboard) => {
+                          setSelectedDashboard(dashboard);
+                          if (dashboard.owner === "PROJECT") {
+                            openEditDialog();
+                            return;
+                          }
 
-                      capture("dashboard:locked_edit_attempt", {
-                        dashboard_id: dashboard.id,
-                        attempt: "list_edit",
-                        surface: "list",
-                      });
-                      openCloneFirstDialog({
-                        projectId,
-                        dashboardId: dashboard.id,
-                        dashboardName: dashboard.name,
-                      });
-                    }}
-                    onClone={(dashboard) => {
-                      cloneDashboard.mutate(
-                        {
-                          projectId,
-                          dashboardId: dashboard.id,
-                        },
-                        {
-                          onSuccess: () => {
-                            capture("dashboard:clone_dashboard", {
-                              source: "list_clone_button",
+                          capture("dashboard:locked_edit_attempt", {
+                            dashboard_id: dashboard.id,
+                            attempt: "list_edit",
+                            surface: "list",
+                          });
+                          openCloneFirstDialog({
+                            projectId,
+                            dashboardId: dashboard.id,
+                            dashboardName: dashboard.name,
+                          });
+                        }}
+                        onClone={(dashboard) => {
+                          setActionError(null);
+                          cloneDashboard.mutate(
+                            {
+                              projectId,
                               dashboardId: dashboard.id,
-                              owner: dashboard.owner,
-                            });
-                          },
-                        },
-                      );
-                    }}
-                    onDelete={(dashboard) => {
-                      setSelectedDashboard(dashboard);
-                      capture("dashboard:delete_dashboard_form_open");
-                      openDeleteDialog();
-                    }}
-                    data={tableData}
-                    orderBy={orderByState}
-                    setOrderBy={setOrderByState}
-                    onRowClick={(row) => {
-                      router.push(
-                        `/project/${projectId}/dashboards/${encodeURIComponent(row.id)}`,
-                      );
-                    }}
-                  />
-                  <PaginationBar
-                    mode="offset"
-                    totalCount={dashboards.data?.totalCount ?? null}
-                    onChange={setPaginationState}
-                    state={paginationState}
-                  />
+                            },
+                            {
+                              onSuccess: () => {
+                                capture("dashboard:clone_dashboard", {
+                                  source: "list_clone_button",
+                                  dashboardId: dashboard.id,
+                                  owner: dashboard.owner,
+                                });
+                              },
+                            },
+                          );
+                        }}
+                        onDelete={(dashboard) => {
+                          setDeleteError(null);
+                          setSelectedDashboard(dashboard);
+                          capture("dashboard:delete_dashboard_form_open");
+                          openDeleteDialog();
+                        }}
+                        data={tableData}
+                        orderBy={orderByState}
+                        setOrderBy={setOrderByState}
+                        onRowClick={(row) => {
+                          router.push(
+                            `/project/${projectId}/dashboards/${encodeURIComponent(row.id)}`,
+                          );
+                        }}
+                      />
+                      <PaginationBar
+                        mode="offset"
+                        totalCount={dashboards.data?.totalCount ?? null}
+                        onChange={setPaginationState}
+                        state={paginationState}
+                      />
+                    </>
+                  )}
                 </div>
               )}
             </ConfirmationDialogController>

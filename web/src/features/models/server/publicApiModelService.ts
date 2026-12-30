@@ -1,4 +1,5 @@
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { assertValidPricingTierPatterns } from "@/src/features/models/server/assertValidPricingTierPatterns";
 import { isValidPostgresRegex } from "@/src/features/models/server/isValidPostgresRegex";
 import {
   type DeleteModelV1Query,
@@ -9,6 +10,7 @@ import {
 } from "@/src/features/public-api/types/models";
 
 import {
+  ForbiddenError,
   InvalidRequestError,
   LangfuseNotFoundError,
   ModelScope,
@@ -66,6 +68,33 @@ type UpsertModelInput = z.infer<typeof GetModelV1Query> & {
 };
 
 type DeleteModelInput = z.infer<typeof DeleteModelV1Query> & ModelAuditScope;
+
+const ORGANIZATION_MODEL_READ_ONLY_MESSAGE =
+  "This model is defined by the organization and cannot be changed through a project. Change it with the organization models API, or create a project model with the same modelName to override it.";
+
+const assertNotOwnOrganizationModel = async ({
+  tx,
+  projectId,
+  modelId,
+}: {
+  tx: Prisma.TransactionClient;
+  projectId: string;
+  modelId: string;
+}) => {
+  const organizationModel = await tx.model.findFirst({
+    where: {
+      AND: [
+        { id: modelId, scope: ModelScope.ORGANIZATION },
+        visibleModelsWhere(projectId),
+      ],
+    },
+    select: { id: true },
+  });
+
+  if (organizationModel) {
+    throw new ForbiddenError(ORGANIZATION_MODEL_READ_ONLY_MESSAGE);
+  }
+};
 
 const createModelPricing = async ({
   tx,
@@ -146,8 +175,13 @@ export const listModelsForApi = async ({
   projectId,
   page,
   limit,
+  scope,
 }: ListModelsInput) => {
-  const where = visibleModelsWhere(projectId);
+  const where: Prisma.ModelWhereInput = scope
+    ? {
+        AND: [visibleModelsWhere(projectId), { scope }],
+      }
+    : visibleModelsWhere(projectId);
 
   const [models, totalItems] = await Promise.all([
     prisma.model.findMany({
@@ -161,6 +195,8 @@ export const listModelsForApi = async ({
             nulls: "last",
           },
         },
+        // Unique tiebreaker keeps offset pages disjoint.
+        { id: "asc" },
       ],
       include: modelPricingInclude,
       take: limit,
@@ -206,6 +242,7 @@ export const createModelForApi = async ({
       "matchPattern is not a valid regex pattern (Postgres)",
     );
   }
+  assertValidPricingTierPatterns(input.pricingTiers);
 
   const { tokenizerConfig, pricingTiers: _pricingTiers, ...rest } = input;
 
@@ -276,6 +313,7 @@ export const upsertModelForApi = async ({
       "matchPattern is not a valid regex pattern (Postgres)",
     );
   }
+  assertValidPricingTierPatterns(input.pricingTiers);
 
   const modelWithTiers = await prisma.$transaction(async (tx) => {
     const existingModel = await tx.model.findUnique({
@@ -284,6 +322,7 @@ export const upsertModelForApi = async ({
     });
 
     if (existingModel && existingModel.projectId !== projectId) {
+      await assertNotOwnOrganizationModel({ tx, projectId, modelId });
       throw new LangfuseNotFoundError("No model with this id found.");
     }
 
@@ -371,6 +410,7 @@ export const deleteModelForApi = async ({
   });
 
   if (!model) {
+    await assertNotOwnOrganizationModel({ tx: prisma, projectId, modelId });
     throw new LangfuseNotFoundError(
       "No model with this id found. Note: You cannot delete built-in models, override them with a model with the same name.",
     );

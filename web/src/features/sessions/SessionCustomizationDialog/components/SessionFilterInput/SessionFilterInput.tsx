@@ -8,7 +8,7 @@ import {
   QueryInput,
   useQueryInputController,
   type QueryCompletionPlan,
-} from "@/src/components/design-system/QueryInput/QueryInput";
+} from "@/src/components/design-system/fields/QueryInput/QueryInput";
 import { filterStateToQueryText } from "@/src/features/search-bar/lib/filter-state-to-query";
 import { planCommit } from "@/src/features/search-bar/lib/commit";
 import {

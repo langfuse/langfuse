@@ -8,8 +8,7 @@ many small, boring PRs, each visibly dropping the count:
 2. Mechanical part via `pnpm structure:move`; judgment part (splits, renames,
    authoring an `index.ts`) by hand.
 3. Re-run stats. The PR body is the item headline plus the before/after counts
-   from `--diff` ("rule 6: 104 → 63"). One item per PR; no baseline
-   regeneration unless it is the point of the PR.
+   ("rule 6: 104 → 63"). One item per PR.
 
 # structure:stats — the RFC dashboard
 
@@ -17,18 +16,14 @@ Counts violations of the [web project-structure RFC](https://linear.app/clickhou
 (meta LFE-14748) per rule, so migration progress is one visible number.
 
 ```sh
-pnpm structure:stats                          # per-rule counts (+ Δ vs baseline)
+pnpm structure:stats                          # per-rule counts
 pnpm structure:stats --rule 8                 # list rule 8's offending imports
 pnpm structure:stats --scope src/features/traces   # counts for one subtree
-pnpm structure:stats --diff                   # what got fixed / added vs baseline
-pnpm structure:stats --baseline               # re-snapshot .structure-baseline.json
 pnpm structure:stats --next [n]               # top n ranked work items (default 6)
 pnpm structure:stats --json                   # machine-readable (also with --next)
 ```
 
 A full run takes ~3s (dependency-cruiser graph) + ~1s (TS-parse census).
-`.structure-baseline.json` is committed; regenerate it deliberately after a
-fix batch so the Δ column and `--diff` track real progress.
 
 ## What to fix next
 
@@ -69,7 +64,7 @@ forces case-sensitive comparison — otherwise every importer keeps the old
 spelling and only breaks on Linux CI.
 
 Flags: `--dry-run` (print the plan and every rewrite, change nothing),
-`--no-siblings`, `--no-verify` (skip the closing `tsc` + `--diff`), `--no-color`.
+`--no-siblings`, `--no-verify` (skip the closing `tsc`), `--no-color`.
 
 The rewrites come from TypeScript's own `LanguageService.getEditsForFileRename` over the roots of `web/tsconfig.json` — the exact primitive VS Code's "move file" uses — so `@/src/...` aliases, extension-less specifiers, index resolution and literal dynamic `import()` are the compiler's problem, not ours. Booting the service costs ~5–15s and every move after that is instant, which is why the CLI is batch-shaped.
 
@@ -126,10 +121,10 @@ Splitting a file and directory renames are not part of the surface
 | 10     | no client → `server/` (types excepted)                                                                                                                                      | graph + `.dependency-cruiser.js`                                         |
 | 11     | no runtime import cycles                                                                                                                                                    | graph + `.dependency-cruiser.js`                                         |
 | 12     | `src/pages` files import only a Page component                                                                                                                              | graph + `.dependency-cruiser.js`                                         |
-| 13     | `components/ui` frozen                                                                                                                                                      | census (file count, baseline ratchets adds)                              |
+| 13     | `components/ui` frozen                                                                                                                                                      | census (file count)                                                      |
 | 14, 15 | design-system purity; git-mv moves                                                                                                                                          | review / process — not counted                                           |
 | 16     | ESLint ignores at file level only                                                                                                                                           | census (line-level disables)                                             |
-| 17     | baseline only shrinks                                                                                                                                                       | this baseline + `--diff`                                                 |
+| 17     | new code follows the rules                                                                                                                                                  | review — not counted                                                     |
 | 18     | fn/hook tests colocated flat                                                                                                                                                | census                                                                   |
 | 19     | only tests import `__tests__`                                                                                                                                               | graph + `.dependency-cruiser.js`                                         |
 | 20     | no unused exports                                                                                                                                                           | graph (file-level orphans; symbol-level needs a knip config — follow-up) |

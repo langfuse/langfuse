@@ -4,7 +4,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
-import { TooltipProvider } from "@/src/components/ui/tooltip";
 import { type SessionCustomizationDialog } from "@/src/features/sessions/SessionCustomizationDialog/SessionCustomizationDialog";
 import { ConnectedAnnotationQueueSessionViewSettings } from "./ConnectedAnnotationQueueSessionViewSettings";
 import { AnnotationQueueSessionViewSettings } from "./AnnotationQueueSessionViewSettings/AnnotationQueueSessionViewSettings";
@@ -68,34 +67,36 @@ vi.mock(
 it("keeps the queue dialog visible and preserves its draft when opening, dismissing, and reopening the view editor", async () => {
   render(
     <LayerProvider>
-      <TooltipProvider>
-        <DialogController
-          renderDialog={() => (
-            <ConnectedAnnotationQueueSessionViewSettings
-              projectId="project"
-              value={null}
-              onChange={vi.fn()}
-              disabled={false}
-            >
-              {(settings) => (
-                <Dialog title="Queue settings">
-                  <Dialog.Body>
-                    <input aria-label="Queue name" defaultValue="" />
-                    {settings && (
-                      <AnnotationQueueSessionViewSettings
-                        {...settings}
-                        disabled={false}
-                      />
-                    )}
-                  </Dialog.Body>
-                </Dialog>
-              )}
-            </ConnectedAnnotationQueueSessionViewSettings>
-          )}
-        >
-          {({ openDialog }) => <button onClick={openDialog}>Open queue</button>}
-        </DialogController>
-      </TooltipProvider>
+      <DialogController
+        renderDialog={() => (
+          <ConnectedAnnotationQueueSessionViewSettings
+            projectId="project"
+            value={null}
+            onChange={vi.fn()}
+            disabled={false}
+          >
+            {(settings) => (
+              <Dialog title="Queue settings">
+                <Dialog.Body>
+                  <input aria-label="Queue name" defaultValue="" />
+                  {settings && (
+                    <AnnotationQueueSessionViewSettings
+                      {...settings}
+                      disabled={false}
+                    />
+                  )}
+                </Dialog.Body>
+              </Dialog>
+            )}
+          </ConnectedAnnotationQueueSessionViewSettings>
+        )}
+      >
+        {({ openDialogFrom }) => (
+          <button onClick={(event) => openDialogFrom(event.currentTarget)}>
+            Open queue
+          </button>
+        )}
+      </DialogController>
     </LayerProvider>,
   );
 
@@ -121,4 +122,16 @@ it("keeps the queue dialog visible and preserves its draft when opening, dismiss
   );
   fireEvent.click(screen.getByRole("button", { name: "Create view" }));
   expect(screen.getByRole("textbox", { name: "View name" })).toHaveValue("");
+  fireEvent.keyDown(screen.getByRole("dialog", { name: "View editor" }), {
+    key: "Escape",
+  });
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Create view" })).toHaveFocus(),
+  );
+  fireEvent.keyDown(screen.getByRole("dialog", { name: "Queue settings" }), {
+    key: "Escape",
+  });
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Open queue" })).toHaveFocus(),
+  );
 });

@@ -117,6 +117,20 @@ describe("getInternalTracingHandler", () => {
     },
   );
 
+  it("forwards the agent name to published event inputs", async () => {
+    const handler = getInternalTracingHandler(params);
+    handler.recordObservation("AGENT", { ...agent, agentName: "halo" });
+
+    await handler.processTracedEvents();
+
+    expect(publish).toHaveBeenCalledExactlyOnceWith({
+      projectId: params.targetProjectId,
+      eventInputs: [
+        expect.objectContaining({ spanId: agent.id, agentName: "halo" }),
+      ],
+    });
+  });
+
   it("does not publish an empty batch", async () => {
     await getInternalTracingHandler(params).processTracedEvents();
     expect(publish).not.toHaveBeenCalled();

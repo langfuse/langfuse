@@ -12,7 +12,6 @@ import {
   CommandList,
 } from "@/src/components/ui/command";
 import { Popover, PopoverContent } from "@/src/components/ui/popover";
-import { Skeleton } from "@/src/components/ui/skeleton";
 
 type EvaluationRule = {
   id: string;
@@ -128,7 +127,7 @@ export function EvaluationRulePicker<Rule extends EvaluationRule>({
       {children(resolvedOpen)}
       <PopoverContent
         align={align}
-        className="w-(--radix-popover-trigger-width) max-w-[calc(100vw-2rem)] p-0"
+        className="ph-no-capture w-(--radix-popover-trigger-width) max-w-[calc(100vw-2rem)] p-0"
         onWheel={(event) => event.stopPropagation()}
       >
         <Command shouldFilter={onSearchChange === undefined}>
@@ -168,7 +167,7 @@ export function EvaluationRulePicker<Rule extends EvaluationRule>({
             ) : null}
             <CommandGroup heading="Available rules">
               {loading ? (
-                <Skeleton className="m-2 h-16" />
+                <div className="bg-skeleton m-2 h-16 rounded-md" />
               ) : (
                 availableRules.map((rule) => (
                   <CommandItem

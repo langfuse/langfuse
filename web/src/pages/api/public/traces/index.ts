@@ -25,6 +25,8 @@ import {
 } from "@langfuse/shared/src/server";
 import { v4 } from "uuid";
 import { telemetry } from "@/src/features/telemetry";
+import { hasAccess } from "@/src/features/rbac/utils/checkAccess";
+import { recordDroppedPublicFlags } from "@/src/features/traces/server/fns/recordDroppedPublicFlags";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import {
   generateTracesForPublicApi,
@@ -37,6 +39,11 @@ import {
   TRACES_DEPRECATION,
 } from "@/src/features/public-api/server/deprecations";
 import { clampToDataAccessDays } from "@/src/features/entitlements/server/hasEntitlementLimit";
+
+export const config = {
+  api: { bodyParser: { sizeLimit: 1_048_576 } }, // 1 MiB
+};
+
 export default withMiddlewares(
   {
     POST: createAuthedProjectAPIRoute({
@@ -50,7 +57,7 @@ export default withMiddlewares(
       rejectInEventsOnlyMode: true,
       isLegacyTraceWrite: true,
       deprecation: LEGACY_WRITES_DEPRECATION,
-      fn: async ({ body, auth, req, res }) => {
+      fn: async ({ body, auth, ctx, req, res }) => {
         await telemetry();
         const event = {
           id: v4(),
@@ -61,7 +68,21 @@ export default withMiddlewares(
         if (!event.body.id) {
           event.body.id = v4();
         }
+        const { projectId, orgId } = auth.scope;
+        if (
+          event.body.public &&
+          !hasAccess({ ctx, projectId, action: "objects:publish" })
+        ) {
+          event.body.public = undefined;
+          recordDroppedPublicFlags({
+            route: "POST /api/public/traces",
+            count: 1,
+            projectId,
+            orgId,
+          });
+        }
         const result = await processEventBatch([event], auth, {
+          maxInputBytes: config.api.bodyParser.sizeLimit,
           attribution: createIngestionAttribution({
             headers: req.headers,
             authCheck: auth,

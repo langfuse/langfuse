@@ -6,6 +6,8 @@ import { useCaptureGatewayBudgetChange } from "@/src/features/ai-gateway/hooks/u
 import { useGatewayOrganizationBudget } from "@/src/features/ai-gateway/hooks/useGatewayOrganizationBudget";
 import { useSetGatewayOrganizationBudget } from "@/src/features/ai-gateway/hooks/useSetGatewayOrganizationBudget";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
+import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
+import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
 import type { GatewaySpendLimit } from "@/src/features/ai-gateway/types/gatewaySpendLimit";
 
 type GatewayOrganizationBudgetDialogControllerProps = {
@@ -58,6 +60,10 @@ export function GatewayOrganizationBudgetDialogController({
           saveLabel="Save budget"
           removeLabel={organizationBudget ? "Remove budget" : undefined}
           unavailableReason={spendBudgetUnavailableReason}
+          modelsHref={buildGatewayPagePath(
+            organizationId,
+            GATEWAY_PAGE_SLUGS.models,
+          )}
           errorMessage={
             mutation.isError ? (mutation.error?.message ?? "Try again.") : null
           }

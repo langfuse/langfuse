@@ -1,4 +1,4 @@
-import type { McpFeatureModule } from "../registry";
+import type { McpFeatureModule } from "../tools";
 import {
   getV4MigrationDataTool,
   handleGetV4MigrationData,
@@ -6,6 +6,7 @@ import {
 
 export const v4MigrationFeature = {
   name: "v4Migration",
+  toolset: "platform",
   description: "Inspect project-specific Langfuse v4 migration evidence",
   tools: [
     {

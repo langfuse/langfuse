@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { GatewaySpendLimitScope } from "@langfuse/shared";
 
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { toGatewaySpendLimitUpdate } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/fns/toGatewaySpendLimitUpdate";
 import { CreateGatewayApiKeyDialogController } from "@/src/features/ai-gateway/components/CreateGatewayApiKeyDialogController/CreateGatewayApiKeyDialogController";
 import { GatewaySetupGuide } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/GatewaySetupGuide/GatewaySetupGuide";
@@ -66,7 +65,7 @@ export function ConnectedGatewaySetupGuide({
   }, [capture, organizationId]);
 
   if (progress.isPending) {
-    return <Skeleton className="h-64 w-full max-w-3xl" />;
+    return <div className="bg-skeleton h-64 w-full max-w-3xl rounded-md" />;
   }
 
   function finishBudgets({ isSkipped }: { isSkipped: boolean }) {

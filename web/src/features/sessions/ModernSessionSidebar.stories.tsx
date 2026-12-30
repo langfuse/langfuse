@@ -19,6 +19,9 @@ const traces = [
     userId: "user-1",
     observationCount: 2,
     latencyMs: 60_000,
+    totalCost: 0,
+    usageDetails: {},
+    costDetails: {},
     scores: [],
   },
   {
@@ -29,6 +32,9 @@ const traces = [
     userId: "user-1",
     observationCount: 2,
     latencyMs: 60_000,
+    totalCost: 0,
+    usageDetails: {},
+    costDetails: {},
     scores: [],
   },
   {
@@ -39,6 +45,9 @@ const traces = [
     userId: "user-1",
     observationCount: 1,
     latencyMs: 30_000,
+    totalCost: 0,
+    usageDetails: {},
+    costDetails: {},
     scores: [],
   },
 ] satisfies EventSessionTrace[];
@@ -167,6 +176,9 @@ const largeSessionData = Array.from(
             0,
           ) * 1_000,
         ),
+        totalCost: 0,
+        usageDetails: {},
+        costDetails: {},
         scores: [],
       } satisfies EventSessionTrace,
       observations,
@@ -337,6 +349,7 @@ export const FlatObservations = meta.story({
     ...loadedArgs,
     observationLayout: "flat",
     filterControls: undefined,
+    peekTraceId: "turn-1",
   },
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
@@ -344,9 +357,11 @@ export const FlatObservations = meta.story({
       await canvas.findByRole("region", { name: "Session observations" }),
     ).toBeInTheDocument();
     const observation = await canvas.findByText("Compose response");
-    await expect(
-      canvas.getByRole("group", { name: "Answer product question" }),
-    ).toContainElement(observation);
+    const trace = canvas.getByRole("group", {
+      name: "Answer product question",
+    });
+    await expect(trace).toContainElement(observation);
+    await expect(trace).toHaveAttribute("data-peeked", "true");
     await expect(
       canvas.getByText("Answer product question"),
     ).toBeInTheDocument();

@@ -1,0 +1,5 @@
+.mcp-bench/
+node_modules/
+__pycache__/
+/build/
+/jobs/

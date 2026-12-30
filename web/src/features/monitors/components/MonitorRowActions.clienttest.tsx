@@ -2,14 +2,6 @@ import { fireEvent, render, screen } from "@testing-library/react";
 
 import { type Monitor } from "@langfuse/shared/monitors";
 
-vi.mock("@/src/components/deleteButton", () => ({
-  DeleteMonitorButton: (props: { itemId: string }) => (
-    <button type="button" data-testid="delete-monitor">
-      delete {props.itemId}
-    </button>
-  ),
-}));
-
 import { __test } from "./MonitorsTable";
 
 const { MonitorRowActions } = __test;
@@ -31,6 +23,7 @@ describe("MonitorRowActions", () => {
         collapsed={false}
         isStatusPending={false}
         onToggleStatus={onToggleStatus}
+        onDelete={vi.fn()}
       />,
     );
 
@@ -52,6 +45,7 @@ describe("MonitorRowActions", () => {
         collapsed={false}
         isStatusPending={false}
         onToggleStatus={vi.fn()}
+        onDelete={vi.fn()}
       />,
     );
 
@@ -67,6 +61,8 @@ describe("MonitorRowActions", () => {
         collapsed={false}
         isStatusPending={false}
         onToggleStatus={vi.fn()}
+        onDelete={vi.fn()}
+        deleteDisabledReason="You don't have permission to delete this alert."
       />,
     );
 
@@ -83,6 +79,7 @@ describe("MonitorRowActions", () => {
         collapsed={true}
         isStatusPending={false}
         onToggleStatus={vi.fn()}
+        onDelete={vi.fn()}
       />,
     );
 

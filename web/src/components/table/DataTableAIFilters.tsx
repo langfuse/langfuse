@@ -1,11 +1,10 @@
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { useState } from "react";
 import { Button } from "@/src/components/ui/button";
 import { Textarea } from "@/src/components/ui/textarea";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { Info } from "@langfuse/icons";
-import { useQueryProject } from "@/src/features/projects/hooks";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
-import { AIFeaturesDisabledNotice } from "@/src/features/organizations/components/AIFeaturesDisabledNotice";
 import { api, reportNonTrpcError } from "@/src/utils/api";
 import { type FilterState } from "@langfuse/shared";
 
@@ -19,7 +18,6 @@ export function DataTableAIFilters({
   const [aiPrompt, setAiPrompt] = useState("");
   const [aiError, setAiError] = useState<string | null>(null);
   const projectId = useProjectIdFromURL();
-  const { organization } = useQueryProject();
 
   const createFilterMutation =
     api.naturalLanguageFilters.createCompletion.useMutation();
@@ -58,17 +56,6 @@ export function DataTableAIFilters({
     }
   };
 
-  // When AI features are not enabled
-  if (!organization?.aiFeaturesEnabled) {
-    return (
-      <AIFeaturesDisabledNotice organizationId={organization?.id}>
-        AI-powered filters use natural language to generate deterministic
-        filters.
-      </AIFeaturesDisabledNotice>
-    );
-  }
-
-  // When AI features are enabled
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-2">
@@ -110,11 +97,7 @@ export function DataTableAIFilters({
       >
         {createFilterMutation.isPending ? "Loading..." : "Generate"}
       </Button>
-      {aiError && (
-        <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-600">
-          {aiError}
-        </div>
-      )}
+      {aiError && <Banner variant="error">{aiError}</Banner>}
     </div>
   );
 }

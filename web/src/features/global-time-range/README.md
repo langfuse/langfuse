@@ -18,7 +18,7 @@ editor that reads/writes this state.
   writer is `setTimeRange` (explicit pick) → URL + store default.
 - `resolveTimeRange` / `rangeToString` / `rangeFromString` — pure encoding +
   XOR resolution, in `@/src/utils/date-range-utils.ts` (co-located with the
-  other range utilities); covered by `date-range-utils.clienttest.ts`.
+  other range utilities); covered by `date-range-utils.unit.test.ts`.
 
 Consumers don't use these directly: `useDashboardDateRange` and
 `useTableDateRange` (in `@/src/hooks/`) are thin per-view delegators that pass

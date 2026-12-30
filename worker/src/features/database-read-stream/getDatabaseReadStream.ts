@@ -29,6 +29,7 @@ import {
   getScoresForTraces,
   getDatasetItems,
   getAuditLogsForExport,
+  toAuditLogExportRow,
   storableTraceSessionIds,
   type PreferredClickhouseService,
 } from "@langfuse/shared/src/server";
@@ -49,7 +50,7 @@ const tableNameToTimeFilterColumn: Record<BatchTableNames, string> = {
   events: "startTime",
   datasets: "createdAt",
   dataset_run_items: "createdAt",
-  dataset_items: "createdAt", // TODO: flip to validFrom once we write in new format
+  dataset_items: "validFrom",
   audit_logs: "createdAt",
 };
 const tableNameToTimeFilterColumnCh: Record<BatchTableNames, string> = {
@@ -60,7 +61,7 @@ const tableNameToTimeFilterColumnCh: Record<BatchTableNames, string> = {
   events: "startTime",
   datasets: "createdAt",
   dataset_run_items: "createdAt",
-  dataset_items: "createdAt",
+  dataset_items: "validFrom",
   audit_logs: "createdAt",
 };
 const isGenerationTimestampFilter = (
@@ -743,32 +744,7 @@ export const getDatabaseReadStreamPaginated = async ({
           const last = auditLogs.at(-1);
           if (last) after = { timestamp: last.timestamp, id: last.id };
 
-          return auditLogs.map((log) => ({
-            id: log.id,
-            createdAt: log.timestamp,
-            eventKind: log.eventKind,
-            outcome: log.outcome,
-            outcomeReason: log.outcomeReason,
-            type: log.actorType,
-            apiKeyId: log.apiKeyId,
-            userId: log.userId,
-            actorName: log.actorName,
-            actorEmail: log.actorEmail,
-            orgId: log.orgId,
-            userOrgRole: log.userOrgRole,
-            projectId: log.projectId,
-            userProjectRole: log.userProjectRole,
-            resourceType: log.resourceType,
-            resourceId: log.resourceId,
-            resourceRefs: log.resourceRefs,
-            action: log.action,
-            surface: log.surface,
-            route: log.route,
-            params: log.params,
-            resultCount: log.resultCount,
-            before: log.before,
-            after: log.after,
-          }));
+          return auditLogs.map(toAuditLogExportRow);
         },
         pageSize,
         rowLimit,

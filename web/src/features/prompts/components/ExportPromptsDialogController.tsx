@@ -4,7 +4,7 @@ import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { RadioGroup } from "@/src/components/design-system/RadioGroup/RadioGroup";
-import { isPromptExportLimitFailure } from "@/src/features/prompts/fns/promptExportLimit";
+import { isPromptExportLimitFailure } from "@/src/features/prompts/fns/isPromptExportLimitFailure";
 import { showToast } from "@/src/features/notifications/showToast";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import {
@@ -58,7 +58,7 @@ function ExportModeField({
 
   return (
     <fieldset className="flex flex-col gap-2" disabled={disabled}>
-      <legend className="text-sm font-medium">What to export</legend>
+      <legend className="text-sm font-bold">What to export</legend>
       <RadioGroup
         value={mode}
         onValueChange={(value) => {

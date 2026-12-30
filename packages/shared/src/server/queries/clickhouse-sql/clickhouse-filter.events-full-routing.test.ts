@@ -4,13 +4,13 @@ import {
   BooleanObjectFilter,
   FilterList,
   filtersRequireEventsFull,
-  metadataFilterCanPruneEventsFull,
   NullFilter,
   NumberObjectFilter,
   StringFilter,
   StringObjectFilter,
 } from "./clickhouse-filter";
-import { metadataFilterIsEventsCoreSafe } from "./events-core-truncation";
+import { metadataFilterCanPruneEventsFull } from "../../clickhouse/eventsFullPruning";
+import { metadataFilterIsEventsCoreSafe } from "../../clickhouse/eventsCoreTruncation";
 import { createFilterFromFilterState } from "./factory";
 import { experimentItemsTableNativeUiColumnDefinitions } from "../../tableMappings/mapExperimentItemsTable";
 import { eventsTableUiColumnDefinitions } from "../../tableMappings/mapEventsTable";

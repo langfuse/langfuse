@@ -6,6 +6,7 @@ import { ArrowUpRight } from "@langfuse/icons";
 import * as z from "zod";
 
 import { Button } from "@/src/components/ui/button";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import {
   Dialog,
   DialogBody,
@@ -59,6 +60,10 @@ export const CreateOrEditLLMToolDialog: React.FC<CreateOrEditLLMToolDialog> = (
   props,
 ) => {
   const { projectId, onSave, existingLlmTool, open, onOpenChange } = props;
+  const canManageTools = useHasProjectAccess({
+    projectId,
+    scope: "llmTools:CUD",
+  });
 
   const utils = api.useUtils();
   const createLlmTool = api.llmTools.create.useMutation();
@@ -95,6 +100,8 @@ export const CreateOrEditLLMToolDialog: React.FC<CreateOrEditLLMToolDialog> = (
   }, [existingLlmTool, form, props.defaultValues]);
 
   async function onSubmit(values: FormValues) {
+    if (!canManageTools) return;
+
     let result;
     if (existingLlmTool) {
       result = await updateLlmTool.mutateAsync({
@@ -120,7 +127,7 @@ export const CreateOrEditLLMToolDialog: React.FC<CreateOrEditLLMToolDialog> = (
   }
 
   async function handleDelete() {
-    if (!existingLlmTool) return;
+    if (!canManageTools || !existingLlmTool) return;
 
     await deleteLlmTool.mutateAsync({
       id: existingLlmTool.id,
@@ -269,11 +276,17 @@ export const CreateOrEditLLMToolDialog: React.FC<CreateOrEditLLMToolDialog> = (
                   Note: Changes to tools are reflected to all members of this
                   project.
                 </p>
+                {!canManageTools && (
+                  <p className="text-muted-foreground text-xs">
+                    You don&apos;t have permission to manage project tools.
+                  </p>
+                )}
                 <div className="flex items-center justify-between gap-2">
                   {existingLlmTool && (
                     <Button
                       type="button"
                       variant="destructive"
+                      disabled={!canManageTools}
                       onClick={handleDelete}
                       className="mr-auto"
                     >
@@ -287,7 +300,9 @@ export const CreateOrEditLLMToolDialog: React.FC<CreateOrEditLLMToolDialog> = (
                   >
                     Cancel
                   </Button>
-                  <Button type="submit">Save</Button>
+                  <Button type="submit" disabled={!canManageTools}>
+                    Save
+                  </Button>
                 </div>
               </div>
             </DialogFooter>

@@ -5,11 +5,10 @@
  * - Conditional virtualization based on `virtualized` prop
  * - Customizable columns with render functions
  * - Expandable rows (controlled/uncontrolled)
- * - Sticky header support
  * - Row prefix support (for tree indentation)
  */
 
-import { useState, useMemo, useRef, useCallback, useEffect } from "react";
+import { useState, useRef, useCallback } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { type JSONTableViewProps } from "./json-table-view-types";
 import { JSONTableViewHeader } from "./JSONTableViewHeader";
@@ -26,17 +25,13 @@ export function JSONTableView<T>({
   items,
   columns,
   getItemKey,
-  expandable = false,
   renderExpanded,
   expandedKeys: controlledExpandedKeys,
   onExpandedKeysChange,
   virtualized = false,
   collapsedRowHeight = DEFAULT_COLLAPSED_ROW_HEIGHT,
   expandedRowHeight = DEFAULT_EXPANDED_ROW_HEIGHT,
-  stickyHeaderContent,
-  onVisibleItemsChange,
   renderRowPrefix,
-  overscan = 100,
 }: JSONTableViewProps<T>) {
   // Internal expand state (uncontrolled mode)
   const [internalExpandedKeys, setInternalExpandedKeys] = useState<Set<string>>(
@@ -51,10 +46,6 @@ export function JSONTableView<T>({
 
   // Refs for scroll containers
   const parentRef = useRef<HTMLDivElement>(null);
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
-
-  // Track scroll position for non-virtualized sticky header
-  const [scrollTopIndex, setScrollTopIndex] = useState(0);
 
   // Toggle expand/collapse for a row
   const handleToggle = useCallback(
@@ -94,7 +85,7 @@ export function JSONTableView<T>({
     count: virtualized ? items.length : 0,
     getScrollElement: () => parentRef.current,
     estimateSize,
-    overscan: overscan,
+    overscan: 100,
     measureElement:
       typeof window !== "undefined"
         ? (element) => element.getBoundingClientRect().height
@@ -102,73 +93,13 @@ export function JSONTableView<T>({
     enabled: virtualized,
   });
 
-  // Track topmost visible item for sticky header (virtualized mode)
-  const virtualizedTopmostIndex = useMemo(() => {
-    if (!virtualized) return 0;
-    const virtualItems = rowVirtualizer.getVirtualItems();
-    return virtualItems[0]?.index ?? 0;
-  }, [virtualized, rowVirtualizer]);
-
-  // Track scroll position for non-virtualized sticky header
-  useEffect(() => {
-    if (virtualized || !scrollContainerRef.current) return;
-
-    const container = scrollContainerRef.current;
-    const handleScroll = () => {
-      const rows = container.querySelectorAll("[data-row-index]");
-
-      for (const row of rows) {
-        const rect = row.getBoundingClientRect();
-        const containerRect = container.getBoundingClientRect();
-        const relativeTop = rect.top - containerRect.top;
-
-        if (relativeTop >= -rect.height / 2) {
-          const index = parseInt(row.getAttribute("data-row-index") ?? "0", 10);
-          setScrollTopIndex(index);
-          break;
-        }
-      }
-    };
-
-    container.addEventListener("scroll", handleScroll);
-    return () => container.removeEventListener("scroll", handleScroll);
-  }, [virtualized]);
-
-  // Compute topmost item and index
-  const topmostIndex = virtualized ? virtualizedTopmostIndex : scrollTopIndex;
-  const topmostItem = items[topmostIndex] ?? null;
-
-  // Notify about visible items changes (for viewport-based prefetching)
-  useEffect(() => {
-    if (!virtualized || !onVisibleItemsChange) return;
-
-    const virtualItems = rowVirtualizer.getVirtualItems();
-    const visibleItems = virtualItems
-      .map((vi) => items[vi.index])
-      .filter((item): item is T => item !== undefined);
-
-    if (visibleItems.length > 0) {
-      onVisibleItemsChange(visibleItems);
-    }
-  }, [virtualized, rowVirtualizer, items, onVisibleItemsChange]);
-
   // Check if we have items
   const hasItems = items.length > 0;
-  const hasExpandIcon = expandable;
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden">
-      {/* Sticky header showing topmost visible item */}
-      {hasItems && stickyHeaderContent && (
-        <div className="shrink-0">
-          {stickyHeaderContent(topmostItem, topmostIndex)}
-        </div>
-      )}
-
       {/* Table header with column labels */}
-      {hasItems && (
-        <JSONTableViewHeader columns={columns} hasExpandIcon={hasExpandIcon} />
-      )}
+      {hasItems && <JSONTableViewHeader columns={columns} hasExpandIcon />}
 
       {/* Virtualized list */}
       {hasItems && virtualized && (
@@ -206,7 +137,7 @@ export function JSONTableView<T>({
                     index={virtualRow.index}
                     columns={columns}
                     isExpanded={isExpanded}
-                    expandable={expandable}
+                    expandable
                     onToggle={() => handleToggle(key)}
                     renderExpanded={renderExpanded}
                     renderRowPrefix={renderRowPrefix}
@@ -220,7 +151,7 @@ export function JSONTableView<T>({
 
       {/* Non-virtualized list */}
       {hasItems && !virtualized && (
-        <div ref={scrollContainerRef} className="flex-1 overflow-y-auto">
+        <div className="flex-1 overflow-y-auto">
           {items.map((item, index) => {
             const key = getItemKey(item);
             const isExpanded = expandedKeys.has(key);
@@ -233,7 +164,7 @@ export function JSONTableView<T>({
                   index={index}
                   columns={columns}
                   isExpanded={isExpanded}
-                  expandable={expandable}
+                  expandable
                   onToggle={() => handleToggle(key)}
                   renderExpanded={renderExpanded}
                   renderRowPrefix={renderRowPrefix}

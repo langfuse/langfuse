@@ -487,6 +487,8 @@ describe("dashboard v1 vs v2 consistency", () => {
         {
           id: orgId,
           role: "OWNER",
+          // No history limit, so the fixed-date fixtures aren't cut to Hobby's 30 days.
+          plan: "cloud:pro",
           aiTelemetryEnabled: true,
           projects: [{ id: projectId, role: "ADMIN", hasTraces: true }],
         },

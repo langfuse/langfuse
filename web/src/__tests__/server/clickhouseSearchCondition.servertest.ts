@@ -1,13 +1,15 @@
 import { env } from "@/src/env.mjs";
 import { InvalidRequestError, type TracingSearchType } from "@langfuse/shared";
 import {
-  clickhouseSearchCondition,
   createEvent,
   createEventsCh,
-  eventSearchCondition,
   getObservationsWithModelDataFromEventsTable,
   queryClickhouse,
 } from "@langfuse/shared/src/server";
+import {
+  clickhouseSearchCondition,
+  eventSearchCondition,
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import { randomUUID } from "crypto";
 
 const maybeEventsTable =

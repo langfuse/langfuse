@@ -7,10 +7,10 @@ const meta = preview.meta({ component: EvaluatorSetupFooterView });
 
 export const Default = meta.story({
   args: {
-    mode: "create",
     closeLabel: "Close",
     saveLabel: "Create evaluator",
     isSaving: false,
+    isSaved: false,
     saveDisabled: false,
     disabledReason: null,
     onClose: fn(),
@@ -20,11 +20,24 @@ export const Default = meta.story({
 
 export const Editing = meta.story({
   args: {
-    mode: "edit",
     closeLabel: "Close",
     saveLabel: "Save changes",
     isSaving: false,
+    isSaved: false,
     saveDisabled: false,
+    disabledReason: null,
+    onClose: fn(),
+    onSave: fn(),
+  },
+});
+
+export const Saved = meta.story({
+  args: {
+    closeLabel: "Close",
+    saveLabel: "Saved",
+    isSaving: false,
+    isSaved: true,
+    saveDisabled: true,
     disabledReason: null,
     onClose: fn(),
     onSave: fn(),
@@ -33,10 +46,10 @@ export const Editing = meta.story({
 
 export const Disabled = meta.story({
   args: {
-    mode: "create",
     closeLabel: "Close",
     saveLabel: "Create evaluator",
     isSaving: false,
+    isSaved: false,
     saveDisabled: true,
     disabledReason: "Add an evaluator name before saving.",
     onClose: fn(),

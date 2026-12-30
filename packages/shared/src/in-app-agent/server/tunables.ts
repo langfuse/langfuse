@@ -13,11 +13,16 @@ export const IN_APP_AGENT_QUEUE_TIMEOUT_MS = 5 * 60_000;
  */
 export const IN_APP_AGENT_RUN_MAX_DURATION_MS = 15 * 60_000;
 
+export const HALO_AUTOMATION_RUN_MAX_DURATION_MS = 10 * 60_000;
+
 /** AWAITING_APPROVAL parked longer than this expires (approval_expired) on read. */
 export const IN_APP_AGENT_APPROVAL_TTL_MS = 24 * 60 * 60_000;
 
 /**
  * Sequential model calls (Mastra `maxSteps`) allowed in one turn. Shared so
  * wrap-up, truncation detection, and the Agent constructor cannot drift.
+ * A turn that outlasts `IN_APP_AGENT_RUN_MAX_DURATION_MS` (or, for automations,
+ * `HALO_AUTOMATION_RUN_MAX_DURATION_MS`) is fenced before the last-step wrap-up
+ * runs, so raise them together if steps get slower.
  */
-export const IN_APP_AGENT_MAX_STEPS = 20;
+export const IN_APP_AGENT_MAX_STEPS = 40;

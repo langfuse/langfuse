@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import {
   createServer,
   type IncomingMessage,
@@ -103,6 +103,10 @@ async function syncToolCallFiles(toolCallFiles: unknown, requestId: string) {
     const filePath = resolveSandboxPath(file.path);
     await mkdir(path.dirname(filePath), { recursive: true });
     await writeFile(filePath, file.content, "utf8");
+    if (file.mtimeMs !== undefined) {
+      const mtime = new Date(file.mtimeMs);
+      await utimes(filePath, mtime, mtime);
+    }
   }
 }
 
@@ -327,7 +331,7 @@ function runCommand(
     startedAt: string;
     completedAt: string;
   }>((resolve, reject) => {
-    const child = spawn("sh", ["-lc", command], {
+    const child = spawn("bash", ["-lc", command], {
       cwd: WORKSPACE_ROOT,
       detached: true,
     });

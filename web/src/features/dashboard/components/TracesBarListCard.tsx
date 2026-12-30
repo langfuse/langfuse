@@ -1,22 +1,21 @@
-/* eslint-disable @repo/no-style-props */
+import { useState } from "react";
 import { type FilterState } from "@langfuse/shared";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
-import { compactNumberFormatter } from "@/src/utils/numbers";
-import { type QueryType, type ViewVersion } from "@langfuse/shared/query";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { type ViewVersion } from "@langfuse/shared/query";
 import { formatMetric } from "@/src/features/widgets/chart-library/utils";
 import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCard";
 import { type DataPoint } from "@/src/features/widgets/chart-library/chart-props";
 import { traceViewQuery } from "@/src/features/dashboard/lib/dashboard-utils";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
-import { cn } from "@/src/utils/tailwind";
-
+import { formatDashboardQueryError } from "@/src/features/dashboard/lib/formatDashboardError";
 // Cap on bars fetched and rendered; the top list scrolls within the tile when
 // they don't all fit.
 const MAX_BARS = 20;
 
 export const TracesBarListCard = ({
   actions,
-  className,
+  fillHeight = false,
   projectId,
   globalFilterState,
   fromTimestamp,
@@ -26,7 +25,8 @@ export const TracesBarListCard = ({
   schedulerId,
 }: {
   actions?: DataCardActions;
-  className?: string;
+  /** When true, the card fills the grid cell height (home preset `h-full` layout). */
+  fillHeight?: boolean;
   projectId: string;
   globalFilterState: FilterState;
   fromTimestamp: Date;
@@ -38,16 +38,20 @@ export const TracesBarListCard = ({
   const isV2 = metricsVersion === "v2";
   const traceNameField = isV2 ? "traceName" : "name";
   const countField = isV2 ? "uniq_traceId" : "count_count";
+  const [retryCount, setRetryCount] = useState(0);
 
   // Total traces query using executeQuery
-  const totalTracesQuery: QueryType = {
-    ...traceViewQuery({ metricsVersion, globalFilterState }),
-    dimensions: [],
-    timeDimension: null,
-    fromTimestamp: fromTimestamp.toISOString(),
-    toTimestamp: toTimestamp.toISOString(),
-    orderBy: null,
-  };
+  const totalTracesQuery = traceViewQuery({
+    metricsVersion,
+    globalFilterState,
+    query: {
+      dimensions: [],
+      timeDimension: null,
+      fromTimestamp: fromTimestamp.toISOString(),
+      toTimestamp: toTimestamp.toISOString(),
+      orderBy: null,
+    },
+  });
 
   const totalTraces = useScheduledDashboardExecuteQuery(
     {
@@ -61,25 +65,27 @@ export const TracesBarListCard = ({
           skipBatch: true,
         },
       },
+      meta: { silentAllErrors: true },
+      refreshKey: retryCount,
       queryId: `${schedulerId ?? "home:traces"}:total`,
       enabled: !isLoading,
     },
   );
 
   // Traces grouped by name query using executeQuery
-  const tracesQuery: QueryType = {
-    ...traceViewQuery({
-      metricsVersion,
-      globalFilterState,
-      groupedByName: true,
-    }),
-    dimensions: [{ field: traceNameField }],
-    timeDimension: null,
-    fromTimestamp: fromTimestamp.toISOString(),
-    toTimestamp: toTimestamp.toISOString(),
-    orderBy: [{ field: countField, direction: "desc" }],
-    chartConfig: { type: "table", row_limit: MAX_BARS },
-  };
+  const tracesQuery = traceViewQuery({
+    metricsVersion,
+    globalFilterState,
+    groupedByName: true,
+    query: {
+      dimensions: [],
+      timeDimension: null,
+      fromTimestamp: fromTimestamp.toISOString(),
+      toTimestamp: toTimestamp.toISOString(),
+      orderBy: [{ field: countField, direction: "desc" }],
+      chartConfig: { type: "table", row_limit: MAX_BARS },
+    },
+  });
 
   const traces = useScheduledDashboardExecuteQuery(
     {
@@ -93,6 +99,8 @@ export const TracesBarListCard = ({
           skipBatch: true,
         },
       },
+      meta: { silentAllErrors: true },
+      refreshKey: retryCount,
       queryId: `${schedulerId ?? "home:traces"}:grouped`,
       enabled: !isLoading,
     },
@@ -110,7 +118,7 @@ export const TracesBarListCard = ({
     }) ?? [];
 
   return (
-    <div className={cn(className, "h-full")}>
+    <div className={fillHeight ? "h-full" : "min-h-full"}>
       <WidgetChartCard
         chartType="HORIZONTAL_BAR"
         actions={actions}
@@ -119,6 +127,19 @@ export const TracesBarListCard = ({
         content={(() => {
           if (isLoading || traces.isPending || totalTraces.isPending)
             return { type: "loading", progress: { type: "spinner" } };
+          const hasTracesError = traces.isError && !traces.data;
+          const hasTotalError = totalTraces.isError && !totalTraces.data;
+          if (hasTracesError || hasTotalError)
+            return {
+              type: "error",
+              title: "Couldn't load this chart",
+              message: formatDashboardQueryError(
+                hasTracesError
+                  ? (traces.errorCause ?? traces.error)
+                  : (totalTraces.errorCause ?? totalTraces.error),
+              ),
+              onRetry: () => setRetryCount((c) => c + 1),
+            };
           if (transformedTraces.length === 0)
             return {
               type: "empty",
@@ -129,10 +150,11 @@ export const TracesBarListCard = ({
           return undefined;
         })()}
         metric={{
-          value: compactNumberFormatter(
+          value: formatNumber(
             totalTraces.data?.[0]?.[countField]
               ? Number(totalTraces.data[0][countField])
               : 0,
+            { notation: "compact" },
           ),
           description: "Total traces tracked",
         }}

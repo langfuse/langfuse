@@ -50,14 +50,14 @@ export const [getExternalMediaStorageTool, handleGetExternalMediaStorage] =
         fn: async () =>
           getService(context).service.getConfiguration(context.projectId),
       }),
-    readOnlyHint: true,
+    annotations: { readOnlyHint: true },
   });
 
 export const [
   configureExternalMediaStorageTool,
   handleConfigureExternalMediaStorage,
 ] = defineTool({
-  name: "configureExternalMediaStorage",
+  name: "configureMediaStorage",
   description:
     "Create or update the S3 external media storage configuration for the current project. Leave secretAccessKey empty to retain the saved secret; it is required again when type, endpoint, bucketName, or accessKeyId changes.",
   action: "integrations:CRUD",
@@ -106,7 +106,7 @@ export const [
         return { success: true };
       },
     }),
-  destructiveHint: true,
+  annotations: { destructiveHint: true },
 });
 
 export const [testExternalMediaStorageTool, handleTestExternalMediaStorage] =
@@ -127,5 +127,5 @@ export const [testExternalMediaStorageTool, handleTestExternalMediaStorage] =
             uri: input.uri,
           }),
       }),
-    readOnlyHint: true,
+    annotations: { readOnlyHint: true },
   });

@@ -4,8 +4,15 @@ import { Card } from "@/src/components/ui/card";
 import { BlobStorageExportMode } from "@langfuse/shared";
 import { type RouterOutputs } from "@/src/utils/api";
 
-type BlobStorageIntegrationConfig = NonNullable<
-  RouterOutputs["blobStorageIntegration"]["get"]["config"]
+// The status fields the section shows.
+type BlobStorageIntegrationConfig = Pick<
+  NonNullable<RouterOutputs["blobStorageIntegration"]["get"]["config"]>,
+  | "lastError"
+  | "lastErrorAt"
+  | "lastSyncAt"
+  | "nextSyncAt"
+  | "exportMode"
+  | "exportStartDate"
 >;
 
 const EXPORT_MODE_LABELS: Record<BlobStorageExportMode, string> = {
@@ -25,7 +32,7 @@ export const BlobStorageStatusSection = ({
       {config.lastError && (
         <div className="mb-4">
           <Banner variant="error" title="Last export failed">
-            {config.lastError}
+            <span className="ph-no-capture">{config.lastError}</span>
             {config.lastErrorAt && (
               <>
                 <br />

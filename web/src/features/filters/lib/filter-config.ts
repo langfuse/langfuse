@@ -1,5 +1,6 @@
 import type React from "react";
-import type { ColumnDefinition, FilterState } from "@langfuse/shared";
+import type { UiColumnDefinition, FilterState } from "@langfuse/shared";
+import { isNumericMetadataFilter } from "@langfuse/shared/query";
 
 interface BaseFacet {
   column: string;
@@ -88,14 +89,11 @@ export type FilterStateMigration = (filters: FilterState) => FilterState;
  * `filter` param, so a shared link would otherwise fail the whole table.
  */
 export const dropNumericMetadataFilters: FilterStateMigration = (filters) =>
-  filters.filter(
-    (filter) =>
-      !(filter.column === "metadata" && filter.type === "numberObject"),
-  );
+  filters.filter((filter) => !isNumericMetadataFilter(filter));
 
 export interface FilterConfig {
   tableName: string;
-  columnDefinitions: ColumnDefinition[];
+  columnDefinitions: UiColumnDefinition[];
   defaultExpanded?: string[];
   defaultSidebarCollapsed?: boolean;
   facets: Facet[];

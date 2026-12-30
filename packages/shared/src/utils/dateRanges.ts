@@ -97,8 +97,10 @@ export const TIME_RANGES = {
 export type TimeRangePresets = Exclude<keyof typeof TIME_RANGES, "custom">;
 
 export const TABLE_AGGREGATION_OPTIONS = [
+  "last5Minutes",
   "last30Minutes",
   "last1Hour",
+  "last3Hours",
   "last6Hours",
   "last1Day",
   "last3Days",
@@ -106,6 +108,7 @@ export const TABLE_AGGREGATION_OPTIONS = [
   "last14Days",
   "last30Days",
   "last90Days",
+  "last1Year",
 ] as const;
 
 export type TableDateRangeAggregationOption =

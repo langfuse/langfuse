@@ -61,9 +61,9 @@ export default function TemplatesPage() {
                 }
               >
                 {hasWriteAccess ? (
-                  <Plus size="base" color="default" __rawClassName="mr-2" />
+                  <Plus size="base" color="inherit" __rawClassName="mr-2" />
                 ) : (
-                  <Lock size="base" color="default" __rawClassName="mr-2" />
+                  <Lock size="base" color="inherit" __rawClassName="mr-2" />
                 )}
                 Custom Evaluator
               </Link>

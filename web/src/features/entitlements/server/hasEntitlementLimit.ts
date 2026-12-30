@@ -1,10 +1,10 @@
 import {
   entitlementAccess,
+  ForbiddenError,
   type EntitlementLimit,
   type Plan,
 } from "@langfuse/shared";
 import { organizationMemberLimitMessage } from "@/src/features/entitlements/constants/organizationMemberLimitMessage";
-import { TRPCError } from "@trpc/server";
 import { type Session } from "next-auth";
 
 type HasEntitlementLimitParams = {
@@ -99,6 +99,9 @@ const isWithinEntitlementLimit = (
   return p.currentUsage < limit;
 };
 
+/** A 403 that callers can tell apart from an access check's. */
+export class EntitlementLimitExceededError extends ForbiddenError {}
+
 /**
  * Throws if usage exceeds the entitlement limit
  */
@@ -107,13 +110,11 @@ export const throwIfExceedsLimit = (
 ) => {
   if (!isWithinEntitlementLimit(p)) {
     const limit = hasEntitlementLimit(p);
-    throw new TRPCError({
-      code: "FORBIDDEN",
-      message:
-        p.entitlementLimit === "organization-member-count" &&
+    throw new EntitlementLimitExceededError(
+      p.entitlementLimit === "organization-member-count" &&
         typeof limit === "number"
-          ? organizationMemberLimitMessage(p.currentUsage, limit)
-          : `Usage (${p.currentUsage}) exceeds the limit (${limit}) for entitlement: ${p.entitlementLimit}`,
-    });
+        ? organizationMemberLimitMessage(p.currentUsage, limit)
+        : `Usage (${p.currentUsage}) exceeds the limit (${limit}) for entitlement: ${p.entitlementLimit}`,
+    );
   }
 };

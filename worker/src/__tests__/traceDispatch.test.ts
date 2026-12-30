@@ -30,27 +30,27 @@ import {
 import * as shared from "@langfuse/shared/src/server";
 import { prisma } from "@langfuse/shared/src/db";
 import { env } from "../env";
-import { TraceDispatchMetricsRunner } from "../features/traceDispatch/TraceDispatchMetricsRunner";
-import { getTraceDispatchShard } from "../features/traceDispatch/traceReadiness";
-import { TraceDispatcher } from "../features/traceDispatch/traceDispatcher";
+import { TraceDispatchMetricsRunner } from "../features/eventsDispatch/trace/metricsRunner";
 import {
   ACKNOWLEDGE_RECORDING_SCRIPT,
+  HYDRATE_RECORDING_SCRIPT,
+} from "../features/eventsDispatch/readiness";
+import { TraceDispatcher } from "../features/eventsDispatch/trace/dispatcher";
+import {
   getRecordingBoundsKey,
   getRecordingKeys,
   getRecordingTag,
-  HYDRATE_RECORDING_SCRIPT,
+  getTraceDispatchShard,
   recordTraceActivity,
   seedTraceDispatch,
-} from "../features/traceDispatch/traceRuleRecording";
-import {
-  isTraceDispatchSampled,
-  resolveTraceDispatchSamplingRate,
-} from "../features/traceDispatch/traceDispatchSampling";
+} from "../features/eventsDispatch/trace/recording";
+import { isDispatchSampled } from "../features/evaluation/deterministicSampling";
+import { resolveTraceDispatchSamplingRate } from "../features/eventsDispatch/trace/sampling";
 import {
   prepareLocalityPartials,
   selectDispatchBatches,
   type PendingTrace,
-} from "../features/traceDispatch/dispatchBatchSelection";
+} from "../features/eventsDispatch/trace/batchSelection";
 import {
   getTopicsProcessingSampling,
   isTopicsProcessingActive,
@@ -79,7 +79,6 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
 const topicsProjects = vi.hoisted(() => new Set<string>());
 vi.mock("@langfuse/shared/topics/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@langfuse/shared/topics/server")>()),
-  isTopicsProjectEnabled: (projectId: string) => topicsProjects.has(projectId),
   isTopicsProcessingActive: vi.fn(async (projectId: string) =>
     topicsProjects.has(projectId),
   ),
@@ -122,6 +121,7 @@ vi.mock("../features/evaluation/fetchEvalRules", () => ({
   fetchEvalRules: vi.fn().mockResolvedValue({
     observationRules: [],
     traceTranscriptRules: [],
+    sessionTranscriptRules: [],
   }),
 }));
 
@@ -1752,6 +1752,7 @@ describe("trace micro-batch scheduling with Redis", () => {
       await recordActivity(projectId, [matched("uncached")]);
       expect(JSON.parse((await connection.get(cacheKey))!)).toEqual({
         traceIdleMs: null,
+        sessionIdleMs: null,
       });
       const ttl = await connection.ttl(cacheKey);
       expect(ttl).toBeGreaterThan(0);
@@ -1761,6 +1762,7 @@ describe("trace micro-batch scheduling with Redis", () => {
       });
       expect(JSON.parse((await connection.get(cacheKey))!)).toEqual({
         traceIdleMs: 300_000,
+        sessionIdleMs: null,
       });
       await recordActivity(projectId, [matched("saved")]);
       const offset =
@@ -1826,6 +1828,7 @@ describe("trace micro-batch scheduling with Redis", () => {
 
       expect(await shared.getTracingReadinessSettings(projectId)).toEqual({
         traceIdleMs: 300_000,
+        sessionIdleMs: null,
       });
     } finally {
       await prisma.organization.delete({ where: { id: orgId } });
@@ -1850,9 +1853,11 @@ describe("trace micro-batch scheduling with Redis", () => {
 
       expect(await shared.getTracingReadinessSettings(projectId)).toEqual({
         traceIdleMs: null,
+        sessionIdleMs: null,
       });
       expect(JSON.parse((await connection.get(cacheKey))!)).toEqual({
         traceIdleMs: null,
+        sessionIdleMs: null,
       });
     } finally {
       await prisma.organization.delete({ where: { id: orgId } });
@@ -1880,20 +1885,13 @@ describe("trace micro-batch scheduling with Redis", () => {
     expect(offset).toBeLessThan(610_000);
   });
 
-  it("does not dispatch or sample metrics on self-hosted deployments even with trace dispatch enabled", async () => {
+  it("dispatches on self-hosted deployments with events dispatch enabled", async () => {
     await recordActivity("project", [matched("trace")]);
     await makeDue("project", "trace");
     env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
-    const evaluate = vi.spyOn(client(), "eval");
-    const evaluateCached = vi.spyOn(client(), "evalsha");
-    const lock = vi.spyOn(client(), "set");
     await runner()["execute"]();
-    await new TraceDispatchMetricsRunner()["execute"]();
-    expect(evaluate).not.toHaveBeenCalled();
-    expect(evaluateCached).not.toHaveBeenCalled();
-    expect(lock).not.toHaveBeenCalled();
-    expect(await client().hlen(recordingKeys.pending)).toBe(1);
-    expect(await queue.count()).toBe(0);
+    expect(await client().hlen(recordingKeys.pending)).toBe(0);
+    expect(await queue.count()).toBe(1);
   });
 
   it("admits a stable trace-ID sample at the Topics rule's rate", async () => {
@@ -1914,19 +1912,27 @@ describe("trace micro-batch scheduling with Redis", () => {
       const samplingRate = await resolveTraceDispatchSamplingRate("project");
       expect(samplingRate).toBe(rate);
       const selected = traceIds.filter((traceId) =>
-        isTraceDispatchSampled(traceId, samplingRate),
+        isDispatchSampled(traceId, samplingRate),
       );
       expect(selected).toHaveLength(expectedCount);
       expect(selected).toEqual(expect.arrayContaining(previous));
       previous = selected;
     }
-    // An unreadable gate falls back to the Topics allowlist.
+    // An unreadable gate admits nothing.
     vi.mocked(getTopicsProcessingSampling).mockRejectedValueOnce(
       new Error("postgres down"),
     );
-    expect(await resolveTraceDispatchSamplingRate("project")).toBe(1);
+    expect(await resolveTraceDispatchSamplingRate("project")).toBe(0);
     expect(recordIncrement).toHaveBeenCalledWith(
       "langfuse.trace_dispatch.topics_gate_failures",
+      1,
+    );
+    vi.spyOn(shared, "getTraceEvalsProcessingSampling").mockRejectedValueOnce(
+      new Error("postgres down"),
+    );
+    expect(await resolveTraceDispatchSamplingRate("other-project")).toBe(0);
+    expect(recordIncrement).toHaveBeenCalledWith(
+      "langfuse.trace_dispatch.trace_evals_gate_failures",
       1,
     );
     // Nothing is admitted without events dispatch.

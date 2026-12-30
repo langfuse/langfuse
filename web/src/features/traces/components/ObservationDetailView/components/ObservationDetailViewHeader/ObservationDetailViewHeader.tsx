@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { useRouter } from "next/router";
 import { UpsertModelFormDialogController } from "@/src/features/models/components/UpsertModelFormDialog/UpsertModelFormDialogController";
 import {
   type ObservationType,
@@ -17,6 +18,7 @@ import {
 } from "@langfuse/icons";
 import {
   ObservabilityEntityDetailHeader,
+  type EntityDetailHeaderAction,
   type HeaderMetric,
 } from "@/src/components/ObservabilityEntityDetailHeader/ObservabilityEntityDetailHeader";
 import { type ObservationReturnTypeWithMetadata } from "@/src/server/api/routers/traces";
@@ -25,12 +27,19 @@ import {
   type MetadataDomainClient,
 } from "@/src/utils/clientSideDomainTypes";
 import { useTraceData } from "@/src/features/traces/contexts/TraceDataProvider";
+import { useCanViewAgents } from "@/src/features/agents/hooks/useCanViewAgents";
+import { readAgentNameLabels } from "@/src/features/agents/lib/nativeAgentReads";
+import { agentObservationPeriod } from "@/src/features/agents/lib/agentLinks";
+import { SampleBadge } from "@/src/features/traces/components/SampleBadge";
+import { useTracePresentation } from "@/src/features/traces/contexts/TracePresentationProvider";
 import { useViewPreferences } from "@/src/features/traces/contexts/ViewPreferencesProvider";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { prepareTraceAnnotation } from "@/src/features/scores/lib/prepareTraceAnnotation";
 import { AnnotateDrawerController } from "@/src/features/scores/components/AnnotateDrawerController";
+import { AnnotationEntryShortcut } from "@/src/features/scores/components/AnnotationEntryShortcut";
+import { type AnnotationEntryPoint } from "@/src/features/scores/lib/annotationAnalytics";
 import { ConnectedTraceObservationAddToDropdownMenuController } from "@/src/features/traces/components/ConnectedTraceObservationAddToDropdownMenuController";
-import { ConnectedDetailHeaderActionsMenuController } from "@/src/features/traces/components/DetailHeaderActionsMenuController";
+import { ConnectedDetailHeaderActionsMenuController } from "@/src/features/traces/components/ConnectedDetailHeaderActionsMenuController";
 import {
   formatMetricCost,
   formatMetricTokens,
@@ -41,13 +50,12 @@ import {
   isGenerationMissingUsage,
   resolveObservationCostSource,
 } from "./costSource";
-import { type AggregatedTraceMetrics } from "@/src/features/traces/fns/traceAggregation";
+import { type AggregatedTraceMetrics } from "@/src/features/traces/fns/aggregateTraceMetrics";
 import { resolveEvaluatorIdMetadata } from "@/src/features/traces/fns/resolveEvaluatorIdMetadata";
+import { resolveTargetSessionIdMetadata } from "@/src/features/traces/fns/resolveTargetSessionIdMetadata";
 import { api } from "@/src/utils/api";
-import {
-  buildLocalIsoDatePresentation,
-  formatIntervalSeconds,
-} from "@/src/utils/dates";
+import { buildLocalIsoDatePresentation } from "@/src/fns/dates/buildLocalIsoDatePresentation.pure";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
 
 export interface ObservationDetailViewHeaderProps {
   observation: ObservationReturnTypeWithMetadata;
@@ -82,7 +90,14 @@ export const ObservationDetailViewHeader = memo(
     subtreeMetrics,
     treeNodeTotalCost,
   }: ObservationDetailViewHeaderProps) {
-    const { serverScores } = useTraceData();
+    const { serverScores, isPlaceholderData } = useTraceData();
+    const router = useRouter();
+    const canViewAgents = useCanViewAgents(projectId);
+    const metadata = observationWithIO?.metadata ?? observation.metadata;
+    const agentLabels = readAgentNameLabels(metadata);
+    const agentNames = [...new Set(agentLabels.map(({ name }) => name))];
+    const agentName = agentNames.length === 1 ? agentNames[0] : null;
+    const { isEmbedded, preferredObservationId } = useTracePresentation();
     const { isAnnotationMode } = useViewPreferences();
     const { isV4: isV4Enabled } = useReadPath();
     const companionTrace = isV4Enabled
@@ -100,6 +115,7 @@ export const ObservationDetailViewHeader = memo(
     const evaluatorId = resolveEvaluatorIdMetadata(
       observationWithIO?.metadata ?? observation.metadata,
     );
+    const targetSessionId = resolveTargetSessionIdMetadata(metadata);
     const isEvaluatorExecution =
       observation.environment === LangfuseInternalTraceEnvironment.LLMJudge ||
       observation.environment === LangfuseInternalTraceEnvironment.CodeEval;
@@ -114,6 +130,7 @@ export const ObservationDetailViewHeader = memo(
       },
     );
     const metrics: HeaderMetric[] = [];
+    const agentMetrics: HeaderMetric[] = [];
     const preparedDate = buildLocalIsoDatePresentation({
       date: observation.startTime,
       accuracy: "millisecond",
@@ -127,6 +144,45 @@ export const ObservationDetailViewHeader = memo(
         searchText: `timestamp ${preparedDate.display}`,
       });
     if (!isAnnotationMode) {
+      if (canViewAgents && !isPlaceholderData && agentName !== null) {
+        const query = new URLSearchParams({
+          agent: agentName,
+          dateRange: agentObservationPeriod(
+            router.query.dateRange,
+            observation.startTime,
+          ),
+        });
+        if (
+          typeof router.query.agent === "string" ||
+          router.query.isAgentRun === "true"
+        ) {
+          for (const key of ["filter", "search", "searchType", "isAgentRun"]) {
+            const value = router.query[key];
+            if (typeof value === "string") query.set(key, value);
+            else if (Array.isArray(value))
+              for (const item of value) query.append(key, item);
+          }
+        }
+        agentMetrics.push({
+          id: "agent",
+          type: "agent",
+          projectId,
+          name: agentName,
+          href: `/project/${encodeURIComponent(projectId)}/agents?${query}`,
+          searchText: `agent ${agentName}`,
+        });
+      }
+      if (canViewAgents && !isPlaceholderData && agentNames.length > 1) {
+        agentMetrics.unshift({
+          id: "agent",
+          type: "value",
+          text: "Conflicting agent names",
+          title: agentLabels
+            .map(({ key, name }) => `${key}: ${name}`)
+            .join("\n"),
+          searchText: "conflicting agent names",
+        });
+      }
       if (latencySeconds != null)
         metrics.push({
           id: "latency",
@@ -155,6 +211,15 @@ export const ObservationDetailViewHeader = memo(
           label: "evaluator",
           text: evaluator.data?.name ?? evaluatorId,
           searchText: `evaluator ${evaluator.data?.name ?? ""} ${evaluatorId}`,
+        });
+      if (targetSessionId && isEvaluatorExecution)
+        metrics.push({
+          id: "session",
+          type: "link",
+          href: `/project/${projectId}/sessions/${encodeURIComponent(targetSessionId)}`,
+          label: "session",
+          text: targetSessionId,
+          searchText: `session ${targetSessionId}`,
         });
       const displayedTotalCost = subtreeMetrics
         ? (treeNodeTotalCost?.toNumber() ?? subtreeMetrics.totalCost)
@@ -280,10 +345,31 @@ export const ObservationDetailViewHeader = memo(
       commentCount && !commentDrawerControl.disabled
         ? `Comments (${commentCount})`
         : "Comment";
+    const headerMetrics = (openModelDialog: () => void): HeaderMetric[] => {
+      if (isEmbedded) return [];
+      if (
+        !isAnnotationMode &&
+        observation.model &&
+        !observation.internalModelId
+      ) {
+        return [
+          ...metrics,
+          {
+            id: "model",
+            type: "model",
+            model: observation.model,
+            onCreate: openModelDialog,
+            searchText: `model ${observation.model}`,
+          },
+          ...agentMetrics,
+        ];
+      }
+      return [...metrics, ...agentMetrics];
+    };
     return (
       <UpsertModelFormDialogController
         action="create"
-        projectId={projectId}
+        owner={{ scope: "project", projectId }}
         prefilledModelData={{
           modelName: observation.model ?? undefined,
           prices:
@@ -339,86 +425,90 @@ export const ObservationDetailViewHeader = memo(
                       sessionId: observation.sessionId ?? null,
                     }}
                     renderMenu={(utilityItems) => {
-                      const annotate = () =>
-                        openDrawer({
-                          ...prepareTraceAnnotation({
-                            traceId,
-                            projectId,
-                            environment: observation.environment,
-                            observationId: observation.id,
-                            scores: observationScores,
-                            isV4: isV4Enabled,
-                          }),
-                          companionTrace,
-                        });
+                      const annotate = (
+                        entryPoint: AnnotationEntryPoint = "annotate_button",
+                      ) =>
+                        openDrawer(
+                          {
+                            ...prepareTraceAnnotation({
+                              traceId,
+                              projectId,
+                              environment: observation.environment,
+                              observationId: observation.id,
+                              scores: observationScores,
+                              isV4: isV4Enabled,
+                            }),
+                            companionTrace,
+                          },
+                          entryPoint,
+                        );
+                      const addToAction: EntityDetailHeaderAction = {
+                        id: "add-to",
+                        type: "dropdown",
+                        label: "Add to",
+                        icon: PlusIcon,
+                        disabled: !observationWithIO,
+                        items: addToItems,
+                      };
+                      const annotateAction: EntityDetailHeaderAction = {
+                        id: "annotate",
+                        type: "button",
+                        label: "Annotate",
+                        icon: annotationDisabled ? LockIcon : SquarePen,
+                        shortcut: annotationDisabled ? undefined : "A",
+                        disabled: annotationDisabled,
+                        onClick: () => annotate(),
+                      };
+                      const commentAction: EntityDetailHeaderAction = {
+                        id: "comment",
+                        type: "button",
+                        label: commentLabel,
+                        icon: commentDrawerControl.disabled
+                          ? MessageSquareOff
+                          : MessageSquare,
+                        disabled: commentDrawerControl.disabled,
+                        onClick: commentDrawerControl.openDrawer,
+                      };
+                      const optionsAction: EntityDetailHeaderAction = {
+                        id: "options",
+                        type: "dropdown",
+                        label: "Options",
+                        icon: EllipsisVertical,
+                        iconOnly: true,
+                        placement: "trailing",
+                        items: utilityItems,
+                      };
+                      const workflowActions = isAnnotationMode
+                        ? [addToAction, commentAction]
+                        : [addToAction, annotateAction, commentAction];
+                      const showAnnotate =
+                        !isEmbedded && !isAnnotationMode && !annotationDisabled;
                       return (
-                        <ObservabilityEntityDetailHeader
-                          variant="page"
-                          metrics={
-                            !isAnnotationMode &&
-                            observation.model &&
-                            !observation.internalModelId
-                              ? [
-                                  ...metrics,
-                                  {
-                                    id: "model",
-                                    type: "model",
-                                    model: observation.model,
-                                    onCreate: openModelDialog,
-                                    searchText: `model ${observation.model}`,
-                                  },
-                                ]
-                              : metrics
-                          }
-                          headerProps={{
-                            title: observation.name || observation.id,
-                            itemType: observation.type as ObservationType,
-                            titleLevel: observation.level,
-                            actions: [
-                              {
-                                id: "add-to",
-                                type: "dropdown",
-                                label: "Add to",
-                                icon: PlusIcon,
-                                disabled: !observationWithIO,
-                                items: addToItems,
-                              },
-                              ...(!isAnnotationMode
-                                ? [
-                                    {
-                                      id: "annotate",
-                                      type: "button" as const,
-                                      label: "Annotate",
-                                      icon: annotationDisabled
-                                        ? LockIcon
-                                        : SquarePen,
-                                      disabled: annotationDisabled,
-                                      onClick: annotate,
-                                    },
-                                  ]
-                                : []),
-                              {
-                                id: "comment",
-                                type: "button",
-                                label: commentLabel,
-                                icon: commentDrawerControl.disabled
-                                  ? MessageSquareOff
-                                  : MessageSquare,
-                                disabled: commentDrawerControl.disabled,
-                                onClick: commentDrawerControl.openDrawer,
-                              },
-                              {
-                                id: "options",
-                                type: "dropdown",
-                                label: "Options",
-                                icon: EllipsisVertical,
-                                iconOnly: true,
-                                placement: "trailing",
-                                items: utilityItems,
-                              },
-                            ],
-                          }}
-                        />
+                        <>
+                          <AnnotationEntryShortcut
+                            enabled={showAnnotate}
+                            variant="detail"
+                            onOpen={() => annotate("keyboard_shortcut")}
+                          />
+                          <ObservabilityEntityDetailHeader
+                            variant="page"
+                            metrics={headerMetrics(openModelDialog)}
+                            headerProps={{
+                              title: observation.name || observation.id,
+                              itemType: observation.type as ObservationType,
+                              titleLevel: observation.level,
+                              titleSize: isEmbedded ? "sm" : undefined,
+                              titleBadges:
+                                isEmbedded &&
+                                observation.id === preferredObservationId ? (
+                                  <SampleBadge />
+                                ) : undefined,
+                              actions: isEmbedded
+                                ? [optionsAction]
+                                : [...workflowActions, optionsAction],
+                            }}
+                          />
+                        </>
                       );
                     }}
                   />

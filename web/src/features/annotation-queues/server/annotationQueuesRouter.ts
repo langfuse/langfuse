@@ -21,7 +21,7 @@ import {
 } from "@langfuse/shared";
 import {
   getObservationById,
-  getObservationByIdFromEventsTable,
+  getObservationIdentityByIdFromEventsTable,
   isPrismaRecordNotFoundError,
   logger,
 } from "@langfuse/shared/src/server";
@@ -702,7 +702,7 @@ export const queueRouter = createTRPCRouter({
       if (item.objectType === AnnotationQueueObjectType.OBSERVATION) {
         const clickhouseObservation =
           env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true"
-            ? await getObservationByIdFromEventsTable({
+            ? await getObservationIdentityByIdFromEventsTable({
                 id: item.objectId,
                 projectId: input.projectId,
               })

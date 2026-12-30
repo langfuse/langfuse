@@ -14,7 +14,7 @@ type CountUpProps = {
 };
 
 const easeOutExpo = (progress: number) =>
-  progress >= 1 ? 1 : 1 - Math.pow(2, -10 * progress);
+  progress >= 1 ? 1 : 1 - 2 ** (-10 * progress);
 
 /** A value's <tspan>; numbers count up from zero `at` ms into a run, never wider than where they land. */
 export function CountUp({ playback, value, at, duration }: CountUpProps) {

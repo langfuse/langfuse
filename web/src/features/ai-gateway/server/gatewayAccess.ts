@@ -1,5 +1,7 @@
 import type { Session } from "next-auth";
 
+import { env } from "@/src/env.mjs";
+import { canReadGatewayModels } from "@/src/features/ai-gateway/fns/canReadGatewayModels";
 import {
   hasOrganizationAccess,
   throwIfNoOrganizationAccess,
@@ -17,6 +19,43 @@ export function requireGatewayAdmin(params: {
     session: params.session,
     organizationId: params.orgId,
     scope: "gateway:manage",
+  });
+}
+
+/** Admits organization members with gateway read access, excluding read-only demo viewers. */
+export function requireGatewayRead(params: {
+  session: Session;
+  orgId: string;
+}) {
+  requireGatewayEnabledForOrganization(params.orgId);
+  const canManageGateway = hasOrganizationAccess({
+    session: params.session,
+    organizationId: params.orgId,
+    scope: "gateway:manage",
+  });
+  const canReadGateway = hasOrganizationAccess({
+    session: params.session,
+    organizationId: params.orgId,
+    scope: "gateway:read",
+  });
+  if (
+    !canReadGatewayModels({
+      organizationId: params.orgId,
+      demoOrganizationId: env.NEXT_PUBLIC_DEMO_ORG_ID,
+      canReadGateway,
+      canManageGateway,
+    })
+  ) {
+    throwIfNoOrganizationAccess({
+      session: params.session,
+      organizationId: params.orgId,
+      scope: "gateway:manage",
+    });
+  }
+  throwIfNoOrganizationAccess({
+    session: params.session,
+    organizationId: params.orgId,
+    scope: "gateway:read",
   });
 }
 

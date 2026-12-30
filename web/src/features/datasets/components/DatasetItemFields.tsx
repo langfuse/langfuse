@@ -38,9 +38,6 @@ type DatasetItemFieldsProps = {
   datasetItemValidFrom?: Date;
   // For form integration (edit mode)
   control?: Control<DatasetItemFormValues, unknown, DatasetItemFormValues>;
-  onInputChange?: (value: string) => void;
-  onExpectedOutputChange?: (value: string) => void;
-  onMetadataChange?: (value: string) => void;
   // Enables the per-field media attach button (edit mode); uploads the file for
   // the given field and returns the reference string to insert at the cursor.
   onUploadMedia?: (
@@ -94,9 +91,6 @@ export const DatasetItemFields = ({
   datasetItemId,
   datasetItemValidFrom,
   control,
-  onInputChange,
-  onExpectedOutputChange,
-  onMetadataChange,
   onUploadMedia,
   pendingUploads,
 }: DatasetItemFieldsProps) => {
@@ -142,10 +136,7 @@ export const DatasetItemFields = ({
                 schema={dataset?.inputSchema}
                 schemaType="input"
                 editable={editable}
-                onChange={(v) => {
-                  onInputChange?.(v);
-                  field.onChange(v);
-                }}
+                onChange={field.onChange}
                 errors={inputErrors}
                 showErrors={showErrors}
                 hasSchemas={validation.hasSchemas}
@@ -183,10 +174,7 @@ export const DatasetItemFields = ({
                 schema={dataset?.expectedOutputSchema}
                 schemaType="expectedOutput"
                 editable={editable}
-                onChange={(v) => {
-                  onExpectedOutputChange?.(v);
-                  field.onChange(v);
-                }}
+                onChange={field.onChange}
                 errors={expectedOutputErrors}
                 showErrors={showErrors}
                 hasSchemas={validation.hasSchemas}
@@ -223,10 +211,7 @@ export const DatasetItemFields = ({
               label="Metadata"
               value={field.value}
               editable={editable}
-              onChange={(v) => {
-                onMetadataChange?.(v);
-                field.onChange(v);
-              }}
+              onChange={field.onChange}
               isFormField
               onUploadMedia={
                 onUploadMedia

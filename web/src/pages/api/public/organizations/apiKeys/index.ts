@@ -2,7 +2,7 @@ import { cors, runMiddleware } from "@/src/features/public-api/server/cors";
 import { logger } from "@langfuse/shared/src/server";
 import { RateLimitService } from "@/src/features/public-api/server/RateLimitService";
 import { handleGetApiKeys } from "@/src/ee/features/admin-api/server/organizations/apiKeys";
-import { shadowAuth } from "@/src/features/public-api/server/shadowAuth";
+import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import { writeOrgError } from "@/src/features/public-api/server/writeError";
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { hasEntitlementBasedOnPlan } from "@langfuse/shared";
@@ -22,10 +22,9 @@ export default async function handler(
   }
 
   // CHECK AUTH
-  const authCheck = await shadowAuth({
+  const authCheck = await enforceAuth({
     req,
     action: "organization:CRUD_apiKeys",
-    allowedAccessLevels: ["organization"],
   });
   if (!authCheck.success) {
     return writeOrgError(res, authCheck.error);
@@ -53,7 +52,7 @@ export default async function handler(
 
   // Route to the handler
   try {
-    return await handleGetApiKeys(req, res, authCheck.scope.orgId);
+    return await handleGetApiKeys(res, authCheck.ctx, authCheck.scope.orgId);
   } catch (error) {
     logger.error(
       `Error handling organization API keys for ${req.method}`,

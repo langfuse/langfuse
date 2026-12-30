@@ -445,6 +445,44 @@ describe("chbApiClient", () => {
       expect(attachedPlan.scheduled).toBeUndefined();
     });
 
+    it("rejects a scheduled object that is missing its type so the webhook can retry", async () => {
+      onChb(
+        jsonResponse(200, {
+          id: "plan_1",
+          scheduled: { when: "billing_cycle_end" },
+        }),
+      );
+
+      await expect(
+        client().getAttachedPlan({
+          chOrganizationId: CH_ORG_ID,
+        }),
+      ).rejects.toThrow();
+    });
+
+    it("drops an incomplete scheduled object only when the billing page asks to degrade", async () => {
+      onChb(
+        jsonResponse(200, {
+          id: "plan_1",
+          scheduled: { when: "billing_cycle_end" },
+        }),
+      );
+
+      const attachedPlan = await client().getAttachedPlan({
+        chOrganizationId: CH_ORG_ID,
+        degradeIncompleteScheduled: true,
+      });
+
+      expect(attachedPlan.id).toBe("plan_1");
+      expect(attachedPlan.scheduled).toBeNull();
+      expect(mocks.logger.warn).toHaveBeenCalledWith(
+        "[CHB API] Dropped incomplete attached-plan scheduled payload",
+        expect.objectContaining({
+          issues: expect.any(Array),
+        }),
+      );
+    });
+
     it("parses a bill without usage instead of failing the whole batch", async () => {
       onChb(
         jsonResponse(200, [
@@ -538,6 +576,32 @@ describe("chbApiClient", () => {
           returnUrl: "https://cloud.langfuse.com/back",
         }),
       ).rejects.toThrow();
+    });
+  });
+
+  describe("migrate", () => {
+    it("posts the migration to /migrate and reads the organization id", async () => {
+      onChb(jsonResponse(200, { organizationId: CH_ORG_ID }));
+
+      const result = await client().migrate({
+        stripeCustomerId: "cus_123",
+        planCode: "LANGFUSE_PRO",
+        startDate: "2026-12-31T10:00:00.000Z",
+        email: "billing@example.com",
+        name: "  ",
+      });
+
+      expect(result).toEqual({ organizationId: CH_ORG_ID });
+      const { url, init } = lastChbCall();
+      expect(url.pathname).toBe("/api/v1/migrate");
+      expect(init.method).toBe("POST");
+      expect(headersOf(init)["CH-Organization-Id"]).toBeUndefined();
+      expect(JSON.parse(init.body as string)).toEqual({
+        stripeCustomerId: "cus_123",
+        planCode: "LANGFUSE_PRO",
+        startDate: "2026-12-31T10:00:00.000Z",
+        email: "billing@example.com",
+      });
     });
   });
 

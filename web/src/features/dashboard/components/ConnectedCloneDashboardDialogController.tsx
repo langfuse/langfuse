@@ -1,13 +1,11 @@
-import { type ReactNode, useMemo, useRef } from "react";
+import { type ReactNode, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/router";
-import { api } from "@/src/utils/api";
+import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { CloneDashboardDialog } from "./CloneDashboardDialog";
-import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import type { DashboardPlacement } from "@/src/features/widgets/components/DashboardGrid";
-import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
+import { formatDashboardActionError } from "@/src/features/dashboard/lib/formatDashboardError";
 
 /**
  * Clone-first flow for Langfuse-managed (read-only) dashboards: any edit
@@ -26,6 +24,8 @@ type CloneDashboardDialogState = {
   pendingDefinition?: { widgets: DashboardPlacement[] } | null;
   /** Called when the user dismisses without cloning (revert the attempt). */
   onCancel?: () => void;
+  /** Continue the edit that opened the dialog in the chosen project copy. */
+  onOpenCopy?: (dashboardId: string) => void;
 };
 
 export function ConnectedCloneDashboardDialogController({
@@ -86,6 +86,7 @@ function ConnectedCloneDashboardDialog({
   dashboardName,
   setAsHome = false,
   pendingDefinition,
+  onOpenCopy,
 }: Omit<CloneDashboardDialogState, "onCancel"> & {
   closeDialog: () => void;
   cancelDialog: () => boolean;
@@ -94,6 +95,13 @@ function ConnectedCloneDashboardDialog({
   const router = useRouter();
   const utils = api.useUtils();
   const capture = usePostHogClientCapture();
+  const [error, setError] = useState<string | null>(null);
+
+  const openCopy = (id: string) => {
+    if (onOpenCopy) onOpenCopy(id);
+    else
+      router.push(`/project/${projectId}/dashboards/${encodeURIComponent(id)}`);
+  };
 
   // Detect existing copies of this dashboard so we can offer navigating to
   // one instead of accumulating "(Clone)" duplicates.
@@ -104,7 +112,7 @@ function ConnectedCloneDashboardDialog({
       limit: 500,
       orderBy: { column: "updatedAt", order: "DESC" },
     },
-    { enabled: true },
+    { enabled: true, meta: { silentAllErrors: true } },
   );
   const existingClone = useMemo(() => {
     const cloneName = `${dashboardName} (Clone)`;
@@ -122,6 +130,7 @@ function ConnectedCloneDashboardDialog({
 
   const cloneDashboard = api.dashboard.cloneDashboard.useMutation({
     onSuccess: (data) => {
+      setError(null);
       onPendingChange(false);
       utils.dashboard.invalidate();
       capture("dashboard:clone_dashboard", {
@@ -132,32 +141,23 @@ function ConnectedCloneDashboardDialog({
         // The clone-first flow only exists for locked Langfuse-owned dashboards.
         owner: "LANGFUSE",
       });
-      showSuccessToast({
-        operation: "dashboard.clone",
-        title: "Editable copy created",
-        description: setAsHome
-          ? "The copy is now this project's Home dashboard"
-          : "You are now working on your own copy",
-        duration: 3000,
-      });
       closeDialog();
-      if (data?.id) {
-        router.push(
-          `/project/${projectId}/dashboards/${encodeURIComponent(data.id)}`,
-        );
-      }
+      if (data?.id) openCopy(data.id);
     },
     onError: (e) => {
       onPendingChange(false);
-      showErrorToast(
-        "Failed to create copy",
-        e.message,
-        classifyTrpcToastError(e, "dashboard.clone"),
+      reportTrpcErrorWithoutToast(e, "dashboards");
+      setError(
+        formatDashboardActionError(
+          e,
+          "Couldn't create copy. Please try again.",
+        ),
       );
     },
   });
 
   const handleConfirm = () => {
+    setError(null);
     onPendingChange(true);
     cloneDashboard.mutate({
       projectId,
@@ -172,8 +172,10 @@ function ConnectedCloneDashboardDialog({
       dashboardName={dashboardName}
       setAsHome={setAsHome}
       hasPendingChange={Boolean(pendingDefinition)}
+      continuesCardEdit={Boolean(onOpenCopy)}
       existingCloneName={existingClone?.name}
       isPending={cloneDashboard.isPending}
+      error={error}
       onConfirm={handleConfirm}
       onOpenExisting={() => {
         if (!existingClone) return;
@@ -183,9 +185,7 @@ function ConnectedCloneDashboardDialog({
           had_pending_change: Boolean(pendingDefinition),
         });
         if (!cancelDialog()) return;
-        router.push(
-          `/project/${projectId}/dashboards/${encodeURIComponent(existingClone.id)}`,
-        );
+        openCopy(existingClone.id);
       }}
     />
   );

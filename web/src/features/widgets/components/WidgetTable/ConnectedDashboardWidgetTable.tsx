@@ -1,6 +1,10 @@
+import {
+  widgetDefinitionSchema,
+  toEditableWidgetDefinition,
+} from "@langfuse/shared/dashboards";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
 import { useOrderByState } from "@/src/features/orderBy/hooks/useOrderByState";
 import { NumberParam, useQueryParams, withDefault } from "use-query-params";
@@ -14,7 +18,7 @@ import {
   type WidgetExportSource,
 } from "@/src/features/widgets/utils/import-export-utils";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
-import { copyTextToClipboard } from "@/src/utils/clipboard";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useRouter } from "next/router";
 import { type metricAggregations } from "@langfuse/shared/query";
@@ -25,6 +29,7 @@ import { assertUnreachable } from "@/src/utils/types";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import {
   DashboardWidgetTable,
+  type WidgetCopyStatus,
   type WidgetTableRow,
 } from "./DashboardWidgetTable";
 
@@ -99,19 +104,34 @@ function ConnectedDashboardWidgetTableContent({
     projectId,
     scope: "dashboards:CUD",
   });
+  const { mutateAsync: saveDefinitionAsync } =
+    api.dashboardWidgets.saveDefinition.useMutation();
   const { mutateAsync: createWidgetAsync } =
     api.dashboardWidgets.create.useMutation();
 
   const fetchExportSource = useCallback(
-    async (widgetId: string): Promise<WidgetExportSource> => {
+    async (
+      widgetId: string,
+      options?: { shouldSilenceErrors?: boolean },
+    ): Promise<WidgetExportSource> => {
       if (!projectId) throw new Error("Project ID is missing");
 
       const widget = await utils.dashboardWidgets.get.fetch(
         { projectId, widgetId },
-        { staleTime: 30_000 },
+        {
+          staleTime: 30_000,
+          ...(options?.shouldSilenceErrors
+            ? { meta: { silentAllErrors: true } }
+            : {}),
+        },
       );
 
+      if (widget.invalid)
+        throw new Error(
+          "This widget's configuration is invalid or unsupported.",
+        );
       return {
+        definition: widget.definition ?? undefined,
         name: widget.name,
         description: widget.description,
         view: widget.view,
@@ -148,40 +168,65 @@ function ConnectedDashboardWidgetTableContent({
     [capture, fetchExportSource],
   );
 
+  const { copy: copyToClipboard, copyStatus } = useCopyToClipboard({
+    successDuration: 2_000,
+  });
+  const [activeCopy, setActiveCopy] = useState<{
+    widgetId: string;
+    phase: "copying" | "clipboard" | "load-failed";
+  } | null>(null);
+  const copyRequestIdRef = useRef(0);
+
   const handleCopyToClipboard = useCallback(
     async (widgetId: string) => {
-      let failurePhase: "trpc" | "clipboard" = "trpc";
+      const requestId = ++copyRequestIdRef.current;
+      setActiveCopy({ widgetId, phase: "copying" });
+
+      let exportSource: WidgetExportSource;
       try {
-        const exportSource = await fetchExportSource(widgetId);
-        failurePhase = "clipboard";
-        await copyTextToClipboard(
+        exportSource = await fetchExportSource(widgetId, {
+          shouldSilenceErrors: true,
+        });
+      } catch {
+        if (copyRequestIdRef.current === requestId) {
+          setActiveCopy({ widgetId, phase: "load-failed" });
+        }
+        return;
+      }
+
+      if (copyRequestIdRef.current !== requestId) return;
+
+      try {
+        await copyToClipboard(
           JSON.stringify(buildWidgetExport(exportSource), null, 2),
         );
-        capture("dashboard:widget_copied_to_clipboard", {
-          surface: "widget_table",
-          kind: "widget",
-          widget_id: widgetId,
-        });
-        showSuccessToast({
-          operation: "widget.copy",
-          title: "Widget copied",
-          description: "Paste it on any dashboard with Cmd/Ctrl+V.",
-        });
-      } catch (error) {
-        showErrorToast(
-          "Failed to copy widget",
-          error instanceof Error ? error.message : "Unknown error",
-          failurePhase === "trpc"
-            ? classifyTrpcToastError(error, "widget.copy")
-            : {
-                operation: "widget.copy",
-                errorOrigin: "frontend",
-                errorCategory: "permission",
-              },
-        );
+        if (copyRequestIdRef.current === requestId) {
+          setActiveCopy({ widgetId, phase: "clipboard" });
+          capture("dashboard:widget_copied_to_clipboard", {
+            surface: "widget_table",
+            kind: "widget",
+            widget_id: widgetId,
+          });
+        }
+      } catch {
+        if (copyRequestIdRef.current === requestId) {
+          setActiveCopy({ widgetId, phase: "clipboard" });
+        }
       }
     },
-    [capture, fetchExportSource],
+    [capture, copyToClipboard, fetchExportSource],
+  );
+
+  const getCopyStatus = useCallback(
+    (widgetId: string): WidgetCopyStatus => {
+      if (activeCopy?.widgetId !== widgetId) return "idle";
+      if (activeCopy.phase === "copying") return "copying";
+      if (activeCopy.phase === "load-failed") return "load-failed";
+      if (copyStatus.kind === "copied") return "copied";
+      if (copyStatus.kind === "failed") return "failed";
+      return "idle";
+    },
+    [activeCopy, copyStatus.kind],
   );
 
   const handleDuplicate = useCallback(
@@ -190,11 +235,30 @@ function ConnectedDashboardWidgetTableContent({
         if (!projectId) throw new Error("Project ID is missing");
 
         const exportSource = await fetchExportSource(widgetId);
-        await createWidgetAsync({
-          projectId,
-          ...toWidgetCreateFields(exportSource),
-          name: `${exportSource.name} (Copy)`,
-        });
+        if (exportSource.definition) {
+          await saveDefinitionAsync({
+            projectId,
+            definition: toEditableWidgetDefinition(
+              widgetDefinitionSchema.parse({
+                ...exportSource.definition,
+                config: {
+                  ...exportSource.definition.config,
+                  title:
+                    exportSource.definition.kind === "markdown" &&
+                    !exportSource.definition.config.title
+                      ? ""
+                      : `${exportSource.definition.config.title.slice(0, 190)} (Copy)`,
+                },
+              }),
+            ),
+          });
+        } else {
+          await createWidgetAsync({
+            projectId,
+            ...toWidgetCreateFields(exportSource),
+            name: `${exportSource.name} (Copy)`,
+          });
+        }
         capture("dashboard:widget_duplicated", {
           surface: "widget_table",
           kind: "widget",
@@ -202,10 +266,11 @@ function ConnectedDashboardWidgetTableContent({
           view: exportSource.view,
         });
         utils.dashboardWidgets.invalidate();
+        // oxlint-disable-next-line typescript/no-deprecated -- Legacy widget clone confirmation toast.
         showSuccessToast({
           operation: "widget.clone",
           title: "Widget cloned",
-          description: `Created "${exportSource.name} (Copy)".`,
+          description: `Created a copy of "${exportSource.name}".`,
         });
       } catch (error) {
         showErrorToast(
@@ -215,7 +280,14 @@ function ConnectedDashboardWidgetTableContent({
         );
       }
     },
-    [capture, createWidgetAsync, fetchExportSource, projectId, utils],
+    [
+      capture,
+      createWidgetAsync,
+      saveDefinitionAsync,
+      fetchExportSource,
+      projectId,
+      utils,
+    ],
   );
 
   const [orderByState, setOrderByState] = useOrderByState({
@@ -277,7 +349,13 @@ function ConnectedDashboardWidgetTableContent({
       return { status: "error", error: widgetError.message };
     }
     if (widgetStatus === "success") {
-      return { status: "success", data: widgetData.widgets };
+      return {
+        status: "success",
+        data: widgetData.widgets.map((widget) => ({
+          ...widget,
+          definition: widget.invalid ? undefined : widget.definition,
+        })),
+      };
     }
 
     return assertUnreachable(widgetStatus);
@@ -290,6 +368,7 @@ function ConnectedDashboardWidgetTableContent({
         topBorder={false}
         hasCUDAccess={hasCUDAccess}
         loadingRowCount={Math.min(paginationState.pageSize, 8)}
+        getCopyStatus={getCopyStatus}
         onCopy={(widget) => handleCopyToClipboard(widget.id)}
         onDelete={openDeleteDialog}
         onDownload={(widget) => handleDownloadJson(widget.id)}

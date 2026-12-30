@@ -152,6 +152,14 @@ impl JsString {
             .and_then(|suffix| Self::from_wtf8(suffix.to_vec()).ok())
     }
 
+    /// Strip `prefix` and the `.` that follows it.
+    pub fn strip_dotted_prefix(&self, prefix: &str) -> Option<Self> {
+        self.as_bytes()
+            .strip_prefix(prefix.as_bytes())?
+            .strip_prefix(b".")
+            .and_then(|suffix| Self::from_wtf8(suffix.to_vec()).ok())
+    }
+
     pub fn with_capacity(capacity: usize) -> Self {
         Self::Utf8(String::with_capacity(capacity))
     }
@@ -567,7 +575,7 @@ impl fmt::Display for Value {
 // Serde owns ordinary value decoding; the compatibility path below keeps structural traversal in
 // one Jiter cursor and borrows only the tokens that need its lossless raw representation.
 struct BytesVisitor;
-struct FastValue(Value);
+pub(crate) struct FastValue(pub(crate) Value);
 struct FastValueVisitor;
 
 impl<'de> Deserialize<'de> for FastValue {
@@ -648,6 +656,10 @@ impl<'de> Visitor<'de> for BytesVisitor {
         Ok(bytes)
     }
 }
+/// Nesting levels a parsed document may have. Deeper text is rejected so that walking the
+/// result cannot exhaust the native stack.
+pub(super) const MAX_DEPTH: usize = 255;
+
 pub fn parse(text: &str) -> Result<Value, serde_json::Error> {
     match serde_json::from_str::<FastValue>(text) {
         Ok(value) => Ok(value.0),
@@ -750,7 +762,7 @@ impl<'de> CompatibilityParser<'de> {
     }
 
     fn parse_value(&mut self, depth: usize) -> Result<Value, serde_json::Error> {
-        if depth >= 128 {
+        if depth >= MAX_DEPTH {
             return Err(de::Error::custom("recursion limit exceeded"));
         }
         let peek = self.peek()?;

@@ -1,9 +1,9 @@
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { z } from "zod";
+import { LangfuseConflictError } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
-import { logger, redis } from "@langfuse/shared/src/server";
+import { logger } from "@langfuse/shared/src/server";
 import { ProjectService } from "@/src/features/projects/server/projectService";
-import { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
 
 const TransferProjectQuery = z.object({ projectId: z.string().min(1) });
 const TransferProjectBody = z.object({
@@ -52,12 +52,19 @@ export async function handleTransferProject(
     return res.status(404).json({ error: "Target organization not found" });
   }
 
-  await new ProjectService(prisma, new ApiAuthService(prisma, redis)).transfer({
-    organizationId: project.orgId,
-    targetOrganizationId,
-    projectId,
-    actor: { apiKeyId: "ADMIN_KEY", orgId: project.orgId, projectId },
-  });
+  try {
+    await new ProjectService(prisma).transfer({
+      organizationId: project.orgId,
+      targetOrganizationId,
+      projectId,
+      actor: { apiKeyId: "ADMIN_KEY", orgId: project.orgId, projectId },
+    });
+  } catch (error) {
+    if (error instanceof LangfuseConflictError) {
+      return res.status(409).json({ error: error.message });
+    }
+    throw error;
+  }
 
   logger.info(
     `Transferred project ${projectId} from organization ${project.orgId} to ${targetOrganizationId} via admin API`,

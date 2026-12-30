@@ -145,7 +145,7 @@ export function buildDecisionModelRequest(params: {
   const state = buildDecisionModelState(params.variables);
   if (Object.keys(state).length === 0) {
     throw new DecisionModelEvaluatorError(
-      "Decision-model state is empty: none of the mapped fields exist on this observation",
+      "Decision-model state is empty: none of the mapped fields exist on this observation or trace",
     );
   }
   return {

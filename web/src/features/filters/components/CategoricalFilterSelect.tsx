@@ -1,12 +1,11 @@
-import { Fragment, useId, useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
-import { Button as DsButton } from "@/src/components/design-system/Button/Button";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
+import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { rankFacetOptions } from "../lib/facet-display";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { cn } from "@/src/utils/tailwind";
 
 export type CategoricalFilterSelectProps = {
@@ -25,6 +24,8 @@ export type CategoricalFilterSelectProps = {
   operator?: "any of" | "all of" | "none of";
   onOperatorChange?: (operator: "any of" | "all of" | "none of") => void;
   tableName?: string;
+  /** Rows sit 4px from the host's edge, as in a menu. The default suits the filter sidebar. */
+  compact?: boolean;
 };
 
 // Values shown per facet before "Show more values" gates the rest.
@@ -49,6 +50,7 @@ export function CategoricalFilterSelect({
   operator,
   onOperatorChange,
   tableName = "data",
+  compact = false,
 }: CategoricalFilterSelectProps) {
   const id = useId();
   // "Show more values" reveals the next PORTION (it does what it says — not
@@ -76,41 +78,42 @@ export function CategoricalFilterSelect({
     ? rankFacetOptions(visibleOptionValues, searchQuery, displayByValue)
     : visibleOptionValues;
 
-  // Pin selected values for positive filters and unchecked values for exclusions.
-  // The common visibility cap still bounds large applied selections.
+  // Rows keep their order. Applied values below the cap stay listed after
+  // it, at most MAX_VISIBLE_OPTIONS of them, so a collapsed list still shows
+  // what it filters on: checked values for positive filters, unchecked ones
+  // for exclusions. While searching, rankFacetOptions owns the list.
   const selectedSet = new Set(value);
-  const pinnedSet =
-    operator === "none of"
-      ? new Set(
-          visibleOptionValues.filter((option) => !selectedSet.has(option)),
-        )
-      : selectedSet;
-  // While searching, rankFacetOptions owns the order (prefix matches first);
-  // pinning checked rows above better matches would fight it.
-  const pinApplied =
+  const isApplied = (option: string) =>
+    operator === "none of" ? !selectedSet.has(option) : selectedSet.has(option);
+  const keepsAppliedListed =
     !searchQuery &&
-    hasMoreOptions &&
     value.length > 0 &&
     value.length < visibleOptionValues.length;
-  const orderedOptions = pinApplied
-    ? [
-        ...filteredOptions.filter((option) => pinnedSet.has(option)),
-        ...filteredOptions.filter((option) => !pinnedSet.has(option)),
-      ]
-    : filteredOptions;
+  const appliedBelowCap = keepsAppliedListed
+    ? filteredOptions
+        .slice(visibleCount)
+        .filter(isApplied)
+        .slice(0, MAX_VISIBLE_OPTIONS)
+    : [];
+  const listedOptions = [
+    ...filteredOptions.slice(0, visibleCount),
+    ...appliedBelowCap,
+  ];
 
-  // Keep visible rows in place while a row has focus, including when selection
-  // changes their pinning. Incoming options still join the bounded list.
+  // Keep visible rows in place while a row has focus. Incoming options still
+  // join the bounded list.
   const focusedOptionSet = new Set(focusedOptions);
-  const currentOptions =
+  const visibleOptions =
     focusedOptions === null
-      ? orderedOptions
+      ? listedOptions
       : [
           ...focusedOptions,
-          ...orderedOptions.filter((option) => !focusedOptionSet.has(option)),
-        ];
-  const visibleOptions = currentOptions.slice(0, visibleCount);
-  const canShowMore = currentOptions.length > visibleCount;
+          ...listedOptions.filter((option) => !focusedOptionSet.has(option)),
+        ].slice(0, Math.max(visibleCount, focusedOptions.length));
+  const visibleOptionSet = new Set(visibleOptions);
+  const canShowMore = filteredOptions.some(
+    (option) => !visibleOptionSet.has(option),
+  );
   const canShowFewer = visibleCount > MAX_VISIBLE_OPTIONS;
 
   const renderOption = (option: string) => {
@@ -132,6 +135,7 @@ export function CategoricalFilterSelect({
           onChange(newValues);
         }}
         onLabelClick={onOnlyChange ? () => onOnlyChange(option) : undefined}
+        compact={compact}
         onFocusChange={(focused) =>
           setFocusedOptions(focused ? visibleOptions : null)
         }
@@ -142,7 +146,7 @@ export function CategoricalFilterSelect({
 
   return (
     <div
-      className="ph-no-capture px-3"
+      className={cn("ph-no-capture", compact ? "px-1" : "px-3")}
       onKeyDown={(event) => {
         if (
           event.defaultPrevented ||
@@ -185,7 +189,7 @@ export function CategoricalFilterSelect({
     >
       {/* Array columns support any-of, all-of, and exclusion matching. */}
       {onOperatorChange && (
-        <div className="mb-2">
+        <div className={cn("mb-2", compact && "px-2")}>
           <Tabs
             value={operator ?? "any of"}
             onValueChange={(newOperator) =>
@@ -224,10 +228,10 @@ export function CategoricalFilterSelect({
           {[1, 2].map((i) => (
             <div key={i} className="relative flex items-center">
               <div className="flex min-w-0 flex-1 items-center rounded-md px-2 py-0.5">
-                <Skeleton className="h-3.5 w-3.5 rounded-sm" />
+                <div className="bg-skeleton h-3.5 w-3.5 rounded-xs" />
                 <div className="flex min-w-0 flex-1 items-center pr-1 pl-2">
-                  <Skeleton className="h-3 w-24" />
-                  <Skeleton className="ml-auto h-3 w-8" />
+                  <div className="bg-skeleton h-3 w-24 rounded-md" />
+                  <div className="bg-skeleton ml-auto h-3 w-8 rounded-md" />
                 </div>
               </div>
             </div>
@@ -235,9 +239,14 @@ export function CategoricalFilterSelect({
         </>
       )}
       {!loading && visibleOptionValues.length === 0 && (
-        // px-2 on top of the outer px-3 = the checkbox rows' inset, so empty
-        // states don't stick to the panel edge.
-        <div className="text-muted-foreground px-2 py-1 text-xs">
+        // Same left edge as the option labels: row pl-1 + checkbox slot
+        // size-6 + label pl-0.5.
+        <div
+          className={cn(
+            "text-muted-foreground py-1 pr-2 text-xs",
+            compact ? "pl-2" : "pl-7.5",
+          )}
+        >
           {emptyFacetContent(filterKey, tableName)}
         </div>
       )}
@@ -245,16 +254,15 @@ export function CategoricalFilterSelect({
         <>
           {/* Search box for many options */}
           {hasMoreOptions && (
-            <div className="mb-2">
-              <div className="relative">
-                <Input
-                  ref={searchRef}
-                  placeholder="Filter values"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  aria-label="Filter values"
-                />
-              </div>
+            <div className={cn("mb-2", compact && "px-2")}>
+              <SearchInput
+                ref={searchRef}
+                placeholder="Filter values"
+                aria-label="Filter values"
+                value={searchQuery}
+                onChange={setSearchQuery}
+                onSubmit={setSearchQuery}
+              />
             </div>
           )}
 
@@ -265,37 +273,24 @@ export function CategoricalFilterSelect({
             </div>
           ) : (
             <>
-              {visibleOptions.map((option, index) => (
-                <Fragment key={option}>
-                  {pinApplied &&
-                    index > 0 &&
-                    pinnedSet.has(visibleOptions[index - 1]) &&
-                    !pinnedSet.has(option) && (
-                      <div
-                        className="border-border/60 mx-3 my-1 border-t"
-                        aria-hidden
-                      />
-                    )}
-                  {renderOption(option)}
-                </Fragment>
-              ))}
+              {visibleOptions.map(renderOption)}
               {(canShowMore || canShowFewer) && (
                 <div className="mt-1 flex flex-col items-start gap-1 py-1 pl-2">
                   {canShowFewer && (
-                    <DsButton
-                      variant="text"
-                      size="sm"
-                      text="Show fewer values"
-                      onClick={handleShowFewerValues}
-                    />
+                    <span className="inline-flex text-xs">
+                      <InlineButton
+                        text="Show fewer values"
+                        onClick={handleShowFewerValues}
+                      />
+                    </span>
                   )}
                   {canShowMore && (
-                    <DsButton
-                      variant="text"
-                      size="sm"
-                      text="Show more values"
-                      onClick={handleShowMoreValues}
-                    />
+                    <span className="inline-flex text-xs">
+                      <InlineButton
+                        text="Show more values"
+                        onClick={handleShowMoreValues}
+                      />
+                    </span>
                   )}
                 </div>
               )}
@@ -311,9 +306,8 @@ export function CategoricalFilterSelect({
                 rel="noopener noreferrer"
                 className="hover:text-foreground underline"
               >
-                See docs
-              </a>{" "}
-              on how to add environments to your {tableName}.
+                Add environments
+              </a>
             </div>
           ) : null}
         </>
@@ -334,7 +328,7 @@ interface FilterValueCheckboxProps {
   onLabelClick?: () => void; // For "only this" behavior
   onFocusChange: (focused: boolean) => void;
   totalSelected?: number;
-  disabled?: boolean;
+  compact?: boolean;
 }
 
 function FilterValueCheckbox({
@@ -348,8 +342,8 @@ function FilterValueCheckbox({
   onCheckedChange,
   onLabelClick,
   onFocusChange,
+  compact = false,
   totalSelected,
-  disabled = false,
 }: FilterValueCheckboxProps) {
   // Show "All" when clicking would reverse selection (only one item selected)
   const labelText = checked && totalSelected === 1 ? "All" : "Only";
@@ -371,14 +365,17 @@ function FilterValueCheckbox({
         {displayLabel}
       </span>
       {suffix ? <span className="shrink-0 pl-1">{suffix}</span> : null}
-      {onLabelClick && !disabled && (
+      {onLabelClick && (
         <span className="text-muted-foreground hidden shrink-0 pl-1 text-xs whitespace-nowrap group-hover/label:block group-focus-visible/label:block">
           {labelText}
         </span>
       )}
       {count !== null && count > 0 ? (
         <span className="text-muted-foreground ml-auto w-7 shrink-0 pl-1 text-right text-xs">
-          {compactNumberFormatter(count, 0)}
+          {formatNumber(count, {
+            notation: "compact",
+            maximumFractionDigits: 0,
+          })}
         </span>
       ) : null}
     </>
@@ -386,10 +383,7 @@ function FilterValueCheckbox({
 
   return (
     <div
-      className={cn(
-        "relative flex items-center",
-        disabled && "cursor-not-allowed opacity-50",
-      )}
+      className="relative flex items-center"
       onFocus={() => onFocusChange(true)}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget))
@@ -397,29 +391,28 @@ function FilterValueCheckbox({
       }}
     >
       {/* One hover tint for the whole row, same inset as the header box above. */}
-      <div className="hover:bg-accent flex min-h-6 min-w-0 flex-1 items-center rounded-md px-2 py-0.5 transition-colors">
+      <div
+        className={cn(
+          "hover:bg-accent flex min-h-6 min-w-0 flex-1 items-center rounded-md transition-colors",
+          compact ? "px-1" : "pr-2 pl-1",
+        )}
+      >
         <label
           htmlFor={id}
-          className={cn(
-            "flex size-6 shrink-0 cursor-pointer items-center justify-center",
-            disabled && "cursor-not-allowed",
-          )}
+          className="flex size-6 shrink-0 cursor-pointer items-center justify-center"
         >
           <Checkbox
             id={id}
             aria-label={displayLabel}
             checked={checked}
             onCheckedChange={onCheckedChange}
-            disabled={disabled}
-            size="sm"
           />
         </label>
 
         {onLabelClick ? (
           <button
             type="button"
-            className="group/label focus-visible:ring-ring flex min-h-6 min-w-0 flex-1 cursor-pointer items-center self-stretch rounded-sm pr-1 pl-2 text-left focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed"
-            disabled={disabled}
+            className="group/label focus-visible:ring-ring flex min-h-6 min-w-0 flex-1 cursor-pointer items-center self-stretch rounded-sm pr-1 pl-0.5 text-left focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed"
             aria-label={
               labelText === "All"
                 ? "Select all values"
@@ -430,7 +423,7 @@ function FilterValueCheckbox({
             {labelContent}
           </button>
         ) : (
-          <div className="flex min-w-0 flex-1 items-center self-stretch pr-1 pl-2">
+          <div className="flex min-w-0 flex-1 items-center self-stretch pr-1 pl-0.5">
             {labelContent}
           </div>
         )}
@@ -456,8 +449,6 @@ function emptyFacetContent(filterKey: string, tableName: string): ReactNode {
         to learn how to add sessions to your {tableName}.
       </span>
     );
-  if (filterKey === "name")
-    return <span>No {tableName} names found in the given time range.</span>;
   if (filterKey === "tags")
     return (
       <span>

@@ -6,8 +6,11 @@ import {
 } from "./VirtualizedTreeNodeWrapper";
 import { SpanContent } from "./SpanContent";
 import { useTraceData } from "@/src/features/traces/contexts/TraceDataProvider";
+import { AgentAvatar } from "@/src/features/agents/components/AgentAvatar";
+import { useTraceAgentSpanNames } from "@/src/features/agents/hooks/useTraceAgents";
 import { useSelection } from "@/src/features/traces/contexts/SelectionProvider";
 import { useHandlePrefetchObservation } from "@/src/features/traces/hooks/useHandlePrefetchObservation";
+import { useTracePresentation } from "@/src/features/traces/contexts/TracePresentationProvider";
 import { useSelectTraceNode } from "@/src/features/traces/hooks/useSelectTraceNode";
 import { type TreeNode } from "../types/treeNode";
 import { resolveTreeNodeId } from "../fns/resolveTreeNodeId";
@@ -67,21 +70,35 @@ function LoadedTraceTree() {
     roots,
     comments,
     metricEmphasis,
-    sessionTraces,
+    scope: traceScope,
     nodeMap,
     trace,
     isNavigationReady,
+    projectId,
+    observations,
+    isPlaceholderData,
   } = useTraceData();
-  const { selectedNodeId, collapsedNodes, toggleCollapsed, collapseAll } =
-    useSelection();
+  const agentAvatars = useTraceAgentSpanNames(
+    projectId,
+    trace?.id ?? "",
+    traceScope.type === "trace" && !isPlaceholderData ? observations : [],
+  );
+  const {
+    selectedNodeId,
+    selectionLocked,
+    collapsedNodes,
+    toggleCollapsed,
+    collapseAll,
+  } = useSelection();
   const { handleHover } = useHandlePrefetchObservation();
   const handleSelectNode = useSelectTraceNode("tree");
-  const scope = sessionTraces ? "session" : "trace";
+  const { isEmbedded } = useTracePresentation();
+  const scope = traceScope.type;
   const previousScope = useRef(scope);
   const selectedTreeNodeId = resolveTreeNodeId(
     nodeMap,
     selectedNodeId,
-    trace.id,
+    trace?.id ?? "",
   );
 
   useLayoutEffect(() => {
@@ -111,12 +128,17 @@ function LoadedTraceTree() {
       isScrollReady={isNavigationReady}
       onToggleCollapse={toggleCollapsed}
       onSelectNode={handleSelectNode}
+      paddingStart={isEmbedded ? 0 : undefined}
       renderNode={({ node, ...row }) => {
         const typedNode = node as TreeNode;
         return (
           <TraceTreeRow
             {...row}
+            onSelect={selectionLocked ? undefined : row.onSelect}
             node={typedNode}
+            agentName={agentAvatars.get(
+              typedNode.observationId ?? typedNode.id,
+            )}
             emphasis={metricEmphasisFor(typedNode, metricEmphasis)}
             commentCount={comments.get(typedNode.id)}
             onHover={() => handleHover(typedNode)}
@@ -130,6 +152,7 @@ function LoadedTraceTree() {
 /** One row; tracks hover so the content's chips flip with the row surface. */
 function TraceTreeRow({
   node,
+  agentName,
   treeMetadata,
   isSelected,
   isCollapsed,
@@ -140,27 +163,63 @@ function TraceTreeRow({
   onHover,
 }: {
   node: TreeNode;
+  /** The identity at this agent boundary, independent of recorded runs. */
+  agentName?: string;
   treeMetadata: TreeNodeMetadata;
   isSelected: boolean;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
-  onSelect: () => void;
+  onSelect: (() => void) | undefined;
   emphasis: MetricEmphasisContext | undefined;
   commentCount: number | undefined;
   onHover: () => void;
 }) {
+  const { isEmbedded, preferredObservationId, matchingObservationIds } =
+    useTracePresentation();
+  const isSelectedObservation =
+    isEmbedded &&
+    preferredObservationId != null &&
+    node.type !== "TRACE" &&
+    (node.observationId ?? node.id) === preferredObservationId;
+  const isMatchingObservation = matchingObservationIds?.has(node.id) === true;
+  const matchSurfaceClassName = isMatchingObservation
+    ? "bg-light-blue/50 text-foreground"
+    : undefined;
+  const isDimmed =
+    matchingObservationIds != null &&
+    !isSelectedObservation &&
+    !isMatchingObservation;
+  const avatar = agentName ? (
+    <span
+      className="ph-no-capture flex shrink-0 items-center"
+      role="img"
+      aria-label={`Agent: ${agentName}`}
+      title={agentName}
+    >
+      <AgentAvatar name={agentName} size={20} />
+    </span>
+  ) : undefined;
   return (
     <VirtualizedTreeNodeWrapper
       metadata={treeMetadata}
       nodeType={node.type}
+      icon={node.type === "AGENT" ? avatar : undefined}
       hasChildren={node.children.length > 0}
       isCollapsed={isCollapsed}
       onToggleCollapse={onToggleCollapse}
       isSelected={isSelected}
       onSelect={onSelect}
+      surfaceClassName={
+        isSelectedObservation
+          ? "bg-light-blue text-foreground"
+          : matchSurfaceClassName
+      }
+      className={isDimmed ? "opacity-50" : undefined}
     >
+      {node.type !== "AGENT" && avatar}
       <SpanContent
         node={node}
+        isSelectedObservation={isSelectedObservation}
         emphasis={emphasis}
         commentCount={commentCount}
         onSelect={onSelect}

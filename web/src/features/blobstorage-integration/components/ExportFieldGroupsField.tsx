@@ -1,161 +1,177 @@
-/* eslint-disable no-nested-ternary */
-import { useFormState, useWatch } from "react-hook-form";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import {
-  FormDescription,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/src/components/ui/form";
-import {
-  AnalyticsIntegrationExportSource,
-  BlobStorageIntegrationFileType,
   EXPORT_FIELD_GROUP_OPTIONS,
   SCORE_EXPORT_CORE_FIELD_GROUP_OPTION,
   SCORE_EXPORT_FIELD_GROUP_OPTIONS,
   TRACE_EXPORT_FIELD_GROUP_OPTIONS,
 } from "@langfuse/shared";
-import { type BlobStorageFormControl } from "@/src/features/blobstorage-integration/components/formValues";
-import { FieldGroupCheckbox } from "@/src/features/blobstorage-integration/components/FieldGroupCheckbox";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
+import { BlobStorageSettingsCard } from "@/src/features/blobstorage-integration/components/BlobStorageSettingsCard";
+import {
+  ExportFieldGroupTable,
+  type ExportFieldGroupRow,
+} from "@/src/features/blobstorage-integration/components/ExportFieldGroupTable";
+import {
+  type BlobStorageFieldChange,
+  type BlobStorageFieldErrors,
+  type BlobStorageFormValues,
+} from "@/src/features/blobstorage-integration/components/formValues";
 
-// Field-group checkboxes; descriptions and available groups depend on the
-// selected export source and file type.
+type ExportFieldGroupsFieldProps = {
+  values: BlobStorageFormValues;
+  errors: BlobStorageFieldErrors;
+  onFieldChange: BlobStorageFieldChange;
+};
+
+function observationColumns(
+  option: (typeof EXPORT_FIELD_GROUP_OPTIONS)[number],
+  isParquetExport: boolean,
+  isLegacyOnlyExport: boolean,
+): string {
+  if (isParquetExport && isLegacyOnlyExport)
+    return option.legacyParquetDescription;
+  if (isParquetExport) return option.parquetDescription;
+  if (isLegacyOnlyExport) return option.legacyDescription;
+  return option.description;
+}
+
+function fieldGroupsDescription(
+  includesLegacyExport: boolean,
+  isLegacyOnlyExport: boolean,
+): string {
+  const base =
+    "Choose which field groups to include. Deselect large groups (e.g. Input / Output) to reduce export size, or privacy-sensitive groups (e.g. Metadata) to avoid storing user data.";
+  if (!includesLegacyExport) return base;
+  if (isLegacyOnlyExport) {
+    return `${base} Groups that only exist on the enriched observations (e.g. Trace Context) are not available for this export source.`;
+  }
+  return `${base} Fields that only exist on the enriched observations (e.g. Trace Context) are omitted from the legacy observations export.`;
+}
+
+type FieldGroups = NonNullable<BlobStorageFormValues["exportFieldGroups"]>;
+
+function toggleGroup(
+  selected: FieldGroups,
+  value: FieldGroups[number],
+  checked: boolean,
+): FieldGroups {
+  if (!checked) return selected.filter((group) => group !== value);
+  if (selected.includes(value)) return selected;
+  return [...selected, value];
+}
+
 export const ExportFieldGroupsField = ({
-  control,
-}: {
-  control: BlobStorageFormControl;
-}) => {
-  const [watchedExportSource, watchedFileType] = useWatch({
-    control,
-    name: ["exportSource", "fileType"],
-  });
-  const { errors } = useFormState({ control, name: "exportFieldGroups" });
-  const isParquetExport =
-    watchedFileType === BlobStorageIntegrationFileType.PARQUET;
-  // The legacy observations table contains fewer columns than the enriched
-  // observations, so the per-group field lists differ for legacy-only exports.
-  const isLegacyOnlyExport =
-    watchedExportSource ===
-    AnalyticsIntegrationExportSource.TRACES_OBSERVATIONS;
-  // Traces and legacy observations are only exported for the legacy and mixed
-  // sources; an EVENTS-only export produces scores and enriched observations.
+  values,
+  errors,
+  onFieldChange,
+}: ExportFieldGroupsFieldProps) => {
+  const watchedExportSource = values.exportSource;
+  const isParquetExport = values.fileType === "PARQUET";
+  const isLegacyOnlyExport = watchedExportSource === "TRACES_OBSERVATIONS";
   const includesLegacyExport =
-    watchedExportSource ===
-      AnalyticsIntegrationExportSource.TRACES_OBSERVATIONS ||
-    watchedExportSource ===
-      AnalyticsIntegrationExportSource.TRACES_OBSERVATIONS_EVENTS;
+    watchedExportSource === "TRACES_OBSERVATIONS" ||
+    watchedExportSource === "TRACES_OBSERVATIONS_EVENTS";
+  const selected = values.exportFieldGroups ?? [];
 
-  const describeObservationGroup = (
-    option: (typeof EXPORT_FIELD_GROUP_OPTIONS)[number],
-  ) => {
-    if (isParquetExport) {
-      return isLegacyOnlyExport
-        ? option.legacyParquetDescription
-        : option.parquetDescription;
-    }
-    return isLegacyOnlyExport ? option.legacyDescription : option.description;
+  const onToggle = (value: string, checked: boolean) => {
+    onFieldChange(
+      "exportFieldGroups",
+      toggleGroup(selected, value as FieldGroups[number], checked),
+    );
   };
 
+  const traceRows: ExportFieldGroupRow[] = TRACE_EXPORT_FIELD_GROUP_OPTIONS.map(
+    (option) => ({
+      key: option.value,
+      label: option.label,
+      columns: option.description,
+      required: option.value === "trace_core",
+      value: option.value === "trace_core" ? null : option.value,
+    }),
+  );
+
+  const observationRows: ExportFieldGroupRow[] =
+    EXPORT_FIELD_GROUP_OPTIONS.filter(
+      (option) => !isLegacyOnlyExport || option.includedInLegacyExport,
+    ).map((option) => ({
+      key: option.value,
+      label: option.label,
+      columns: observationColumns(option, isParquetExport, isLegacyOnlyExport),
+      required: option.value === "core",
+      value: option.value === "core" ? null : option.value,
+    }));
+
+  const scoreRows: ExportFieldGroupRow[] = [
+    {
+      key: "score_core",
+      label: SCORE_EXPORT_CORE_FIELD_GROUP_OPTION.label,
+      columns: SCORE_EXPORT_CORE_FIELD_GROUP_OPTION.description,
+      required: true,
+      value: null,
+    },
+    ...SCORE_EXPORT_FIELD_GROUP_OPTIONS.map((option) => ({
+      key: option.value,
+      label: option.label,
+      columns: option.description,
+      required: false,
+      value: option.value,
+    })),
+  ];
+
   return (
-    <FormField
-      control={control}
-      name="exportFieldGroups"
-      render={({ field }) => (
-        <FormItem>
-          <FormLabel>Export Field Groups</FormLabel>
-          <FormDescription>
-            Choose which field groups to include in the exports. Deselect large
-            groups (e.g. Input / Output) to reduce export size, or
-            privacy-sensitive groups (e.g. Metadata) to avoid storing user data.
-            {includesLegacyExport
-              ? isLegacyOnlyExport
-                ? " Field groups that only exist on the enriched observations (e.g. Trace Context) are not available for this export source."
-                : " Fields that only exist on the enriched observations (e.g. Trace Context) are omitted from the legacy observations export."
-              : ""}
-          </FormDescription>
-          {includesLegacyExport && (
-            <>
-              <div className="text-sm font-bold">Traces</div>
-              <div className="mt-2 space-y-2">
-                {TRACE_EXPORT_FIELD_GROUP_OPTIONS.map((option) =>
-                  option.value === "trace_core" ? (
-                    <FieldGroupCheckbox
-                      key={option.value}
-                      id="field-group-trace-core"
-                      required
-                      label={option.label}
-                      description={option.description}
-                    />
-                  ) : (
-                    <FieldGroupCheckbox
-                      key={option.value}
-                      value={option.value}
-                      label={option.label}
-                      description={option.description}
-                      selected={field.value ?? []}
-                      onChange={field.onChange}
-                    />
-                  ),
-                )}
-              </div>
-              <Banner variant="warning">
-                Trace field groups can only be set here. The public API
-                doesn&apos;t show them, and updating field groups through the
-                API keeps this selection.
-              </Banner>
-            </>
-          )}
-          <div className="text-sm font-bold">Observations</div>
-          <div className="mt-2 space-y-2">
-            {EXPORT_FIELD_GROUP_OPTIONS.filter(
-              // Hide no-op groups (no legacy columns) for legacy-only
-              // exports; a saved selection is kept and applies again if
-              // the source is migrated to enriched observations.
-              (option) => !isLegacyOnlyExport || option.includedInLegacyExport,
-            ).map((option) =>
-              option.value === "core" ? (
-                <FieldGroupCheckbox
-                  key={option.value}
-                  id="field-group-core"
-                  required
-                  label={option.label}
-                  description={describeObservationGroup(option)}
-                />
-              ) : (
-                <FieldGroupCheckbox
-                  key={option.value}
-                  value={option.value}
-                  label={option.label}
-                  description={describeObservationGroup(option)}
-                  selected={field.value ?? []}
-                  onChange={field.onChange}
-                />
-              ),
-            )}
+    <>
+      {includesLegacyExport ? (
+        <BlobStorageSettingsCard
+          title="Trace fields"
+          description="Trace columns written with this export source."
+        >
+          <ExportFieldGroupTable
+            rows={traceRows}
+            selected={selected}
+            onToggle={onToggle}
+          />
+          <div className="px-4 py-3">
+            <Banner variant="warning">
+              Trace field groups can only be set here. The public API
+              doesn&apos;t show them, and updating field groups through the API
+              keeps this selection.
+            </Banner>
           </div>
-          <div className="text-sm font-bold">Scores</div>
-          <div className="mt-2 space-y-2">
-            <FieldGroupCheckbox
-              id="field-group-score-core"
-              required
-              label={SCORE_EXPORT_CORE_FIELD_GROUP_OPTION.label}
-              description={SCORE_EXPORT_CORE_FIELD_GROUP_OPTION.description}
-            />
-            {SCORE_EXPORT_FIELD_GROUP_OPTIONS.map((option) => (
-              <FieldGroupCheckbox
-                key={option.value}
-                value={option.value}
-                label={option.label}
-                description={option.description}
-                selected={field.value ?? []}
-                onChange={field.onChange}
-              />
-            ))}
+        </BlobStorageSettingsCard>
+      ) : null}
+      <BlobStorageSettingsCard
+        title="Observation fields"
+        description={fieldGroupsDescription(
+          includesLegacyExport,
+          isLegacyOnlyExport,
+        )}
+      >
+        <ExportFieldGroupTable
+          rows={observationRows}
+          selected={selected}
+          onToggle={onToggle}
+        />
+        {errors.exportFieldGroups ? (
+          <div
+            id="blob-storage-exportFieldGroups"
+            tabIndex={-1}
+            aria-invalid="true"
+            className="px-4 py-3"
+          >
+            <FormError message={errors.exportFieldGroups} />
           </div>
-          <FormMessage>{errors.exportFieldGroups?.message}</FormMessage>
-        </FormItem>
-      )}
-    />
+        ) : null}
+      </BlobStorageSettingsCard>
+      <BlobStorageSettingsCard
+        title="Score fields"
+        description="Score columns included in every export. Core score columns are always exported."
+      >
+        <ExportFieldGroupTable
+          rows={scoreRows}
+          selected={selected}
+          onToggle={onToggle}
+        />
+      </BlobStorageSettingsCard>
+    </>
   );
 };

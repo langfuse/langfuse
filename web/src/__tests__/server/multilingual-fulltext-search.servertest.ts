@@ -30,13 +30,13 @@ import { prisma } from "@langfuse/shared/src/db";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import {
-  clickhouseSearchCondition,
   createTrace,
   createTracesCh,
   createObservation,
   createObservationsCh,
   getTraceById,
 } from "@langfuse/shared/src/server";
+import { clickhouseSearchCondition } from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import { type TracingSearchType } from "@langfuse/shared";
 import { makeAPICall } from "@/src/__tests__/test-utils";
 import waitForExpect from "wait-for-expect";

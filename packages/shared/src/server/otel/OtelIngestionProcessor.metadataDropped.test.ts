@@ -416,6 +416,114 @@ describe("raw OTLP empty attribute values", () => {
       output: { text: "choice", enabled: false, zero: 0, blank: "" },
     });
   });
+
+  it("unwraps OTLP bytesValue attributes as UTF-8 text or base64", () => {
+    const utf8Text = "hello café";
+    const utf8Bytes = Buffer.from(utf8Text, "utf8");
+    const bomBytes = Buffer.from([0xef, 0xbb, 0xbf, 0x68, 0x69]);
+    const binaryBytes = Buffer.from([0x80, 0x81, 0xff]);
+    const urlSafeBytes = Buffer.from("?>>", "utf8");
+    const jsonBytes = Buffer.from(JSON.stringify({ prompt: "hi" }), "utf8");
+
+    const batch = buildBatch([
+      {
+        key: "langfuse.observation.input",
+        value: {
+          bytesValue: { type: "Buffer", data: [...jsonBytes] },
+        },
+      },
+      {
+        key: "langfuse.observation.metadata.bufferJson",
+        value: {
+          bytesValue: { type: "Buffer", data: [...utf8Bytes] },
+        },
+      },
+      {
+        key: "langfuse.observation.metadata.inMemoryBuffer",
+        value: { bytesValue: utf8Bytes },
+      },
+      {
+        key: "langfuse.observation.metadata.base64Utf8",
+        value: { bytesValue: utf8Bytes.toString("base64") },
+      },
+      {
+        key: "langfuse.observation.metadata.base64Unpadded",
+        value: {
+          bytesValue: Buffer.from("hello")
+            .toString("base64")
+            .replace(/=+$/, ""),
+        },
+      },
+      {
+        key: "langfuse.observation.metadata.base64UrlSafe",
+        value: { bytesValue: urlSafeBytes.toString("base64url") },
+      },
+      {
+        key: "langfuse.observation.metadata.bomPreserved",
+        value: { bytesValue: { type: "Buffer", data: [...bomBytes] } },
+      },
+      {
+        key: "langfuse.observation.metadata.emptyBuffer",
+        value: { bytesValue: { type: "Buffer", data: [] } },
+      },
+      {
+        key: "langfuse.observation.metadata.emptyBase64",
+        value: { bytesValue: "" },
+      },
+      {
+        key: "langfuse.observation.metadata.binaryBuffer",
+        value: { bytesValue: { type: "Buffer", data: [...binaryBytes] } },
+      },
+      {
+        key: "langfuse.observation.metadata.binaryBase64",
+        value: { bytesValue: binaryBytes.toString("base64") },
+      },
+      {
+        key: "langfuse.observation.metadata.invalidBase64",
+        value: { bytesValue: "not!base64" },
+      },
+      {
+        key: "langfuse.observation.metadata.invalidNonCanonicalBase64",
+        value: { bytesValue: "AB==" },
+      },
+      {
+        key: "langfuse.observation.metadata.invalidBufferRange",
+        value: { bytesValue: { type: "Buffer", data: [256] } },
+      },
+      {
+        key: "langfuse.observation.metadata.nestedInArray",
+        value: {
+          arrayValue: {
+            values: [
+              { bytesValue: { type: "Buffer", data: [104, 105] } },
+              { bytesValue: binaryBytes.toString("base64") },
+            ],
+          },
+        },
+      },
+    ]);
+
+    const observation = createProcessor().processToEvent(batch)[0];
+    expect(observation.input).toBe(JSON.stringify({ prompt: "hi" }));
+    expect(observation.metadata).toMatchObject({
+      bufferJson: utf8Text,
+      inMemoryBuffer: utf8Text,
+      base64Utf8: utf8Text,
+      base64Unpadded: "hello",
+      base64UrlSafe: "?>>",
+      bomPreserved: "\uFEFFhi",
+      emptyBuffer: "",
+      emptyBase64: "",
+      binaryBuffer: binaryBytes.toString("base64"),
+      binaryBase64: binaryBytes.toString("base64"),
+      invalidBase64: JSON.stringify({ bytesValue: "not!base64" }),
+      invalidNonCanonicalBase64: JSON.stringify({ bytesValue: "AB==" }),
+      invalidBufferRange: JSON.stringify({
+        bytesValue: { type: "Buffer", data: [256] },
+      }),
+      nestedInArray: ["hi", binaryBytes.toString("base64")],
+    });
+  });
 });
 
 describe("per-key metadata values from structured-metadata SDK majors", () => {

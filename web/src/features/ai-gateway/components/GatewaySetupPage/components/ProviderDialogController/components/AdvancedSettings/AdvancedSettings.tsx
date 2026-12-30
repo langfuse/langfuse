@@ -5,7 +5,7 @@ import { BaseUrlPicker } from "@/src/components/BaseUrlPicker/BaseUrlPicker";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { ExpandToggle } from "@/src/components/design-system/ExpandToggle/ExpandToggle";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import {
   OPENAI_DATA_RESIDENCY_HINT,
   openAiBaseUrlPresets,

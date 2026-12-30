@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     capture::{
         ExecutionCapture, InputOmission, InputOmissionReason, MAX_INPUT_CAPTURE_BYTES,
-        ProtocolCapture, ProviderFacts,
+        ProtocolCapture, ProviderFacts, RelayOutcome, RequestInput, TokenEstimate,
     },
     providers::{ProviderLimits, ProviderTransport, Route},
     resolution::ApiFormat,
@@ -34,7 +34,7 @@ async fn new_observer(mode: &'static str) -> ExecutionCapture {
         ApiFormat::AnthropicMessages,
         &context,
         &HeaderMap::new(),
-        REQUEST,
+        RequestInput::from_body(REQUEST),
     )
 }
 
@@ -611,6 +611,7 @@ async fn streamed_messages_upload_one_generation_with_native_usage() {
     let telemetry = crate::telemetry::Telemetry::new(
         &crate::resolution::ControlPlaneConfig::new(&collector.url, "test-service-key").unwrap(),
         crate::telemetry::DEFAULT_RETAINED_BYTES,
+        Duration::from_millis(crate::telemetry::DEFAULT_BATCH_LINGER_MS),
     )
     .unwrap();
     let context =
@@ -626,17 +627,21 @@ async fn streamed_messages_upload_one_generation_with_native_usage() {
     );
     let forwarded = provider
         .forward_route(
-            provider.admit(None),
-            context,
-            &headers,
-            crate::providers::RequestBody {
-                bytes: Bytes::from_static(REQUEST),
-                model_range: crate::providers::model_range(REQUEST).unwrap(),
-                streaming: true,
-                reservation: None,
-                parse_growth: None,
+            crate::providers::ForwardRequest {
+                permit: provider.admit(None),
+                context,
+                headers: &headers,
+                request: crate::providers::RequestBody {
+                    bytes: Bytes::from_static(REQUEST),
+                    model_range: crate::providers::model_range(REQUEST).unwrap(),
+                    streaming: true,
+                    reservation: None,
+                    parse_growth: None,
+                    stream_options: crate::providers::StreamOptions::default(),
+                },
+                route: Route::AnthropicMessages,
+                guardrails: None,
             },
-            Route::AnthropicMessages,
             &mut crate::correlation::RequestCorrelation::default(),
         )
         .await
@@ -711,12 +716,6 @@ async fn full_mode_marks_requests_it_cannot_record_as_input() {
             at_limit.as_str(),
             Some(InputOmissionReason::ContentEncoding),
         ),
-        (
-            "full",
-            HeaderMap::new(),
-            "not json",
-            Some(InputOmissionReason::InvalidJson),
-        ),
         ("usage", HeaderMap::new(), over_limit.as_str(), None),
     ] {
         let context =
@@ -726,7 +725,7 @@ async fn full_mode_marks_requests_it_cannot_record_as_input() {
             ApiFormat::AnthropicMessages,
             &context,
             &headers,
-            body.as_bytes(),
+            RequestInput::from_body(body.as_bytes()),
         );
         let facts = &captured(&observer).facts;
         assert_eq!(
@@ -739,5 +738,101 @@ async fn full_mode_marks_requests_it_cannot_record_as_input() {
             body.len()
         );
         assert_eq!(facts.input.is_some(), mode == "full" && omission.is_none());
+    }
+}
+
+fn guardrail_scan(system: &str, messages: &str) -> Vec<String> {
+    let mut texts = Vec::new();
+    let member = |name: &str| match name {
+        "system" => Some(system),
+        "messages" => Some(messages),
+        _ => None,
+    };
+    let members = crate::guardrails::spec::Members::new(super::REQUEST.members, &member);
+    guardrail_turn(&members)
+        .unwrap()
+        .read(&members, &mut |text: &str| texts.push(text.to_owned()))
+        .unwrap();
+    texts
+}
+
+#[test]
+fn the_system_prompt_counts_only_on_the_first_turn() {
+    assert_eq!(
+        guardrail_scan(
+            r#"[{"type":"text","text":"sys"}]"#,
+            r#"[{"role":"user","content":"first"}]"#
+        ),
+        ["first", "sys"]
+    );
+    assert_eq!(
+        guardrail_scan(
+            r#""sys""#,
+            r#"[{"role":"user","content":"old"},
+            {"role":"assistant","content":[{"type":"tool_use","id":"a","input":{}},{"type":"tool_use","id":"b","input":{}}]},
+            {"role":"user","content":[
+                {"type":"tool_result","tool_use_id":"a","content":"result a"},
+                {"type":"tool_result","tool_use_id":"b","content":[{"type":"text","text":"result b"}]}]}]"#
+        ),
+        ["result a", "result b"]
+    );
+}
+
+#[tokio::test]
+async fn cut_off_stream_keeps_reported_input_and_estimates_output() {
+    let mut observer = new_observer("usage").await;
+    record_response(&mut observer, 200, "text/event-stream");
+    for piece in [
+        message_start(),
+        event(
+            "content_block_delta",
+            json!({"index":0,"delta":{"type":"text_delta","text":"Twelve bytes"}}),
+        ),
+    ] {
+        observer.push_bytes(piece.as_bytes());
+    }
+
+    let facts = observer.take_facts(RelayOutcome::Cancelled).unwrap();
+    assert!(facts.usage_estimated);
+    let usage = facts.inference.usage_details.unwrap();
+    assert_eq!(usage["input_tokens"], 7);
+    assert_eq!(usage["cache_read_input_tokens"], 16399);
+    assert_eq!(usage["output_tokens"], 3);
+}
+
+#[tokio::test]
+async fn cut_off_stream_estimates_input_only_when_all_reported_counts_are_zero() {
+    let context =
+        resolved_request_context_for(ApiFormat::AnthropicMessages, "provider-secret", "usage")
+            .await;
+    // A plain-text document's `data` is billed text; a base64 image's is not.
+    let request = br#"{"model":"claude","stream":true,"messages":[{"role":"user","content":[{"type":"document","source":{"type":"text","media_type":"text/plain","data":"Quarterly report"}},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="}},{"type":"text","text":"Hi"}]}]}"#;
+    // Vercel's placeholder zeros, then a prompt served entirely from cache.
+    for (reported, expected) in [
+        (json!({"input_tokens": 0, "output_tokens": 0}), 42),
+        (
+            json!({"input_tokens": 0, "output_tokens": 1, "cache_read_input_tokens": 500}),
+            0,
+        ),
+    ] {
+        let mut input = RequestInput::from_body(request);
+        input.text = TokenEstimate::from_request(ApiFormat::AnthropicMessages, request);
+        let mut observer = ExecutionCapture::for_request(
+            ApiFormat::AnthropicMessages,
+            &context,
+            &HeaderMap::new(),
+            input,
+        );
+        record_response(&mut observer, 200, "text/event-stream");
+        let message = json!({"message": {"id": "msg_1", "model": "claude", "content": [], "usage": reported}});
+        observer.push_bytes(event("message_start", message).as_bytes());
+
+        let usage = observer
+            .take_facts(RelayOutcome::Cancelled)
+            .unwrap()
+            .inference
+            .usage_details
+            .unwrap();
+        assert_eq!(usage["input_tokens"], expected);
     }
 }

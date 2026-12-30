@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { ExternalLink } from "@langfuse/icons";
+import { type SyntheticEvent, useRef, useState } from "react";
+import { SquareArrowOutUpRight } from "@langfuse/icons";
 
 import { MediaFileCard } from "@/src/components/MediaFileCard/MediaFileCard";
 import { Button } from "@/src/components/ui/button";
@@ -89,7 +89,7 @@ export function MediaFileView({
             title={`Open ${fileName} in new tab`}
             className="shrink-0"
           >
-            <ExternalLink size="base" color="default" />
+            <SquareArrowOutUpRight size="base" color="default" />
           </Button>
         </div>
       ) : (
@@ -111,13 +111,10 @@ function MediaFilePreview({
 }: MediaFilePreviewProps) {
   if (fileType === "image") {
     return (
-      <ResizableImage
+      <ImagePreview
         src={src}
-        alt={fileName}
-        isDefaultVisible={true}
-        shouldValidateImageSource={false}
-        fitContent
-        compactWidth={compactImageWidth}
+        fileName={fileName}
+        compactImageWidth={compactImageWidth}
       />
     );
   }
@@ -133,22 +130,105 @@ function MediaFilePreview({
   return <VideoPlayer src={src} />;
 }
 
-function AudioPlayer({ src }: { src: string }) {
+/**
+ * Follows the latest URL until the image has loaded, then keeps it on the URL
+ * it loaded from while only the signature changes. A renewed signed URL would
+ * download the whole image again, although a loaded `<img>` makes no further
+ * requests. An image that has not loaded yet (it loads lazily) needs the
+ * latest URL, because the one it started with may have expired.
+ */
+function ImagePreview({
+  src,
+  fileName,
+  compactImageWidth,
+}: Omit<MediaFilePreviewProps, "fileType">) {
+  const [loadedSrc, setLoadedSrc] = useState<string>();
+  const shownSrc =
+    loadedSrc && withoutQuery(loadedSrc) === withoutQuery(src)
+      ? loadedSrc
+      : src;
   return (
-    <audio controls className="w-full" preload="metadata">
-      <source src={src} />
+    <ResizableImage
+      src={shownSrc}
+      onLoad={() => setLoadedSrc(shownSrc)}
+      alt={fileName}
+      isDefaultVisible={true}
+      shouldValidateImageSource={false}
+      fitContent
+      compactWidth={compactImageWidth}
+    />
+  );
+}
+
+function AudioPlayer({ src }: { src: string }) {
+  const playback = usePlaybackAcrossSrcChanges();
+  return (
+    <audio
+      controls
+      className="w-full"
+      preload="metadata"
+      src={src}
+      {...playback}
+    >
       Your browser does not support the audio element.
     </audio>
   );
 }
 
 function VideoPlayer({ src }: { src: string }) {
+  const playback = usePlaybackAcrossSrcChanges();
   return (
-    <video controls className="w-full" preload="metadata" playsInline>
-      <source src={src} />
+    <video
+      controls
+      className="w-full"
+      preload="metadata"
+      playsInline
+      src={src}
+      {...playback}
+    >
       Your browser does not support the video element.
     </video>
   );
+}
+
+/**
+ * Keeps the position, play state and speed when `src` changes, e.g. when a
+ * signed URL is renewed. The URL must sit on the media element: a changed
+ * `<source>` child is ignored until `load()`. Changing it resets the element,
+ * and the reset reports position 0 with no media loaded, so those updates are
+ * skipped. The reset restores `defaultPlaybackRate`, so the speed is kept there.
+ */
+function usePlaybackAcrossSrcChanges() {
+  const playback = useRef({ time: 0, playing: false });
+  return {
+    onRateChange: (event: SyntheticEvent<HTMLMediaElement>) => {
+      const element = event.currentTarget;
+      if (element.defaultPlaybackRate !== element.playbackRate) {
+        element.defaultPlaybackRate = element.playbackRate;
+      }
+    },
+    onTimeUpdate: (event: SyntheticEvent<HTMLMediaElement>) => {
+      const element = event.currentTarget;
+      if (element.readyState === HTMLMediaElement.HAVE_NOTHING) return;
+      playback.current.time = element.currentTime;
+    },
+    onPlay: () => {
+      playback.current.playing = true;
+    },
+    onPause: () => {
+      playback.current.playing = false;
+    },
+    onLoadedMetadata: (event: SyntheticEvent<HTMLMediaElement>) => {
+      const element = event.currentTarget;
+      const { time, playing } = playback.current;
+      if (time > 0) element.currentTime = time;
+      if (playing) element.play().catch(() => undefined);
+    },
+  };
+}
+
+function withoutQuery(url: string) {
+  return url.split("?")[0];
 }
 
 type MediaFilePreviewProps = {

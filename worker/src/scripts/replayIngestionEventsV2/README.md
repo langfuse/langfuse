@@ -229,7 +229,7 @@ Enqueued to `IngestionSecondaryQueue`.
 {
   "authCheck": {
     "validKey": true,
-    "scope": { "projectId": "<projectId>", "accessLevel": "project" }
+    "scope": { "projectId": "<projectId>" }
   },
   "data": {
     "fileKey": "otel/<projectId>/<yyyy>/<mm>/<dd>/<hh>/<mm>/<eventId>.json"

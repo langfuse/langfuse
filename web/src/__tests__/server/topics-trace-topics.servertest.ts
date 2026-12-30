@@ -92,7 +92,7 @@ describe("tracesTopics", () => {
       runnerUpDistance: 0.2,
       origin: "online" as const,
       coordinates: null,
-      assignedAt: now,
+      createdAt: now,
     });
     // Rule A placed the trace in its earlier run only; rule B in its current run.
     await writeTopicAssignments([
@@ -109,8 +109,18 @@ describe("tracesTopics", () => {
         (a.topic ?? "").localeCompare(b.topic ?? ""),
       ),
     ).toEqual([
-      { facet: facet.name, topic: "Billing", runIds: [currentA.runId] },
-      { facet: facet.name, topic: "Refunds", runIds: [currentB.runId] },
+      {
+        facet: facet.name,
+        topicId: sharedTopicId,
+        topic: "Billing",
+        runIds: [currentA.runId],
+      },
+      {
+        facet: facet.name,
+        topicId: sharedTopicId,
+        topic: "Refunds",
+        runIds: [currentB.runId],
+      },
     ]);
   });
 });

@@ -1,3 +1,4 @@
+import { ClickHouseError } from "@clickhouse/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -21,6 +22,7 @@ import { clickHouseQueryErrorCode } from "../clickhouse/queryOutcome";
 import {
   ClickHouseQueryAbortedError,
   isProgressRow,
+  queryClickhouse,
   queryClickhouseWithProgress,
 } from "./clickhouse";
 
@@ -312,4 +314,40 @@ describe("queryClickhouseWithProgress", () => {
       expect(mocks.recordElapsed).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("invalid query outcome", () => {
+  it.each([
+    [
+      "buffered rejection",
+      async () => {
+        mocks.query.mockRejectedValueOnce(
+          new ClickHouseError({
+            message: "Column `name` is not under aggregate function",
+            code: "215",
+            type: "NOT_AN_AGGREGATE",
+          }),
+        );
+        await queryClickhouse({ query: "SELECT 1" }).catch(() => undefined);
+      },
+    ],
+    [
+      "streamed exception row",
+      async () => {
+        mocks.query.mockResolvedValueOnce(
+          response([
+            {
+              exception:
+                "Code: 47. DB::Exception: Unknown expression identifier `foo`. (UNKNOWN_IDENTIFIER)",
+            },
+          ]),
+        );
+        await collect();
+      },
+    ],
+  ])("records a rejected SQL as invalid_query: %s", async (_, run) => {
+    await run();
+    expect(mocks.recordOutcome).toHaveBeenCalledOnce();
+    expect(mocks.recordOutcome.mock.calls[0][0]).toBe("invalid_query");
+  });
 });

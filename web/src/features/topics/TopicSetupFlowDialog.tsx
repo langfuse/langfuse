@@ -1,5 +1,8 @@
-import { useState } from "react";
+import { type ReactNode } from "react";
 import type { FilterState } from "@langfuse/shared";
+import type { TopicsModelSettings } from "@langfuse/shared/topics";
+import { ManagedTopicModels } from "./ManagedTopicModels";
+import { TOPIC_MODEL_ROWS, TopicModelRows } from "./TopicModelRows";
 import { TopicTraceFilterSection } from "./TopicTraceFilterSection";
 import { TopicSliceFields } from "./TopicSliceFields";
 import type { TopicTraceFilterModel } from "./useTopicTraceFilter";
@@ -13,18 +16,16 @@ import {
 } from "@langfuse/icons";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { copyTextToClipboard } from "@/src/utils/clipboard";
-import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import { PopoverTrigger } from "@/src/components/ui/popover";
-import { JudgeModelPicker } from "@/src/features/evals/v2/components/Evaluators/JudgeModelPicker/JudgeModelPicker";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { type JudgeModel } from "@/src/features/evals/v2/judgeModel";
 import {
   TOPIC_SETUP_BACKFILL_LIMIT,
   TOPIC_SETUP_WAIT_MINUTES,
   canLeaveTopicQuestions,
-  isRecommendedTopicModel,
   backfillNotice,
   type TopicSetupQuestion,
   type TopicSetupStep,
@@ -43,12 +44,6 @@ const STEP_NUMBERS: Record<TopicSetupStep, string> = {
   review: "3 / 3",
 };
 
-const MODEL_ROWS = [
-  { slot: "summary", label: "Summaries" },
-  { slot: "embedding", label: "Embeddings" },
-  { slot: "clustering", label: "Grouping" },
-] as const;
-
 export type TopicSetupPastCount =
   | { status: "loading" }
   | { status: "ready"; matched: number; dailyTraces: number }
@@ -58,7 +53,10 @@ export type TopicSetupFlowDialogProps = {
   advancedOpen: boolean;
   busy: boolean;
   canWrite: boolean;
+  managedModels?: TopicsModelSettings;
   clustering: JudgeModel | null;
+  /** Shown in the Review step below the trace summary. */
+  costEstimate?: ReactNode;
   connectionCaption: string;
   /** False when the project has no AI connection yet; models cannot be picked. */
   hasConnection: boolean;
@@ -67,6 +65,8 @@ export type TopicSetupFlowDialogProps = {
   embedding: JudgeModel | null;
   embeddingProviderGroups: Array<[string, string[]]>;
   error: string | null;
+  /** Failed model test per slot, listed below the model rows. */
+  slotErrors?: Partial<Record<"summary" | "embedding" | "clustering", string>>;
   onAdvancedOpenChange: (open: boolean) => void;
   onBack: () => void;
   onClusteringChange: (model: JudgeModel) => void;
@@ -75,6 +75,9 @@ export type TopicSetupFlowDialogProps = {
   connectionSettingsUrl: string;
   onEdit: (step: "questions" | "traces") => void;
   onEmbeddingChange: (model: JudgeModel) => void;
+  /** Name of the map the setup creates, edited on the review step. */
+  name: string;
+  onNameChange: (name: string) => void;
   onNext: () => void;
   onQuestionEnabled: (
     name: TopicSetupQuestion["name"],
@@ -87,6 +90,7 @@ export type TopicSetupFlowDialogProps = {
   providerGroups: Array<[string, string[]]>;
   questions: TopicSetupQuestion[];
   samplePercent: number;
+  maxSamplePercent?: number;
   /** The first rule's observation filter; empty means every trace. */
   projectId: string;
   filter: FilterState;
@@ -101,13 +105,16 @@ export function TopicSetupFlowDialog({
   advancedOpen,
   busy,
   canWrite,
+  managedModels,
   clustering,
+  costEstimate,
   connectionCaption,
   hasConnection,
   canAddConnection,
   embedding,
   embeddingProviderGroups,
   error,
+  slotErrors = {},
   onAdvancedOpenChange,
   onBack,
   onClusteringChange,
@@ -115,6 +122,8 @@ export function TopicSetupFlowDialog({
   connectionSettingsUrl,
   onEdit,
   onEmbeddingChange,
+  name,
+  onNameChange,
   onNext,
   onQuestionEnabled,
   onSamplePercentChange,
@@ -124,6 +133,7 @@ export function TopicSetupFlowDialog({
   providerGroups,
   questions,
   samplePercent,
+  maxSamplePercent,
   filter,
   projectId,
   onFilterChange,
@@ -152,11 +162,16 @@ export function TopicSetupFlowDialog({
     clustering,
   });
   // The server picks its own traces, so a failed estimate must not block Start.
-  const canStart = canWrite && !busy && pastCount.status !== "loading";
+  const canStart =
+    canWrite &&
+    !busy &&
+    pastCount.status !== "loading" &&
+    name.trim().length > 0;
   // Without a connection, people who cannot add one only get a link to share and Close.
-  const viewerBlocked = !hasConnection && !canAddConnection;
+  const viewerBlocked = !managedModels && !hasConnection && !canAddConnection;
   // Without a connection Next stays clickable and opens the connection settings instead.
-  const needsConnection = step === "questions" && !hasConnection;
+  const needsConnection =
+    step === "questions" && !managedModels && !hasConnection;
   const nextDisabled = needsConnection
     ? false
     : nextStepDisabled({
@@ -164,8 +179,8 @@ export function TopicSetupFlowDialog({
         busy,
         canWrite,
         canLeaveQuestions,
-        canStart,
-        filterValid,
+        canStart: canStart && canLeaveQuestions,
+        filterValid: filterValid && canLeaveQuestions,
       });
   const notice =
     pastCount.status === "ready" ? backfillNotice(pastCount.matched) : null;
@@ -198,68 +213,67 @@ export function TopicSetupFlowDialog({
                   })
                 }
               />
-              <section className="flex flex-col gap-2">
-                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                  <h2 className="text-sm font-bold">
-                    Select models for analysis
-                  </h2>
-                  {hasConnection && (
-                    <span className="text-muted-foreground text-xs">
-                      {connectionCaption}
-                    </span>
+              {managedModels ? (
+                <ManagedTopicModels models={managedModels} />
+              ) : (
+                <section className="flex flex-col gap-2">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                    <h2 className="text-sm font-bold">
+                      Select models for analysis
+                    </h2>
+                    {hasConnection && (
+                      <span className="text-muted-foreground text-xs">
+                        {connectionCaption}
+                      </span>
+                    )}
+                  </div>
+                  {viewerBlocked && (
+                    <AskAdminForConnection url={connectionSettingsUrl} />
                   )}
-                </div>
-                {viewerBlocked && (
-                  <AskAdminForConnection url={connectionSettingsUrl} />
-                )}
-                {!hasConnection && canAddConnection && (
-                  <AddConnectionCallout onAdd={onConfigureProviders} />
-                )}
-                {!viewerBlocked && !hasConnection && (
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none divide-y rounded-lg border text-sm opacity-45"
-                  >
-                    {MODEL_ROWS.map((row) => (
-                      <div
-                        key={row.slot}
-                        className="grid gap-1 px-3.5 py-2.75 sm:grid-cols-[140px_minmax(0,1fr)] sm:items-center sm:gap-3"
-                      >
-                        <span>{row.label}</span>
-                        <span className="text-muted-foreground">
-                          No models yet
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {hasConnection && (
-                  <div className="divide-y rounded-md border">
-                    {MODEL_ROWS.map((row) => {
-                      const model = models[row.slot];
-                      return (
-                        <ModelRow
+                  {!hasConnection && canAddConnection && (
+                    <AddConnectionCallout onAdd={onConfigureProviders} />
+                  )}
+                  {!viewerBlocked && !hasConnection && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none divide-y rounded-lg border text-sm opacity-45"
+                    >
+                      {TOPIC_MODEL_ROWS.map((row) => (
+                        <div
                           key={row.slot}
-                          label={row.label}
-                          model={model}
-                          recommended={
-                            model
-                              ? isRecommendedTopicModel(row.slot, model.model)
-                              : false
-                          }
-                          disabled={!canWrite}
-                          providerGroups={groups[row.slot]}
-                          onConfigureProviders={onConfigureProviders}
-                          onSelect={onModelChange[row.slot]}
-                        />
-                      );
-                    })}
-                  </div>
-                )}
-                {error ? (
-                  <p className="text-destructive text-sm">{error}</p>
-                ) : null}
-              </section>
+                          className="grid gap-1 px-3.5 py-2.75 sm:grid-cols-[140px_minmax(0,1fr)] sm:items-center sm:gap-3"
+                        >
+                          <span>{row.label}</span>
+                          <span className="text-muted-foreground">
+                            No models yet
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {hasConnection && (
+                    <TopicModelRows
+                      models={models}
+                      // A check in flight would report on a replaced model.
+                      disabled={!canWrite || busy}
+                      providerGroups={groups}
+                      onConfigureProviders={onConfigureProviders}
+                      onSelect={(slot, model) => onModelChange[slot](model)}
+                    />
+                  )}
+                  {TOPIC_MODEL_ROWS.map((row) => (
+                    <FormError
+                      key={row.slot}
+                      announce
+                      message={
+                        slotErrors[row.slot]
+                          ? `${row.label}: ${slotErrors[row.slot]}`
+                          : null
+                      }
+                    />
+                  ))}
+                </section>
+              )}
               <div className="flex flex-col gap-3">
                 <button
                   type="button"
@@ -319,17 +333,30 @@ export function TopicSetupFlowDialog({
               />
               <TopicSliceFields.Sampling
                 value={samplePercent}
+                maxPercent={maxSamplePercent}
                 onChange={onSamplePercentChange}
                 dailyTraces={
                   pastCount.status === "ready" ? pastCount.dailyTraces : null
                 }
                 disabled={!canWrite}
-                tooltip="Share of matching traces Topics analyzes. Applies to the first backfill and to new traces once automatic processing is on."
+                tooltip={`Share of new matching traces Topics analyzes once automatic processing is on. The first backfill runs on up to ${TOPIC_SETUP_BACKFILL_LIMIT.toLocaleString("en-US")} traces at any rate.`}
               />
             </div>
           ) : null}
           {step === "review" ? (
             <div className="flex flex-col gap-2.5">
+              <div className="ph-no-capture mb-2.5">
+                <TopicSliceFields.Section label="Name">
+                  <Input
+                    aria-label="Map name"
+                    placeholder="e.g. Support agent"
+                    value={name}
+                    maxLength={100}
+                    disabled={!canWrite}
+                    onChange={(event) => onNameChange(event.target.value)}
+                  />
+                </TopicSliceFields.Section>
+              </div>
               <ReviewRow
                 label="Look for"
                 onEdit={() => onEdit("questions")}
@@ -344,7 +371,7 @@ export function TopicSetupFlowDialog({
               />
               <ReviewRow
                 label="Models"
-                onEdit={() => onEdit("questions")}
+                onEdit={managedModels ? undefined : () => onEdit("questions")}
                 lines={[
                   {
                     key: "Summaries",
@@ -389,11 +416,10 @@ export function TopicSetupFlowDialog({
                   New traces show up {waitMinutes} min after their last activity
                 </span>
               </div>
+              {costEstimate}
             </div>
           ) : null}
-          {step !== "questions" && error ? (
-            <p className="text-destructive text-sm">{error}</p>
-          ) : null}
+          {error ? <p className="text-destructive text-sm">{error}</p> : null}
         </div>
         {!viewerBlocked && (
           <div className="flex shrink-0 items-center justify-between border-t px-4 py-3">
@@ -433,7 +459,7 @@ function backfillLine(count: TopicSetupPastCount) {
   if (count.status === "loading") return "Counting past traces…";
   if (count.status === "error") return "Could not count past traces";
   if (count.matched === 0) return "No matching traces in the last 30 days";
-  return `Runs on up to ${TOPIC_SETUP_BACKFILL_LIMIT.toLocaleString("en-US")} recent traces that match your filters`;
+  return `Runs on up to ${count.matched.toLocaleString("en-US")} recent traces that match your filters`;
 }
 
 function nextStepDisabled({
@@ -456,70 +482,6 @@ function nextStepDisabled({
   return busy || !canWrite || !filterValid;
 }
 
-function ModelRow({
-  disabled,
-  label,
-  model,
-  onConfigureProviders,
-  onSelect,
-  providerGroups,
-  recommended,
-}: {
-  disabled: boolean;
-  label: string;
-  model: JudgeModel | null;
-  onConfigureProviders: () => void;
-  onSelect: (model: JudgeModel) => void;
-  providerGroups: Array<[string, string[]]>;
-  recommended: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="grid gap-1 px-3 py-2 sm:grid-cols-[112px_minmax(0,1fr)] sm:items-center sm:gap-2 sm:py-1.5 sm:pr-1.5">
-      <span className="text-sm">{label}</span>
-      <JudgeModelPicker
-        purpose="decision"
-        open={open && !disabled}
-        onOpenChange={setOpen}
-        providerGroups={providerGroups}
-        selectedModel={model}
-        onSelect={onSelect}
-        onConfigureProviders={onConfigureProviders}
-      >
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            disabled={disabled}
-            aria-label={`${label} model`}
-            title={model ? `${model.provider} / ${model.model}` : undefined}
-            className="hover:bg-muted data-[state=open]:bg-muted flex h-8 min-w-0 items-center justify-between gap-2 rounded-md px-2.5 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <span className="flex min-w-0 items-center gap-2">
-              <span
-                title={model?.model}
-                className={
-                  model
-                    ? "truncate font-mono text-xs"
-                    : "text-muted-foreground truncate text-sm"
-                }
-              >
-                {model?.model ?? "Select a model"}
-              </span>
-              {recommended ? (
-                <Badge text="Recommended" color="success" size="sm" />
-              ) : null}
-            </span>
-            <ChevronDown
-              size="base"
-              __rawClassName="text-muted-foreground shrink-0"
-            />
-          </button>
-        </PopoverTrigger>
-      </JudgeModelPicker>
-    </div>
-  );
-}
-
 function ReviewRow({
   label,
   lines,
@@ -527,7 +489,7 @@ function ReviewRow({
 }: {
   label: string;
   lines: Array<{ key?: string; value: string; mono?: boolean }>;
-  onEdit: () => void;
+  onEdit?: () => void;
 }) {
   return (
     <div className="flex flex-col items-start gap-2 rounded-md border px-3.5 py-3 sm:grid sm:grid-cols-[120px_minmax(0,1fr)_auto] sm:items-center sm:gap-3">
@@ -556,43 +518,36 @@ function ReviewRow({
           </div>
         ))}
       </div>
-      <Button text="Edit" variant="ghost" size="sm" onClick={onEdit} />
+      {onEdit && (
+        <Button text="Edit" variant="ghost" size="sm" onClick={onEdit} />
+      )}
     </div>
   );
 }
 
 function AddConnectionCallout({ onAdd }: { onAdd: () => void }) {
   return (
-    <div
-      role="alert"
-      className="bg-light-yellow flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg px-4 py-3 text-sm"
+    <Banner
+      variant="warning"
+      actions={[{ text: "Add connection", onClick: onAdd }]}
     >
-      <p>
-        <span className="font-bold">No AI connection in this project yet.</span>{" "}
-        Add one to choose models for analysis.
-      </p>
-      <button
-        type="button"
-        onClick={onAdd}
-        className="text-dark-yellow shrink-0 text-sm font-bold hover:underline"
-      >
-        Add connection
-      </button>
-    </div>
+      No AI connection in this project yet. Add one to choose models for
+      analysis.
+    </Banner>
   );
 }
 
 function AskAdminForConnection({ url }: { url: string }) {
   return (
-    <div className="bg-light-blue flex flex-col gap-3 rounded-lg p-4">
-      <div className="text-dark-blue flex items-center gap-2.5 text-sm font-bold">
-        <Lock size="base" aria-hidden="true" />
-        An admin needs to add an AI connection
-      </div>
-      <p className="text-sm">
+    <Banner
+      variant="info"
+      icon={Lock}
+      title="An admin needs to add an AI connection"
+    >
+      <p>
         You don&apos;t have permission to add one. Share this with an admin:
       </p>
-      <div className="bg-background/60 flex items-center gap-2 rounded-md py-1 pr-1 pl-3">
+      <div className="bg-background/60 mt-2 flex items-center gap-2 rounded-md py-1 pr-1 pl-3">
         <span className="min-w-0 flex-1 truncate font-mono text-xs" title={url}>
           {url}
         </span>
@@ -603,6 +558,6 @@ function AskAdminForConnection({ url }: { url: string }) {
           onClick={() => copyTextToClipboard(url)}
         />
       </div>
-    </div>
+    </Banner>
   );
 }

@@ -1,8 +1,9 @@
 import { render } from "@react-email/render";
-import { createMailTransport } from "../transport";
+import { createMailTransport, getEmailSender } from "../transport";
 // import { UsageThresholdUpcomingEnforcementEmailTemplate } from "./UsageThresholdUpcomingEnforcementEmailTemplate";
 import { UsageThresholdSuspensionEmailTemplate } from "./UsageThresholdSuspensionEmailTemplate";
 import { logger } from "../../../logger";
+import { type UsageThresholdPlan } from "../usageThresholdPlan";
 import { z } from "zod";
 
 export interface UsageThresholdSuspensionEmailProps {
@@ -21,6 +22,7 @@ export interface UsageThresholdSuspensionEmailProps {
   billingUrl: string;
   receiverEmail: string;
   resetDate: string; // ISO date string for when usage resets
+  plan?: UsageThresholdPlan;
 }
 
 export const sendUsageThresholdSuspensionEmail = async ({
@@ -31,6 +33,7 @@ export const sendUsageThresholdSuspensionEmail = async ({
   billingUrl,
   receiverEmail,
   resetDate,
+  plan = "free-tier",
 }: UsageThresholdSuspensionEmailProps) => {
   if (!env.EMAIL_FROM_ADDRESS || !env.SMTP_CONNECTION_URL) {
     logger.error(
@@ -52,15 +55,13 @@ export const sendUsageThresholdSuspensionEmail = async ({
         billingUrl,
         receiverEmail,
         resetDate,
+        plan,
       }),
     );
 
     const mailOptions: any = {
       to: receiverEmail,
-      from: {
-        address: env.EMAIL_FROM_ADDRESS,
-        name: "Langfuse",
-      },
+      from: getEmailSender(env.EMAIL_FROM_ADDRESS),
       replyTo: "support@langfuse.com",
       subject: emailSubject,
       html: emailHtml,

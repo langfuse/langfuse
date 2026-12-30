@@ -1,4 +1,5 @@
 import { useDefaultLayout } from "@/src/components/ui/resizable";
+import { ResizeEdgeBar } from "@/src/components/ui/ResizeEdgeBar";
 import { useRouter } from "next/router";
 import { StringParam, useQueryParam } from "use-query-params";
 import {
@@ -170,6 +171,8 @@ type TraceLayoutDesktopProps = {
   children: ReactNode;
   groupId: string;
   defaultNavigationCollapsed: boolean;
+  /** Tree share of the width on first open; otherwise sized from the container. */
+  defaultNavigationPercent?: number;
   reviewOpen: boolean;
   reviewPanel: ReactNode;
 };
@@ -200,12 +203,17 @@ function TraceNavigationDetailLayout({
   children,
   groupId,
   defaultNavigationCollapsed,
+  defaultNavigationPercent,
   reviewOpen,
   reviewNavigationCollapsed,
   toggleReviewNavigation,
 }: Pick<
   TraceLayoutDesktopProps,
-  "children" | "groupId" | "defaultNavigationCollapsed" | "reviewOpen"
+  | "children"
+  | "groupId"
+  | "defaultNavigationCollapsed"
+  | "defaultNavigationPercent"
+  | "reviewOpen"
 > & {
   reviewNavigationCollapsed: boolean;
   toggleReviewNavigation: () => void;
@@ -229,13 +237,14 @@ function TraceNavigationDetailLayout({
   // first open (no saved layout); memoized so the Group sees a stable prop.
   // Undefined during SSR.
   const computedDefaultLayout = useMemo(() => {
-    const navPercent = computeNavPercent(containerWidthPx);
+    const navPercent =
+      defaultNavigationPercent ?? computeNavPercent(containerWidthPx);
     if (navPercent === undefined) return undefined;
     return {
       [RESIZABLE_PANEL_NAVIGATION_ID]: navPercent,
       [RESIZABLE_PANEL_PREVIEW_ID]: 100 - navPercent,
     };
-  }, [containerWidthPx]);
+  }, [containerWidthPx, defaultNavigationPercent]);
 
   // Restored layout for this group. Read before the collapse flags so we can
   // seed them from what the library is about to restore on mount — otherwise the
@@ -620,9 +629,11 @@ TraceLayoutDesktop.ResizeHandle = function ResizeHandle() {
     <Separator
       id={RESIZABLE_PANEL_HANDLE_ID}
       disabled={reviewOpen && isNavigationPanelCollapsed}
-      className="bg-border relative w-px transition-colors duration-200 after:absolute after:inset-y-0 after:left-0 after:w-1 after:bg-blue-200 after:opacity-0 after:transition-opacity after:duration-200 hover:after:opacity-100 active:after:opacity-100"
+      className="group/resize bg-border-hairline relative z-1 flex w-px justify-center"
       onDoubleClick={handleTogglePanel}
-    />
+    >
+      <ResizeEdgeBar />
+    </Separator>
   );
 };
 

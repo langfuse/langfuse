@@ -2,6 +2,8 @@ import { prisma } from "../../src/db";
 import { env } from "../../src/env";
 import { redis } from "../../src/server";
 import { prepareClickhouse } from "./prepare-clickhouse";
+import { agentsMvpScenario } from "./scenarios/agents-mvp";
+import { type ScenarioDefinition } from "./scenarios/types";
 import { gatewayBudgetsScenario } from "./scenarios/gateway-budgets";
 
 const SEED_PROJECT_ID = "7a88fb47-b4e2-43b8-a06c-a5ce950dc53a";
@@ -16,26 +18,30 @@ async function seedGatewaySpend() {
     console.log("No AI Gateway config in the seed organization, skipping.");
     return;
   }
-  const scenarioParams = Object.fromEntries(
-    gatewayBudgetsScenario.flags.map(({ flag, default: value }) => [
-      flag,
-      value,
-    ]),
+  await seedScenario(gatewayBudgetsScenario);
+}
+
+async function seedScenario(
+  scenario: ScenarioDefinition,
+  overrides: Record<string, string | number | boolean> = {},
+) {
+  const defaults = Object.fromEntries(
+    scenario.flags.map(({ flag, default: value }) => [flag, value]),
   );
-  const summary = await gatewayBudgetsScenario.run(
+  const summary = await scenario.run(
     {
       projectId: SEED_PROJECT_ID,
       environment: "default",
       seed: 42,
-      idPrefix: "gateway-budgets-s42",
+      idPrefix: `${scenario.name}-s42`,
       dryRun: false,
       baseUrl: (env.NEXTAUTH_URL ?? "http://localhost:3000").replace(/\/$/, ""),
-      log: (message) => console.log(`[seed:gateway-budgets] ${message}`),
+      log: (message) => console.log(`[seed:${scenario.name}] ${message}`),
     },
-    scenarioParams,
+    { ...defaults, ...overrides },
   );
   console.log(
-    `Seeded AI Gateway spend: ${summary.links.join(", ")} (${JSON.stringify(summary.verified)})`,
+    `Seeded ${scenario.name}: ${summary.links.join(", ")} (${JSON.stringify(summary.verified)})`,
   );
 }
 
@@ -57,6 +63,11 @@ async function main() {
     console.log("Clickhouse preparation completed successfully.");
   } catch (error) {
     console.error("Error during Clickhouse preparation:", error);
+  }
+  try {
+    await seedScenario(agentsMvpScenario, { showcase: true, days: 14 });
+  } catch (error) {
+    console.error("Error during Agents demo seeding:", error);
   }
   try {
     await seedGatewaySpend();

@@ -13,12 +13,7 @@ ensure_env_file() {
   cp "$fallback_path" "$target_path"
 }
 
-if ! command -v corepack >/dev/null 2>&1; then
-  echo "corepack is required. Use a Codex base environment with Node.js 24 support."
-  exit 1
-fi
-
-corepack enable
+source scripts/agents/enable-pnpm.sh
 
 ensure_env_file .env .env.dev.example
 ensure_env_file .env.test .env.test.example

@@ -1,21 +1,19 @@
 /* eslint-disable no-nested-ternary */
+import type { Condition } from "../../repositories/events-predicate";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import { UNKNOWN_INGESTION_SDK_VALUE } from "../../ingestion/ingestionAttribution";
+import { eventsTableCols } from "../../../eventsTable";
 import {
-  eventsTableCols,
-  eventsTableHasParentObservationSql,
-  eventsTableIsRootObservationSql,
-  eventsTableTraceNameSql,
-} from "../../../eventsTable";
+  EVENTS_FIELD_LOWERINGS,
+  eventsLoweringSql,
+} from "../../repositories/events-predicate-fields";
 import type { FilterState } from "../../../types";
 import { convertDateToClickhouseDateTime } from "../../clickhouse/client";
 import { eventsTableUiColumnDefinitions } from "../../tableMappings/mapEventsTable";
 import { FilterList } from "./clickhouse-filter";
 import { EventsAggQueryBuilder } from "./event-query-builder";
-import {
-  buildEventsObservationRowSelection,
-  withoutPositionInTrace,
-} from "./events-observation-row-selection";
+import { buildEventsObservationRowSelection } from "./events-observation-row-selection";
+import { withoutPositionInTrace } from "../../repositories/events-row-selection";
 import { createFilterFromFilterState } from "./factory";
 
 export const EVENTS_FILTER_OPTION_TOP_N = 1000;
@@ -80,6 +78,8 @@ type EventFilterOptionDefinition =
       sort: "booleanAsc";
     };
 
+const TRACE_NAME_SQL = eventsLoweringSql(EVENTS_FIELD_LOWERINGS.traceName);
+
 const EVENTS_FILTER_OPTION_DEFINITIONS = {
   providedModelName: {
     kind: "scalar",
@@ -102,8 +102,8 @@ const EVENTS_FILTER_OPTION_DEFINITIONS = {
   },
   traceName: {
     kind: "scalar",
-    expression: eventsTableTraceNameSql,
-    includeWhen: `${eventsTableTraceNameSql} IS NOT NULL`,
+    expression: TRACE_NAME_SQL,
+    includeWhen: `${TRACE_NAME_SQL} IS NOT NULL`,
     sort: "countDesc",
   },
   type: {
@@ -211,12 +211,12 @@ const EVENTS_FILTER_OPTION_DEFINITIONS = {
   },
   isRootObservation: {
     kind: "boolean",
-    expression: eventsTableIsRootObservationSql,
+    expression: eventsLoweringSql(EVENTS_FIELD_LOWERINGS.isRootObservation),
     sort: "booleanAsc",
   },
   hasParentObservation: {
     kind: "boolean",
-    expression: eventsTableHasParentObservationSql,
+    expression: eventsLoweringSql(EVENTS_FIELD_LOWERINGS.hasParentObservation),
     sort: "booleanAsc",
   },
   skillNamesAvailable: {
@@ -476,6 +476,7 @@ export const buildEventsFilterOptionColumnQuery = (params: {
     return `arrayJoin(${optionValuesArrayExpression(definition)})`;
   })();
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const queryBuilder = new EventsAggQueryBuilder({
     projectId: params.projectId,
     groupByColumn: "value",
@@ -497,6 +498,7 @@ export const buildEventsFilterOptionColumnQuery = (params: {
 
 export const buildEventsFilterOptionsForColumnsQuery = (params: {
   projectId: string;
+  extraEventsConditions?: readonly Condition[];
   filter: FilterState;
   columns: readonly EventFilterOptionColumn[];
   limit: number;
@@ -514,6 +516,7 @@ export const buildEventsFilterOptionsForColumnsQuery = (params: {
   const { queryBuilder: aggregatedOptionsBuilder } =
     buildEventsObservationRowSelection({
       projectId: params.projectId,
+      extraEventsConditions: params.extraEventsConditions,
       filter: withoutPositionInTrace(params.filter),
     });
 
@@ -778,6 +781,7 @@ export const buildEventsMetadataValuesQuery = (params: {
 
   const valueAccessor =
     "e.metadata_values[indexOf(e.metadata_names, {metadataKey: String})]";
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const queryBuilder = new EventsAggQueryBuilder({
     projectId: params.projectId,
     groupByColumn: "value",

@@ -1,4 +1,5 @@
 import { isoDateTime } from "@langfuse/shared";
+import * as opentelemetry from "@opentelemetry/api";
 import crypto from "crypto";
 
 import { type NextRequest, NextResponse } from "next/server";
@@ -9,6 +10,7 @@ import { prisma } from "@langfuse/shared/src/db";
 import {
   BILLING_SETTLE_MS,
   type BillableEventType,
+  contextWithLangfuseProps,
   getBillableUnitCountsByProjectInWindow,
   logger,
   recordIncrement,
@@ -76,7 +78,18 @@ const isAuthorized = (req: NextRequest, apiKey: string): boolean => {
   }
 };
 
+/**
+ * App Router handlers bypass the public API middleware that attributes
+ * ClickHouse queries, so the route is set here.
+ */
 export async function chbMetricsApiHandler(req: NextRequest) {
+  const ctx = contextWithLangfuseProps({
+    clickhouse: { surface: "internalapi", route: "GET /api/billing/metrics" },
+  });
+  return opentelemetry.context.with(ctx, () => handleMetricsRequest(req));
+}
+
+async function handleMetricsRequest(req: NextRequest) {
   if (!env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION) {
     logger.error("[CHB Metrics API] Endpoint only available in Langfuse Cloud");
     return NextResponse.json(

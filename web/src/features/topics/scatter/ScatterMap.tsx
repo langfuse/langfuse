@@ -8,11 +8,12 @@ export function ScatterMap({
   query,
   topics,
   selectedTopic,
+  pickedTopic = null,
   onSelectTopic,
   onSelectTrace,
   selectedTraceId,
   matchingTraceIds,
-  fillContainer = false,
+  matchCounts,
   previewOnSelect = false,
   pinSelection = false,
 }: ScatterMapProps) {
@@ -22,23 +23,25 @@ export function ScatterMap({
         <p className="break-words">Map could not load: {query.error.message}</p>
       </Banner>
     );
-  if (!query.data) return <ScatterMapLoading fillContainer={fillContainer} />;
+  if (!query.data) return <ScatterMapLoading fillContainer />;
   if (query.data.status !== "ready")
     return (
-      <p className="text-muted-foreground rounded-lg border p-4 text-sm">
+      <Banner>
         {query.data.reason ?? "This map has no saved embedding projection."}
-      </p>
+      </Banner>
     );
   return (
     <TopicMapExplorer
       data={query.data}
       topics={topics}
       selectedTopic={selectedTopic}
+      pickedTopic={pickedTopic}
       onSelectTopic={onSelectTopic}
       onSelectTrace={onSelectTrace}
       selectedTraceId={selectedTraceId}
       matchingTraceIds={matchingTraceIds}
-      fillContainer={fillContainer}
+      matchCounts={matchCounts}
+      fillContainer
       previewOnSelect={previewOnSelect}
       pinSelection={pinSelection}
     />
@@ -52,11 +55,12 @@ type ScatterMapProps = {
   };
   topics: Topic[];
   selectedTopic: string | null;
+  pickedTopic?: string | null;
   onSelectTopic: (id: string | null) => void;
   onSelectTrace: (traceId: string | null) => void;
   selectedTraceId: string | null;
   matchingTraceIds?: ReadonlySet<string>;
-  fillContainer?: boolean;
+  matchCounts?: ReadonlyMap<string, number>;
   previewOnSelect?: boolean;
   /** Keeps the selected trace's summary card open, e.g. while its peek shows. */
   pinSelection?: boolean;

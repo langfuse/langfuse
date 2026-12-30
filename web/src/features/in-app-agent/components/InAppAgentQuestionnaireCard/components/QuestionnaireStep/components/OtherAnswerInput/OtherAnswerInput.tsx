@@ -1,6 +1,6 @@
 import type { Ref } from "react";
 import { IN_APP_AGENT_QUESTIONNAIRE_MAX_ANSWER_LENGTH } from "@langfuse/shared/in-app-agent";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { OTHER_ANSWER_LABEL } from "@/src/features/in-app-agent/components/InAppAgentQuestionnaireCard/components/QuestionnaireStep/optionRow";
 
 export type OtherAnswerInputProps = {

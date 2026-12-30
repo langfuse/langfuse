@@ -55,3 +55,32 @@ export const Reactivating = meta.story({
     onReactivate: fn(),
   },
 });
+
+export const ReactivationFailed = meta.story({
+  args: {
+    projectId: "project-1",
+    blockedAt: new Date("2026-08-17T08:00:00Z"),
+    blockReason: "DEFAULT_EVAL_MODEL_MISSING",
+    blockMessage:
+      "Evaluator paused: no default evaluation model is configured. Set a default evaluation model or update the evaluator, then reactivate it.",
+    canReactivate: true,
+    reactivationPending: false,
+    reactivationError:
+      "Couldn't reactivate this evaluator because no model is configured. Select a model or set a project default evaluation model, then try again.",
+    onReactivate: fn(),
+  },
+});
+
+export const CodeEvaluatorReactivationDisabled = meta.story({
+  args: {
+    projectId: "project-1",
+    blockedAt: new Date("2026-08-17T08:00:00Z"),
+    blockReason: "EVAL_MODEL_CONFIG_INVALID",
+    blockMessage: "This evaluator is paused until its configuration is fixed.",
+    canReactivate: true,
+    reactivationPending: false,
+    reactivationDisabledReason:
+      "Code evaluators can't be reactivated with a model test. Update and save the evaluator instead.",
+    onReactivate: fn(),
+  },
+});

@@ -17,7 +17,7 @@ import {
 } from "@react-email/components";
 import { render } from "@react-email/render";
 import type { SendVerificationRequestParams } from "next-auth/providers/email";
-import { createMailTransport } from "../transport";
+import { createMailTransport, getEmailSender } from "../transport";
 
 interface ResetPasswordTemplateProps {
   token: string;
@@ -138,20 +138,15 @@ export async function sendResetPasswordVerificationRequest(
 
   const result = await transport.sendMail({
     to: identifier,
-    // "Acme <noreply@acme.com>" goes as is: wrapping it breaks MAIL FROM (501)
-    from: provider.from.includes("<")
-      ? provider.from
-      : { name: "Langfuse", address: provider.from },
+    from: getEmailSender(provider.from),
     subject,
     text: textBody,
     html: htmlTemplate,
   });
-  // nodemailer's SES transport omits `rejected`/`pending` from SentMessageInfo,
-  // so guard against undefined before reading them.
   const failed = [...(result.rejected ?? []), ...(result.pending ?? [])].filter(
     Boolean,
   );
-  if (failed.length) {
+  if (failed.length > 0) {
     throw new Error(`Email(s) (${failed.join(", ")}) could not be sent`);
   }
 }

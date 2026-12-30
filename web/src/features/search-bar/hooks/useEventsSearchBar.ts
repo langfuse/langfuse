@@ -41,6 +41,7 @@ import {
 import { recordRecentSearch } from "@/src/features/search-bar/lib/recent-searches";
 import {
   createSearchBarStore,
+  draftsSemanticallyEqual,
   type SearchBarStore,
 } from "@/src/features/search-bar/store/searchBarStore";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
@@ -168,6 +169,8 @@ export function useEventsSearchBar({
   store: SearchBarStore;
   commit: SearchCommit;
   applyFilters: (filters: FilterState) => void;
+  /** Applied filters the bar cannot show; the row lists them in a hint. */
+  hiddenFilters: FilterState;
   resetDraft: (state: {
     filters: FilterState;
     searchQuery: string | null;
@@ -236,12 +239,64 @@ export function useEventsSearchBar({
   const skippedFiltersRef = useRef(derived.skippedFilters);
   skippedFiltersRef.current = derived.skippedFilters;
 
+  const lastBaselineRef = useRef<{
+    appliedState: AppliedSearchState;
+    committedText: string;
+    registry: FieldRegistry;
+  } | null>(null);
+
   // The one external→local sync: seed the draft whenever the committed
   // baseline changes (a commit echo, a sidebar edit, a saved view, or
   // navigation). resetTo is a no-op when the draft already matches, so a
   // commit's own echo settles immediately without clobbering the caret.
+  // When only the registry's display labels changed (e.g. topic names loaded
+  // after mount) and the user already started editing an unfinished draft,
+  // keep their draft intact instead of overwriting it.
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {
+      lastBaselineRef.current = null;
+      return;
+    }
+    const prev = lastBaselineRef.current;
+    const currentApplied = appliedStateRef.current;
+    const currentRegistry = registryRef.current;
+    const labelOnlyChange =
+      prev !== null &&
+      prev.registry !== currentRegistry &&
+      restingDraft(
+        filterStateToQueryText(
+          prev.appliedState.filters,
+          {
+            searchQuery: prev.appliedState.query,
+            searchType: prev.appliedState.scopes,
+          },
+          currentRegistry,
+        ).text,
+      ) === committedText;
+
+    lastBaselineRef.current = {
+      appliedState: currentApplied,
+      committedText,
+      registry: currentRegistry,
+    };
+
+    if (labelOnlyChange) {
+      const draft = store.getState().draft;
+      const scoreTypes = scoreTypeContextFromObserved(observedRef.current);
+      const draftUntouched =
+        draft === prev.committedText ||
+        draftsSemanticallyEqual(
+          prev.committedText,
+          draft,
+          scoreTypes,
+          prev.registry,
+        );
+      if (draftUntouched) {
+        store.getState().actions.resetTo(committedText);
+      }
+      return;
+    }
+
     const cachedDraft = draftCache?.current;
     store.getState().actions.resetTo(committedText);
     // Only restore a draft that belongs to the same applied search state.
@@ -280,16 +335,14 @@ export function useEventsSearchBar({
   const searchTypeRef = useRef(searchType);
   searchTypeRef.current = searchType;
 
-  /**
-   * Preserve hidden filters, plus any `extraHidden`, unless the same target,
-   * column, and key is edited.
-   */
+  /** Preserve hidden filters unless the same target, column, and key is edited. */
   const mergeWithSkipped = useCallback(
-    (filters: FilterState, extraHidden: FilterState = []): FilterState =>
+    (filters: FilterState): FilterState =>
       mergeSkippedFilters(
         filters,
-        [...new Set([...skippedFiltersRef.current, ...extraHidden])],
+        skippedFiltersRef.current,
         appliedStateRef.current.filters,
+        registryRef.current,
       ),
     [],
   );
@@ -342,12 +395,7 @@ export function useEventsSearchBar({
     (filters: FilterState) => {
       const { setFilterState, setSearchQuery, setSearchType } =
         applyRef.current;
-      // The AI filter contract has no numeric metadata comparison, so the
-      // result never carries one: keep them like hidden filters.
-      const committedFilters = mergeWithSkipped(
-        filters,
-        numericMetadataFilters(appliedStateRef.current.filters, registry),
-      );
+      const committedFilters = mergeWithSkipped(filters);
       beginCommit({
         filters: committedFilters,
         query: null,
@@ -493,19 +541,13 @@ export function useEventsSearchBar({
     ],
   );
 
-  return { store, commit, applyFilters, resetDraft };
-}
-
-/** The numeric metadata comparisons in `filters`; none when the registry has no numeric metadata. */
-function numericMetadataFilters(
-  filters: FilterState,
-  registry: FieldRegistry,
-): FilterState {
-  if (!registry.numericMetadata) return [];
-  return filters.filter(
-    (f) =>
-      f.type === "numberObject" && registry.columnIdOf(f.column) === "metadata",
-  );
+  return {
+    store,
+    commit,
+    applyFilters,
+    hiddenFilters: derived.skippedFilters,
+    resetDraft,
+  };
 }
 
 /**
@@ -517,31 +559,45 @@ function mergeSkippedFilters(
   filters: FilterState,
   skippedFilters: FilterState,
   previous: FilterState,
+  registry: FieldRegistry,
 ): FilterState {
   const hidden = new Set(skippedFilters);
-  const shown = groupByIdentity(previous.filter((f) => !hidden.has(f)));
-  const produced = groupByIdentity(filters);
+  const shown = groupByIdentity(
+    previous.filter((f) => !hidden.has(f)),
+    registry,
+  );
+  const produced = groupByIdentity(filters, registry);
   const preserved = skippedFilters.filter((f) => {
-    const identity = filterIdentity(f);
+    const identity = filterIdentity(f, registry);
     const next = produced.get(identity);
     return next === undefined || isEqual(next, shown.get(identity) ?? []);
   });
   return preserved.length > 0 ? [...filters, ...preserved] : filters;
 }
 
-function groupByIdentity(filters: FilterState): Map<string, FilterState> {
+function groupByIdentity(
+  filters: FilterState,
+  registry: FieldRegistry,
+): Map<string, FilterState> {
   const groups = new Map<string, FilterState>();
   for (const filter of filters) {
-    const identity = filterIdentity(filter);
-    groups.set(identity, [...(groups.get(identity) ?? []), filter]);
+    const identity = filterIdentity(filter, registry);
+    const canonical = {
+      ...filter,
+      column: registry.columnIdOf(filter.column) ?? filter.column,
+    };
+    groups.set(identity, [...(groups.get(identity) ?? []), canonical]);
   }
   return groups;
 }
 
-function filterIdentity(filter: FilterState[number]): string {
+function filterIdentity(
+  filter: FilterState[number],
+  registry: FieldRegistry,
+): string {
   return JSON.stringify([
     filter.target ?? null,
-    filter.column,
+    registry.columnIdOf(filter.column) ?? filter.column,
     "key" in filter ? filter.key : null,
   ]);
 }

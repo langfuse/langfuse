@@ -73,6 +73,8 @@ describe("Topics setup", () => {
   });
 
   it("creates the built-in facets and one rule for the enabled ones", async () => {
+    const storedReadiness = { traceIdleMs: 120_000, sessionIdleMs: 2_700_000 };
+    mocks.writeReadiness.mockResolvedValue(storedReadiness);
     await saveTopicsSetup(projectId, setup, "user-a");
 
     expect(mocks.prepareModels).toHaveBeenCalledWith(projectId, {
@@ -101,9 +103,10 @@ describe("Topics setup", () => {
       "user-a",
     );
     expect(mocks.invalidate).toHaveBeenCalledExactlyOnceWith(projectId);
-    expect(mocks.cacheReadiness).toHaveBeenCalledWith(projectId, {
-      traceIdleMs: 120_000,
-    });
+    expect(mocks.cacheReadiness).toHaveBeenCalledWith(
+      projectId,
+      storedReadiness,
+    );
   });
 
   it("enables the models only after the rule is saved", async () => {
@@ -212,10 +215,16 @@ describe("Topics setup", () => {
     expect(mocks.prepareModels).not.toHaveBeenCalled();
   });
 
-  it("rejects an idle time below 60 seconds before testing models", async () => {
-    await expect(
-      saveTopicsSetup(projectId, { ...setup, traceIdleMs: 59_000 }),
-    ).rejects.toThrow(/at least 60 seconds/);
-    expect(mocks.prepareModels).not.toHaveBeenCalled();
-  });
+  it.each([
+    [59_000, /at least 60 seconds/],
+    [3_601_000, /at most 3,600 seconds/],
+  ])(
+    "rejects an idle time of %i ms before testing models",
+    async (traceIdleMs, message) => {
+      await expect(
+        saveTopicsSetup(projectId, { ...setup, traceIdleMs }),
+      ).rejects.toThrow(message);
+      expect(mocks.prepareModels).not.toHaveBeenCalled();
+    },
+  );
 });

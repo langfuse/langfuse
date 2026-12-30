@@ -97,7 +97,7 @@ For an additive field/filter:
 - Express new requirements in the vocabulary shared code already has; adding a
   concept to a shared abstraction is the last resort, not the first.
 - Use OpenTelemetry and DataDog for backend observability.
-- Always filter project-scoped database queries by `projectId`.
+- Filter project-scoped Prisma queries by `projectId`; raw-SQL ClickHouse reads write `project_id = {projectId: String}` themselves. New ClickHouse reads use the query AST in a shared repository and run through `queryClickhouseAst`, whose compile step injects the `project_id` filter (see `references/database-patterns.md`).
 - Keep Fern API definitions in sync with public TypeScript API contracts.
 - Keep backend tests independent and parallel-safe.
 
@@ -130,13 +130,13 @@ For an additive field/filter:
 
 ## Reference Map
 
-| Topic                               | Read this when                                                           | File                                                                               |
-| ----------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
-| Architecture and package boundaries | You need the web/worker/shared split, request flow, or queue lifecycle   | [references/architecture-overview.md](references/architecture-overview.md)         |
-| Routing and controllers             | You are writing tRPC procedures, public API routes, or queue entrypoints | [references/routing-and-controllers.md](references/routing-and-controllers.md)     |
-| Middleware and auth                 | You are changing request auth, permissions, or middleware composition    | [references/middleware-guide.md](references/middleware-guide.md)                   |
-| Services and repositories           | You are placing business logic, repository code, or DI patterns          | [references/services-and-repositories.md](references/services-and-repositories.md) |
-| Database access                     | You are touching Prisma, ClickHouse, tenant filters, or query patterns   | [references/database-patterns.md](references/database-patterns.md)                 |
-| New concepts in shared code         | You are adding a field, option, flag, or enum member to a shared abstraction | [references/new-concepts.md](references/new-concepts.md)                            |
-| Configuration                       | You are adding env vars, startup config, or runtime toggles              | [references/configuration.md](references/configuration.md)                         |
-| Testing                             | You are adding or updating backend tests                                 | [references/testing-guide.md](references/testing-guide.md)                         |
+| Topic                               | Read this when                                                               | File                                                                               |
+| ----------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Architecture and package boundaries | You need the web/worker/shared split, request flow, or queue lifecycle       | [references/architecture-overview.md](references/architecture-overview.md)         |
+| Routing and controllers             | You are writing tRPC procedures, public API routes, or queue entrypoints     | [references/routing-and-controllers.md](references/routing-and-controllers.md)     |
+| Middleware and auth                 | You are changing request auth, permissions, or middleware composition        | [references/middleware-guide.md](references/middleware-guide.md)                   |
+| Services and repositories           | You are placing business logic, repository code, or DI patterns              | [references/services-and-repositories.md](references/services-and-repositories.md) |
+| Database access                     | You are touching Prisma, ClickHouse, tenant filters, or query patterns       | [references/database-patterns.md](references/database-patterns.md)                 |
+| New concepts in shared code         | You are adding a field, option, flag, or enum member to a shared abstraction | [references/new-concepts.md](references/new-concepts.md)                           |
+| Configuration                       | You are adding env vars, startup config, or runtime toggles                  | [references/configuration.md](references/configuration.md)                         |
+| Testing                             | You are adding or updating backend tests                                     | [references/testing-guide.md](references/testing-guide.md)                         |

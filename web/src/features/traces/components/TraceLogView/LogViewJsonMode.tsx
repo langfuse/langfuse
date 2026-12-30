@@ -8,6 +8,7 @@
  */
 
 import { memo, useEffect } from "react";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { JSONView } from "@/src/components/ui/CodeJsonViewer";
 import { type FlatLogItem } from "./log-view-types";
 import { useLogViewAllObservationsIO } from "./useLogViewAllObservationsIO";
@@ -34,12 +35,18 @@ export const LogViewJsonMode = memo(function LogViewJsonMode({
   isCollapsed,
   onToggleCollapse,
 }: LogViewJsonModeProps) {
-  const { data, isLoading, isError, loadAllData, totalCount } =
-    useLogViewAllObservationsIO({
-      items,
-      traceId,
-      projectId,
-    });
+  const {
+    data,
+    isLoading,
+    isError,
+    failedObservationIds,
+    loadAllData,
+    totalCount,
+  } = useLogViewAllObservationsIO({
+    items,
+    traceId,
+    projectId,
+  });
 
   // Auto-load data when JSON mode is rendered
   useEffect(() => {
@@ -63,9 +70,29 @@ export const LogViewJsonMode = memo(function LogViewJsonMode({
       {/* Error state */}
       {isError && !isLoading && (
         <div className="flex flex-1 items-center justify-center">
-          <div className="border-destructive/50 bg-destructive/10 text-destructive rounded border p-4 text-sm">
-            Failed to load observation data
+          {/* Shrink-wraps the full-width banner so it stays centered. */}
+          <div>
+            <Banner variant="error">Failed to load observation data</Banner>
           </div>
+        </div>
+      )}
+
+      {/* Partial-load warning */}
+      {data && !isLoading && failedObservationIds.length > 0 && (
+        <div className="shrink-0 p-2 pb-0">
+          <Banner
+            variant="warning"
+            actions={[
+              {
+                text: "Retry",
+                onClick: () => {
+                  loadAllData().catch(() => {});
+                },
+              },
+            ]}
+          >
+            {`Couldn't load input/output for ${failedObservationIds.length} ${failedObservationIds.length === 1 ? "observation" : "observations"}.`}
+          </Banner>
         </div>
       )}
 

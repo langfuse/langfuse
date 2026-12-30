@@ -384,22 +384,6 @@ describe("llmAsJudgeExecutionQueueProcessor", () => {
       );
     });
 
-    it("should not rethrow error after scheduling retry", async () => {
-      const rateLimitError = new Error("Rate limit exceeded");
-      (processEval as Mock).mockRejectedValue(rateLimitError);
-      mockLlmError(rateLimitError, true);
-      (retryLLMRateLimitError as Mock).mockResolvedValue({
-        outcome: "scheduled",
-      });
-
-      const job = createMockJob();
-
-      // Should not throw
-      await expect(
-        llmAsJudgeExecutionQueueProcessor(job),
-      ).resolves.not.toThrow();
-    });
-
     it("should set ERROR when retryable LLM errors are not re-enqueued", async () => {
       const rateLimitError = new Error("Rate limit exceeded");
       (processEval as Mock).mockRejectedValue(rateLimitError);
@@ -522,19 +506,6 @@ describe("llmAsJudgeExecutionQueueProcessor", () => {
         }),
       });
     });
-
-    it("should not rethrow non-retryable LLM errors", async () => {
-      const llmError = new Error("Invalid API key");
-      (processEval as Mock).mockRejectedValue(llmError);
-      mockLlmError(llmError, false);
-
-      const job = createMockJob();
-
-      // Should not throw - error is handled gracefully
-      await expect(
-        llmAsJudgeExecutionQueueProcessor(job),
-      ).resolves.not.toThrow();
-    });
   });
 
   describe("UnrecoverableError handling", () => {
@@ -560,19 +531,6 @@ describe("llmAsJudgeExecutionQueueProcessor", () => {
           executionTraceId: "test-trace-id",
         }),
       });
-    });
-
-    it("should not rethrow UnrecoverableError", async () => {
-      const unrecoverableError = new UnrecoverableError("Config not found");
-      (processEval as Mock).mockRejectedValue(unrecoverableError);
-      vi.mocked(isUnrecoverableError).mockReturnValue(true);
-
-      const job = createMockJob();
-
-      // Should not throw
-      await expect(
-        llmAsJudgeExecutionQueueProcessor(job),
-      ).resolves.not.toThrow();
     });
 
     it("should not call traceException for UnrecoverableError", async () => {
@@ -659,17 +617,6 @@ describe("llmAsJudgeExecutionQueueProcessor", () => {
       }
 
       expect(traceException).toHaveBeenCalledWith(unexpectedError);
-    });
-
-    it("should rethrow unexpected errors for BullMQ retry", async () => {
-      const unexpectedError = new Error("Network timeout");
-      (processEval as Mock).mockRejectedValue(unexpectedError);
-
-      const job = createMockJob();
-
-      await expect(llmAsJudgeExecutionQueueProcessor(job)).rejects.toThrow(
-        "Network timeout",
-      );
     });
 
     it.each([

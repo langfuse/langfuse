@@ -41,12 +41,40 @@ class ExperimentContext:
 
 
 @dataclass
+class TraceContext:
+    threads: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass
+class SessionContext:
+    threads: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass
 class EvaluationContext:
-    observation: ObservationContext
+    observation: ObservationContext | None = None
     experiment: ExperimentContext | None = None
+    trace: TraceContext | None = None
+    target_type: str = "observation"
+    session: SessionContext | None = None
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any]):
+        # Only the target's own context is set, so code written for another
+        # scope fails on None instead of scoring empty data.
+        target_type = payload.get("targetType")
+        if target_type == "trace":
+            trace = payload.get("trace") or {}
+            return cls(
+                target_type="trace",
+                trace=TraceContext(threads=trace.get("threads") or []),
+            )
+        if target_type == "session":
+            session = payload.get("session") or {}
+            return cls(
+                target_type="session",
+                session=SessionContext(threads=session.get("threads") or []),
+            )
         observation = payload.get("observation") or {}
         experiment = payload.get("experiment")
         return cls(
@@ -100,6 +128,10 @@ _DATACLASS_FIELD_NAME_OVERRIDES: dict[str, str] = {
 def handler(event, context):
     namespace = {
         "EvaluationContext": EvaluationContext,
+        "ObservationContext": ObservationContext,
+        "ExperimentContext": ExperimentContext,
+        "TraceContext": TraceContext,
+        "SessionContext": SessionContext,
         "EvaluationResult": EvaluationResult,
         "Score": Score,
         "ToolCall": ToolCall,

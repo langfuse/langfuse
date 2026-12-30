@@ -1,4 +1,6 @@
+/* oxlint-disable no-param-reassign -- baseline before rule enablement */
 import { z } from "zod";
+import { defineOwnValue } from "../../utils/objects";
 
 type IngestionJsonValue = string | object | number | boolean | null | undefined;
 
@@ -861,11 +863,16 @@ export function convertDefinitionsToMap(
 ): Record<string, string> {
   const map: Record<string, string> = {};
   for (const def of definitions) {
-    // Last definition wins if duplicate names (shouldn't happen after dedup)
-    map[def.name] = JSON.stringify({
-      description: def.description ?? "",
-      parameters: def.parameters ?? "",
-    });
+    // Last definition wins if duplicate names (shouldn't happen after dedup).
+    // Bracket assignment drops a tool named `__proto__`.
+    defineOwnValue(
+      map,
+      def.name,
+      JSON.stringify({
+        description: def.description ?? "",
+        parameters: def.parameters ?? "",
+      }),
+    );
   }
   return map;
 }
@@ -888,7 +895,11 @@ export function convertCallsToArrays(args: ClickhouseToolArgument[]): {
   const tool_call_names: string[] = [];
 
   for (const arg of args) {
-    tool_call_names.push(arg.name);
+    // A name can be any truthy JSON value. ClickHouse stores one that is not a
+    // string as its JSON text, so readers of this array get the same text.
+    tool_call_names.push(
+      typeof arg.name === "string" ? arg.name : JSON.stringify(arg.name),
+    );
     tool_calls.push(
       JSON.stringify({
         id: arg.id,

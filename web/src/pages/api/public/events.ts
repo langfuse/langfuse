@@ -13,6 +13,10 @@ import {
 } from "@langfuse/shared/src/server";
 import { v4 } from "uuid";
 
+export const config = {
+  api: { bodyParser: { sizeLimit: 1_048_576 } }, // 1 MiB
+};
+
 export default withMiddlewares({
   POST: createAuthedProjectAPIRoute({
     name: "Create Event",
@@ -38,6 +42,7 @@ export default withMiddlewares({
         event.body.id = v4();
       }
       const result = await processEventBatch([event], auth, {
+        maxInputBytes: config.api.bodyParser.sizeLimit,
         attribution: createIngestionAttribution({
           headers: req.headers,
           authCheck: auth,

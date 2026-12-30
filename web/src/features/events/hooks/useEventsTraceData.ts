@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+/* eslint-disable @repo/no-length-as-boolean */
+import { useCallback, useMemo } from "react";
 import { keepPreviousData } from "@tanstack/react-query";
 import {
   api,
@@ -22,12 +23,24 @@ import {
   toDomainArrayWithStringifiedMetadata,
 } from "@/src/utils/clientSideDomainTypes";
 import { partition } from "lodash";
+import { isTooLargeQueryError } from "@/src/features/traces/fns/isTooLargeQueryError";
+
+export interface RootIOStatus {
+  isError: boolean;
+  isTooLarge: boolean;
+  isRetrying: boolean;
+  refetch: () => void;
+}
 
 interface UseEventsTraceDataProps {
   projectId: string;
   traceId: string;
   timestamp?: Date;
   enabled?: boolean;
+  /** Silence global 401 and 404 toasts when the caller renders them inline. */
+  silenceNotFound?: boolean;
+  /** Silence all global error toasts on the primary trace query when rendered inline. */
+  silenceAllErrors?: boolean;
 }
 
 interface UseEventsTraceDataResult {
@@ -39,6 +52,7 @@ interface UseEventsTraceDataResult {
       })
     | undefined;
   isLoading: boolean;
+  isFetching: boolean;
   error: unknown;
   /**
    * The observation cap this trace was loaded under, set ONLY when the trace hit
@@ -48,6 +62,8 @@ interface UseEventsTraceDataResult {
   truncatedAtObservations: number | undefined;
   /** `data` is the previously loaded trace, kept on screen while this one loads. */
   isPlaceholderData: boolean;
+  rootIOStatus: RootIOStatus;
+  refetch: () => void;
 }
 
 /**
@@ -64,7 +80,26 @@ interface UseEventsTraceDataResult {
 export function useEventsTraceData(
   props: UseEventsTraceDataProps,
 ): UseEventsTraceDataResult {
-  const { projectId, traceId, enabled = true } = props;
+  const {
+    projectId,
+    traceId,
+    enabled = true,
+    silenceNotFound = false,
+    silenceAllErrors = false,
+  } = props;
+  let primaryQueryMeta:
+    | { silentAllErrors: true }
+    | { silentHttpCodes: number[] }
+    | undefined;
+  if (silenceAllErrors) {
+    primaryQueryMeta = { silentAllErrors: true };
+  } else if (silenceNotFound) {
+    primaryQueryMeta = { silentHttpCodes: [401, 404] };
+  }
+  const scoresQueryMeta =
+    silenceNotFound || silenceAllErrors
+      ? { silentHttpCodes: [401, 404] }
+      : undefined;
 
   // Step 1: Fetch all observations for this trace (without I/O for performance)
   const eventsQuery = api.events.byTraceId.useQuery(
@@ -78,6 +113,7 @@ export function useEventsTraceData(
       retry: shouldRetryResourceQuery,
       staleTime: 60 * 1000, // 1 minute
       placeholderData: keepPreviousData,
+      meta: primaryQueryMeta,
     },
   );
 
@@ -135,6 +171,7 @@ export function useEventsTraceData(
         !!eventsQuery.data &&
         !eventsQuery.isPlaceholderData,
       staleTime: 60 * 1000,
+      meta: { silentAllErrors: true },
     },
   );
 
@@ -143,8 +180,10 @@ export function useEventsTraceData(
     { traceId, projectId, timestamp: props.timestamp },
     {
       enabled: enabled && !!traceId,
+      retry: shouldRetryResourceQuery,
       staleTime: 60 * 1000,
       placeholderData: keepPreviousData,
+      meta: scoresQueryMeta,
     },
   );
 
@@ -194,7 +233,8 @@ export function useEventsTraceData(
   // After a trace switch the two queries resolve independently, so the previous
   // trace stays whole (observations, I/O, scores) until both carry the new one.
   const isPlaceholderData =
-    eventsQuery.isPlaceholderData || scoresQuery.isPlaceholderData;
+    !eventsQuery.isError &&
+    (eventsQuery.isPlaceholderData || scoresQuery.isPlaceholderData);
   const live = useMemo(
     () => ({
       data: transformed ?? undefined,
@@ -206,11 +246,58 @@ export function useEventsTraceData(
   );
   const shown = useLatched(live, isPlaceholderData);
 
+  const { refetch: refetchEvents } = eventsQuery;
+  const { refetch: refetchScores } = scoresQuery;
+  const { refetch: refetchRootIOQuery } = rootIOQuery;
+  const refetchRootIO = useCallback(() => {
+    refetchRootIOQuery?.();
+  }, [refetchRootIOQuery]);
+  const refetch = useCallback(() => {
+    refetchEvents();
+    refetchScores();
+    refetchRootIO();
+  }, [refetchEvents, refetchScores, refetchRootIO]);
+
+  const rootIOKey = primaryObservation
+    ? `${traceId}:${primaryObservation.id}`
+    : null;
+  const rawRootIOError = Boolean(rootIOQuery.isError && !rootIOQuery.data?.[0]);
+  const isRootIOFetching = Boolean(rootIOQuery.isFetching);
+  // Hold the error across an in-place retry: TanStack Query v5 resets an errored
+  // query with no data back to `pending` (`isError: false`) while refetching.
+  const latchedRootIOErrorKey = useLatched(
+    rawRootIOError ? rootIOKey : null,
+    isRootIOFetching,
+  );
+  const isRetryingRootIO = Boolean(
+    isRootIOFetching &&
+    rootIOKey !== null &&
+    latchedRootIOErrorKey === rootIOKey,
+  );
+  const isRootIOError = rawRootIOError || isRetryingRootIO;
+  const isRootIOTooLarge = Boolean(
+    rawRootIOError &&
+    isTooLargeQueryError(rootIOQuery.error, { requireSizeMessage: true }),
+  );
+  const rootIOStatus = useMemo<RootIOStatus>(
+    () => ({
+      isError: isRootIOError,
+      isTooLarge: isRootIOTooLarge,
+      isRetrying: isRetryingRootIO,
+      refetch: refetchRootIO,
+    }),
+    [isRootIOError, isRootIOTooLarge, isRetryingRootIO, refetchRootIO],
+  );
+
   return {
     data: shown.data,
-    isLoading: eventsQuery.isLoading || scoresQuery.isLoading,
-    error: eventsQuery.error || scoresQuery.error,
+    isLoading:
+      eventsQuery.isLoading || (!eventsQuery.isError && scoresQuery.isLoading),
+    isFetching: eventsQuery.isFetching,
+    error: eventsQuery.error,
     truncatedAtObservations: shown.truncatedAtObservations,
     isPlaceholderData,
+    rootIOStatus,
+    refetch,
   };
 }

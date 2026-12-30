@@ -31,6 +31,7 @@ export const SlackDisconnectDialogController = ({
 }: SlackDisconnectDialogControllerProps) => {
   const disconnectMutation = api.slack.disconnect.useMutation({
     onSuccess: () => {
+      // oxlint-disable-next-line typescript/no-deprecated -- External Slack workspace disconnected.
       showSuccessToast({
         operation: "slack.disconnect",
         title: "Slack Disconnected",

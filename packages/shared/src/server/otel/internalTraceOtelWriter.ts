@@ -200,6 +200,7 @@ export function internalTraceEventToOtelAttributes(
  */
 export async function publishOtelResourceSpans(params: {
   resourceSpans: ResourceSpan[];
+  decodedBodyBytes?: number;
   projectId: string;
   sdkName: string;
   ingestionVersion?: string;
@@ -216,7 +217,10 @@ export async function publishOtelResourceSpans(params: {
     isLangfuseInternal: params.isLangfuseInternal,
   });
 
-  await processor.publishToOtelIngestionQueue(params.resourceSpans);
+  await processor.publishToOtelIngestionQueue(
+    params.resourceSpans,
+    params.decodedBodyBytes,
+  );
 }
 
 /**
@@ -247,6 +251,7 @@ export async function publishInternalOtelSpans(params: {
 
   await publishOtelResourceSpans({
     resourceSpans,
+    decodedBodyBytes: serialized.byteLength,
     projectId: params.projectId,
     sdkName: params.sdkName,
     // Opt into the v4-native direct events write like a modern SDK batch:

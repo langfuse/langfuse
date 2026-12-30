@@ -18,7 +18,6 @@ const mocks = vi.hoisted(() => ({
     experiments: { status: "loading" as const, result: null },
     apis: { status: "loading" as const, count: 0 },
     exports: { status: "loading" as const, count: 0 },
-    forceV3Experience: false,
   } as ProjectMigrationStatus,
 }));
 
@@ -48,6 +47,7 @@ vi.mock("@/src/features/v4-migration/V4MigrationContent", () => ({
     <div data-testid="readiness">{readiness ?? "unknown"}</div>
   ),
   V4MigrationDetailsContent: () => <div>Details</div>,
+  allRemainingActionsAreMigratedKeys: () => false,
 }));
 
 describe("V4MigrationPanel", () => {

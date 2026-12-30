@@ -25,6 +25,12 @@ export const OutlinedDestructive = meta.story({
   },
 });
 
+export const Secondary = meta.story({
+  args: {
+    variant: "secondary",
+  },
+});
+
 export const TestClick = meta.story({
   name: "(Test) Click",
   play: async ({ canvasElement }) => {

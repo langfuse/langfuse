@@ -53,6 +53,14 @@ vi.mock(
   () => ({ GatewayModelsPage: () => null }),
 );
 vi.mock(
+  "@/src/features/ai-gateway/components/GatewayMcpPage/GatewayMcpPage",
+  () => ({ GatewayMcpPage: () => null }),
+);
+vi.mock(
+  "@/src/features/ai-gateway/components/GatewayMcpHeaderActions/GatewayMcpHeaderActions",
+  () => ({ GatewayMcpHeaderActions: () => null }),
+);
+vi.mock(
   "@/src/features/ai-gateway/components/GatewayBudgetsPage/GatewayBudgetsPage",
   () => ({ GatewayBudgetsPage: () => null }),
 );
@@ -91,13 +99,17 @@ describe("useGatewayPages", () => {
     listModelConnectionsQuery.mockReturnValue({ data: undefined });
   });
 
-  it("shows only Models with read access", () => {
+  it("shows only Models, MCP and Guardrails with read access", () => {
     grantScopes("gateway:read");
 
-    expect(visiblePages()).toEqual([["models", false]]);
+    expect(visiblePages()).toEqual([
+      ["models", false],
+      ["mcp", false],
+      ["guardrails", false],
+    ]);
   });
 
-  it("hides Models for read-only access to the demo organization", () => {
+  it("hides gateway pages and skips setup status for read-only access to the demo organization", () => {
     vi.mocked(useQueryProjectOrOrganization).mockReturnValue({
       organization: { ...organization, id: "demo-org" },
       project: null,
@@ -108,6 +120,10 @@ describe("useGatewayPages", () => {
 
     try {
       expect(visiblePages()).toEqual([]);
+      expect(getSetupStatusQuery).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({ enabled: false }),
+      );
     } finally {
       Object.assign(env, { NEXT_PUBLIC_DEMO_ORG_ID: originalDemoOrgId });
     }
@@ -125,9 +141,11 @@ describe("useGatewayPages", () => {
 
     expect(visiblePages()).toEqual([
       ["index", false],
-      ["models", false],
-      ["budgets", false],
       ["api-keys", false],
+      ["models", false],
+      ["mcp", false],
+      ["budgets", false],
+      ["guardrails", false],
     ]);
   });
 
@@ -144,7 +162,7 @@ describe("useGatewayPages", () => {
     expect(models?.tabsProps).toBeDefined();
   });
 
-  it("disables Models, Budgets and Gateway keys for managers until ingestion is set up", () => {
+  it("disables Gateway keys, Models and Budgets for managers until ingestion is set up", () => {
     grantScopes("gateway:manage", "gateway:read", "gateway:invoke");
     getSetupStatusQuery.mockReturnValue({
       data: { isConfigured: false },
@@ -153,9 +171,11 @@ describe("useGatewayPages", () => {
 
     expect(visiblePages()).toEqual([
       ["index", false],
-      ["models", true],
-      ["budgets", true],
       ["api-keys", true],
+      ["models", true],
+      ["mcp", true],
+      ["budgets", true],
+      ["guardrails", true],
     ]);
   });
 
@@ -193,7 +213,11 @@ describe("useGatewayPages", () => {
       isPending: false,
     });
 
-    expect(visiblePages()).toEqual([["models", false]]);
+    expect(visiblePages()).toEqual([
+      ["models", false],
+      ["mcp", false],
+      ["guardrails", false],
+    ]);
   });
 
   it("shows AI_GATEWAY members their keys, budgets, models and own analytics, even before ingestion is set up", () => {
@@ -205,9 +229,11 @@ describe("useGatewayPages", () => {
 
     expect(visiblePages()).toEqual([
       ["index", false],
-      ["models", false],
-      ["budgets", false],
       ["api-keys", false],
+      ["models", false],
+      ["mcp", false],
+      ["budgets", false],
+      ["guardrails", false],
     ]);
   });
 
@@ -255,13 +281,16 @@ describe("useGatewayPages", () => {
     expect(overview?.actions).toBeUndefined();
   });
 
-  it("keeps gateway analytics from MEMBER members, who read organization settings", () => {
+  it("shows MEMBER members their own usage analytics on Overview", () => {
     grantScopesOf(Role.MEMBER);
 
     expect(visiblePages().map(([slug]) => slug)).toEqual([
-      "models",
-      "budgets",
+      "index",
       "api-keys",
+      "models",
+      "mcp",
+      "budgets",
+      "guardrails",
     ]);
   });
 });

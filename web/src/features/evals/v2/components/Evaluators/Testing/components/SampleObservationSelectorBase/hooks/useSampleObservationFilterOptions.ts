@@ -1,9 +1,12 @@
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import {
-  eventsEvalFilterColumns,
+  EvalTargetObject,
+  eventFilterDefinition,
   experimentEvalFilterColsWithOptions,
+  getFilterDefinitionForTarget,
+  isTranscriptTargetObject,
   observationEvalFilterColsWithOptions,
-  type ColumnDefinition,
+  type UiColumnDefinition,
   type FilterState,
   type TimeFilter,
 } from "@langfuse/shared";
@@ -28,11 +31,15 @@ import {
   addDatasetNameObservedOptions,
   type DatasetFilterOption,
 } from "@/src/features/evals/v2/utils/datasetNameFilter";
+import { TRACE_EVAL_HIDDEN_FILTER_COLUMNS } from "@/src/features/evals/v2/constants/traceEvalHiddenFilterColumns";
 import type { EvaluatorFilterExperience } from "@/src/features/evals/v2/types/evaluatorFilterExperience";
 
 export type MapSampleObservedOptions = (
   observed: ObservedOptions | undefined,
 ) => ObservedOptions | undefined;
+
+const optionColumn = (field: string) =>
+  field === "tags" ? "traceTags" : field;
 
 const BUILDER_FILTER_OPTION_COLUMNS = [
   "environment",
@@ -53,6 +60,7 @@ type SampleObservationFilterOptionsProps = {
   datasetOptions: DatasetFilterOption[];
   mapObservedOptions: MapSampleObservedOptions;
   activeRegistry: FieldRegistry;
+  targetObject: EvalTargetObject;
 };
 
 export function useSampleObservationFilterOptions({
@@ -63,7 +71,12 @@ export function useSampleObservationFilterOptions({
   datasetOptions,
   mapObservedOptions,
   activeRegistry,
+  targetObject,
 }: SampleObservationFilterOptionsProps) {
+  // Transcript rules reject any other column or operator on save.
+  const builderDefinition = isTranscriptTargetObject(targetObject)
+    ? getFilterDefinitionForTarget(targetObject)
+    : eventFilterDefinition;
   const options = useEventsFilterOptions({
     projectId,
     startTimeFilter,
@@ -72,8 +85,39 @@ export function useSampleObservationFilterOptions({
     lazy: filterMode === "query",
     columns:
       filterMode === "builder" ? BUILDER_FILTER_OPTION_COLUMNS : undefined,
+    silence422: filterMode === "query",
   });
-  const { filterOptions, isFilterOptionsPending } = options;
+  const {
+    filterOptions,
+    isFilterOptionsPending,
+    requestColumns: requestOptionColumns,
+    retryColumn: retryOptionColumn,
+    erroredColumns: optionErroredColumns,
+    retryingColumns: optionRetryingColumns,
+  } = options;
+  const requestColumns = useCallback(
+    (fields: readonly string[]) =>
+      requestOptionColumns(fields.map(optionColumn)),
+    [requestOptionColumns],
+  );
+  const retryColumn = useCallback(
+    (field: string) => retryOptionColumn(optionColumn(field)),
+    [retryOptionColumn],
+  );
+  const erroredColumns = useMemo(
+    () =>
+      optionErroredColumns?.has("traceTags")
+        ? new Set([...optionErroredColumns, "tags"])
+        : optionErroredColumns,
+    [optionErroredColumns],
+  );
+  const retryingColumns = useMemo(
+    () =>
+      optionRetryingColumns?.has("traceTags")
+        ? new Set([...optionRetryingColumns, "tags"])
+        : optionRetryingColumns,
+    [optionRetryingColumns],
+  );
   const searchRegistry = useMemo(
     () =>
       withFieldOptions(
@@ -91,7 +135,11 @@ export function useSampleObservationFilterOptions({
     const visibleOptions = removeInternalEvaluationEnvironmentOptions(
       toObservedOptions(filterOptions, isFilterOptionsPending),
     );
-    const mapped = mapObservedOptions(visibleOptions);
+    const aliasedOptions =
+      visibleOptions !== undefined && visibleOptions.traceTags !== undefined
+        ? { ...visibleOptions, tags: visibleOptions.traceTags }
+        : visibleOptions;
+    const mapped = mapObservedOptions(aliasedOptions);
     return addDatasetNameObservedOptions(mapped, datasetOptions);
   }, [
     datasetOptions,
@@ -100,7 +148,7 @@ export function useSampleObservationFilterOptions({
     mapObservedOptions,
   ]);
 
-  const builderColumns = useMemo<ColumnDefinition[]>(() => {
+  const builderColumns = useMemo<UiColumnDefinition[]>(() => {
     const supportsDatasetName = searchRegistry.fields.some(
       (field) => field.id === DATASET_NAME_COLUMN,
     );
@@ -109,13 +157,13 @@ export function useSampleObservationFilterOptions({
         filterOptions,
         observationEvalFilterColsWithOptions(
           { ...filterOptions, tags: filterOptions.traceTags },
-          [...eventsEvalFilterColumns],
+          [...builderDefinition.columns],
         ),
       ),
     ).filter(
       (column) => !supportsDatasetName || column.id !== "experimentDatasetId",
     );
-    const datasetColumn: ColumnDefinition = {
+    const datasetColumn: UiColumnDefinition = {
       name: DATASET_NAME_FILTER_COLUMN.name,
       id: "experimentDatasetId",
       aliases: DATASET_NAME_FILTER_COLUMN.aliases,
@@ -131,21 +179,31 @@ export function useSampleObservationFilterOptions({
     return supportsDatasetName
       ? [...columnsWithOptions, datasetColumn]
       : columnsWithOptions;
-  }, [datasetOptions, filterOptions, searchRegistry]);
+  }, [builderDefinition, datasetOptions, filterOptions, searchRegistry]);
 
   const queryOnlyColumnIds = useMemo(
-    () =>
-      searchRegistry.fields
+    () => [
+      ...searchRegistry.fields
         .filter((field) => field.directFilter === false)
         .map((field) => field.filterColumn ?? field.id),
-    [searchRegistry],
+      // The builder shows these only on saved filters, which stay removable.
+      ...(targetObject === EvalTargetObject.TRACE_TRANSCRIPT
+        ? TRACE_EVAL_HIDDEN_FILTER_COLUMNS
+        : []),
+    ],
+    [searchRegistry, targetObject],
   );
 
   return {
     ...options,
+    erroredColumns,
+    retryingColumns,
+    requestColumns,
+    retryColumn,
     searchRegistry,
     observed,
     builderColumns,
+    builderOperators: builderDefinition.operators,
     queryOnlyColumnIds,
   };
 }

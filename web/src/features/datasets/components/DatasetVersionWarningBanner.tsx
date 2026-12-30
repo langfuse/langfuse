@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 import { Info } from "@langfuse/icons";
 import { format } from "date-fns";
 import { Button } from "@/src/components/ui/button";
@@ -6,7 +5,6 @@ import { Button } from "@/src/components/ui/button";
 type DatasetVersionWarningBannerProps = {
   selectedVersion: Date;
   resetToLatest: () => void;
-  className?: string;
   changeCounts?: {
     upserts: number;
     deletes: number;
@@ -16,7 +14,6 @@ type DatasetVersionWarningBannerProps = {
 export function DatasetVersionWarningBanner({
   selectedVersion,
   resetToLatest,
-  className = "",
   changeCounts,
 }: DatasetVersionWarningBannerProps) {
   const totalChanges = changeCounts
@@ -25,9 +22,7 @@ export function DatasetVersionWarningBanner({
   const hasChanges = totalChanges > 0;
 
   return (
-    <div
-      className={`border-accent-dark-blue/10 bg-accent-light-blue/30 flex items-start gap-3 border-b p-3 ${className}`}
-    >
+    <div className="border-accent-dark-blue/10 bg-accent-light-blue/30 flex items-start gap-3 border-b p-3">
       <Info size="base" __rawClassName="mt-0.5" />
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <div className="flex items-center justify-between gap-4">

@@ -2,10 +2,8 @@ import { useMemo } from "react";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { decomposeAggregateScoreKey } from "@/src/features/scores/lib/aggregateScores";
 import { summariseScoreColumn } from "../../fns/summariseScoreColumn";
-import {
-  formatScoreColumnAggregate,
-  formatScoreValue,
-} from "../../fns/formatScoreColumnAggregate";
+import { formatScoreColumnAggregate } from "../../fns/formatScoreColumnAggregate";
+import { formatScoreValue } from "../../fns/formatScoreValue";
 import { DiffLabel } from "@/src/features/datasets/components/DiffLabel";
 import { type ExperimentItemsTableRow } from "./types";
 import { type VisibilityState } from "@tanstack/react-table";

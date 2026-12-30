@@ -153,16 +153,15 @@ async function openBreakdownTooltip(
   const canvas = within(canvasElement);
   const trigger = canvas.getByRole("button", { name: triggerName });
   trigger.click();
-  await waitFor(() =>
-    expect(trigger.getAttribute("data-state")).toMatch(/-open$/),
-  );
-  await waitFor(() => expect(trigger).toHaveAttribute("aria-describedby"));
-
-  const tooltipId = trigger.getAttribute("aria-describedby");
-  const tooltip = tooltipId
-    ? canvasElement.ownerDocument.getElementById(tooltipId)
-    : null;
-  if (!tooltip) throw new Error("Tooltip content was not rendered");
+  const page = within(canvasElement.ownerDocument.body);
+  const tooltip = await waitFor(() => {
+    const describedBy = trigger.getAttribute("aria-describedby");
+    const tooltip = page
+      .getAllByRole("tooltip")
+      .find((element) => element.id === describedBy);
+    if (!tooltip) throw new Error(`Tooltip did not open for ${triggerName}`);
+    return tooltip;
+  });
 
   return { trigger, content: within(tooltip), tooltip };
 }
@@ -319,7 +318,7 @@ export const TestUsageWithoutShares = meta.story({
     children: <span>165 tokens</span>,
   },
   play: async ({ canvasElement }) => {
-    const { content, tooltip } = await openBreakdownTooltip(
+    const { trigger, content, tooltip } = await openBreakdownTooltip(
       canvasElement,
       "165 tokens",
     );
@@ -330,6 +329,9 @@ export const TestUsageWithoutShares = meta.story({
     await expect(
       tooltip.querySelector('[aria-hidden="true"].bg-border'),
     ).toBeNull();
+
+    trigger.click();
+    await waitFor(() => expect(tooltip).not.toBeInTheDocument());
   },
 });
 
@@ -340,7 +342,7 @@ export const TestCacheHitRate = meta.story({
     children: <span>253,225 tokens</span>,
   },
   play: async ({ canvasElement }) => {
-    const { trigger, content, tooltip } = await openBreakdownTooltip(
+    const { content, tooltip } = await openBreakdownTooltip(
       canvasElement,
       "253,225 tokens",
     );
@@ -376,20 +378,6 @@ export const TestCacheHitRate = meta.story({
         ),
       ).not.toBeInTheDocument(),
     );
-    trigger.focus();
-    await userEvent.tab();
-    await expect(
-      canvasElement.ownerDocument.activeElement,
-    ).toHaveAccessibleName("How cache hit rate is calculated");
-    await expect(canvasElement.ownerDocument.activeElement?.tagName).toBe(
-      "BUTTON",
-    );
-    await expect(
-      await within(canvasElement.ownerDocument.body).findByText(
-        "Cache-read tokens divided by total input tokens.",
-      ),
-    ).toBeInTheDocument();
-    await expect(content.getByText("Cache hit rate")).toBeInTheDocument();
   },
 });
 

@@ -1,4 +1,5 @@
-import { numberFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { type MeasureName, type ViewVersion } from "@langfuse/shared/query";
 import {
   type ScoreOutlierAggKey,
   type ScoreOutlierMetricKey,
@@ -16,7 +17,7 @@ export type ScoreOutlierMetricDef = {
   /** First entry is the default. */
   aggregations: readonly ScoreOutlierAggregationDef[];
   /** The executeQuery measure name on the `scores-numeric` view. */
-  measure: string;
+  measure: MeasureName<"scores-numeric", ViewVersion>;
   /** Raw result value -> plotted unit (identity for both current metrics). */
   fromRaw: (raw: number) => number;
   format: (value: number) => string;
@@ -32,17 +33,18 @@ export type ScoreOutlierMetricDef = {
  * handful of scores per bucket is rarely meaningful, while a bucket's
  * min/max value is.
  */
-export const SCORE_OUTLIER_STRIP_METRICS: Record<
-  ScoreOutlierMetricKey,
-  ScoreOutlierMetricDef
-> = {
+export const SCORE_OUTLIER_STRIP_METRICS = {
   count: {
     shortLabel: "Count",
     measure: "count",
     aggregations: [{ key: "count", queryAggregation: "count" }],
     fromRaw: (raw) => raw,
-    format: (value) => numberFormatter(value, 0),
-    color: "hsl(var(--chart-4))",
+    format: (value) =>
+      formatNumber(value, {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 0,
+      }),
+    color: "hsl(var(--chart-1))",
   },
   value: {
     shortLabel: "Value",
@@ -53,7 +55,11 @@ export const SCORE_OUTLIER_STRIP_METRICS: Record<
       { key: "max", queryAggregation: "max" },
     ],
     fromRaw: (raw) => raw,
-    format: (value) => numberFormatter(value, 2),
-    color: "hsl(var(--chart-1))",
+    format: (value) =>
+      formatNumber(value, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }),
+    color: "hsl(var(--chart-4))",
   },
-};
+} satisfies Record<ScoreOutlierMetricKey, ScoreOutlierMetricDef>;

@@ -1,5 +1,9 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  createSession,
+  type TestOrganization,
+} from "@/src/__tests__/fixtures/session-factory";
 
 const {
   completeMock,
@@ -17,7 +21,7 @@ const {
     isLangfuseCloud: false,
     query: {} as Record<string, string>,
     canCreateOrganizations: true,
-    organizations: [] as { id: string }[],
+    organizations: [] as TestOrganization[],
   },
   locationAssignMock: vi.fn(),
   reportErrorMock: vi.fn(),
@@ -45,13 +49,13 @@ vi.mock("next/router", () => ({
 
 vi.mock("next-auth/react", () => ({
   useSession: () => ({
-    data: {
+    data: createSession({
       user: {
         email: "user@example.com",
         canCreateOrganizations: harness.canCreateOrganizations,
-        organizations: harness.organizations,
       },
-    },
+      organizations: harness.organizations,
+    }),
     update: vi.fn(async () => undefined),
   }),
 }));
@@ -265,7 +269,7 @@ describe("ConnectedOnboardingSurvey on self-hosted", () => {
   });
 
   it("sends an invited member to / when the status fails", async () => {
-    harness.organizations = [{ id: "org-invited" }];
+    harness.organizations = [{ id: "org-invited", role: "MEMBER" }];
     statusState.query = FAILED_STATUS;
 
     render(<ConnectedOnboardingSurvey />);

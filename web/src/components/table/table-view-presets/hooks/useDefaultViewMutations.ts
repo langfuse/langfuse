@@ -1,22 +1,37 @@
-import { api } from "@/src/utils/api";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
-import { showErrorToast } from "@/src/features/notifications/showErrorToast";
+import { api, reportTrpcError } from "@/src/utils/api";
 import { type DefaultViewScope } from "@langfuse/shared/src/server";
-import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 
 interface UseDefaultViewMutationsProps {
   tableName: string;
   projectId: string;
+  /**
+   * Handles a mutation failure inline. Return `false` when the inline surface
+   * is no longer visible so the failure falls back to an error toast.
+   */
+  onError?: (error: unknown, action: "set" | "clear") => boolean | void;
 }
 
 export function useDefaultViewMutations({
   tableName,
   projectId,
+  onError,
 }: UseDefaultViewMutationsProps) {
   const utils = api.useUtils();
 
+  const errorOption = (action: "set" | "clear") =>
+    onError
+      ? {
+          onError: (error: unknown) => {
+            const handledInline = onError(error, action) !== false;
+            reportTrpcError(error, "saved_views", {
+              showToast: !handledInline,
+            });
+          },
+        }
+      : {};
+
   const setAsDefault = api.TableViewPresets.setAsDefault.useMutation({
-    onSuccess: (_, variables) => {
+    onSuccess: () => {
       utils.TableViewPresets.getDefault.invalidate({
         projectId,
         viewName: tableName,
@@ -25,24 +40,12 @@ export function useDefaultViewMutations({
         projectId,
         viewName: tableName,
       });
-      const scopeLabel = variables.scope === "user" ? "your" : "project";
-      showSuccessToast({
-        operation: "saved_view.default_set",
-        title: "Default view set",
-        description: `Set as ${scopeLabel} default`,
-      });
     },
-    onError: (error) => {
-      showErrorToast(
-        "Failed to set default",
-        error.message,
-        classifyTrpcToastError(error, "saved_view.default_set"),
-      );
-    },
+    ...errorOption("set"),
   });
 
   const clearDefault = api.TableViewPresets.clearDefault.useMutation({
-    onSuccess: (_, variables) => {
+    onSuccess: () => {
       utils.TableViewPresets.getDefault.invalidate({
         projectId,
         viewName: tableName,
@@ -51,20 +54,8 @@ export function useDefaultViewMutations({
         projectId,
         viewName: tableName,
       });
-      const scopeLabel = variables.scope === "user" ? "Your" : "Project";
-      showSuccessToast({
-        operation: "saved_view.default_clear",
-        title: "Default cleared",
-        description: `${scopeLabel} default view cleared`,
-      });
     },
-    onError: (error) => {
-      showErrorToast(
-        "Failed to clear default",
-        error.message,
-        classifyTrpcToastError(error, "saved_view.default_clear"),
-      );
-    },
+    ...errorOption("clear"),
   });
 
   const setViewAsDefault = (viewId: string, scope: DefaultViewScope) => {
@@ -87,6 +78,6 @@ export function useDefaultViewMutations({
   return {
     setViewAsDefault,
     clearViewDefault,
-    isSettingDefault: setAsDefault.isPending,
+    isSettingDefault: setAsDefault.isPending || clearDefault.isPending,
   };
 }
