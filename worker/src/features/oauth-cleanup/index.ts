@@ -10,7 +10,9 @@ const INTERVAL_MS = 60 * 60 * 1000;
 /**
  * deleteExpiredOAuthRows deletes one batch each of expired OAuth tokens,
  * grants and flow state. Expiry is stored in UTC, so `now` is compared in UTC
- * whatever the session's timezone. Used refresh tokens stay until they
+ * whatever the session's timezone. A grant goes only once its tokens are gone:
+ * it keeps up to 30 days of used refresh tokens, which its delete would
+ * otherwise cascade to in one statement. Used refresh tokens stay until they
  * expire, so replay detection is unaffected.
  */
 export async function deleteExpiredOAuthRows(
@@ -23,9 +25,17 @@ export async function deleteExpiredOAuthRows(
       SELECT id FROM oauth_tokens WHERE expires_at <= ${nowUtc}
       LIMIT ${BATCH_SIZE} FOR UPDATE SKIP LOCKED
     )`;
+  const tokensOfExpiredGrants = await db.$executeRaw`
+    DELETE FROM oauth_tokens WHERE id IN (
+      SELECT t.id FROM oauth_tokens t JOIN oauth_grants g ON g.id = t.grant_id
+      WHERE g.expires_at <= ${nowUtc}
+      LIMIT ${BATCH_SIZE} FOR UPDATE OF t SKIP LOCKED
+    )`;
   const grants = await db.$executeRaw`
     DELETE FROM oauth_grants WHERE id IN (
-      SELECT id FROM oauth_grants WHERE expires_at <= ${nowUtc}
+      SELECT g.id FROM oauth_grants g
+      WHERE g.expires_at <= ${nowUtc}
+        AND NOT EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.grant_id = g.id)
       LIMIT ${BATCH_SIZE} FOR UPDATE SKIP LOCKED
     )`;
   const flowState = await db.$executeRaw`
@@ -33,7 +43,7 @@ export async function deleteExpiredOAuthRows(
       SELECT kind, id FROM oauth_flow_state WHERE expires_at <= ${nowUtc}
       LIMIT ${BATCH_SIZE} FOR UPDATE SKIP LOCKED
     )`;
-  return { expiredTokens, grants, flowState };
+  return { expiredTokens, tokensOfExpiredGrants, grants, flowState };
 }
 
 /** OAuthCleaner deletes expired OAuth rows hourly, and again right away while batches come back full. */

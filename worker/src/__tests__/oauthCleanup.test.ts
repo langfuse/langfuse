@@ -6,7 +6,10 @@ import { prisma } from "@langfuse/shared/src/db";
 import { createOrgMembership } from "@langfuse/shared/memberships";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 
-import { deleteExpiredOAuthRows } from "../features/oauth-cleanup";
+import {
+  deleteExpiredOAuthRows,
+  OAuthCleaner,
+} from "../features/oauth-cleanup";
 
 const MINUTE = 60 * 1000;
 const past = () => new Date(Date.now() - MINUTE);
@@ -122,5 +125,30 @@ describe("OAuth cleanup", () => {
         select: { id: true },
       }),
     ).toEqual([{ id: liveFlow.id }]);
+  });
+
+  it("deletes an expired grant only once its tokens are gone, running again while batches are full", async () => {
+    const grant = await connection(past());
+    await prisma.oAuthToken.createMany({
+      data: Array.from({ length: 1001 }, () => ({
+        id: randomUUID(),
+        type: "REFRESH" as const,
+        grantId: grant.id,
+        scopes: ["traces:read"],
+        payload: {},
+        expiresAt: future(),
+        consumedAt: past(),
+      })),
+    });
+
+    const cleaner = new OAuthCleaner();
+    expect(await cleaner.processBatch()).toBe(0);
+    expect(await prisma.oAuthGrant.count({ where: { id: grant.id } })).toBe(1);
+
+    expect(await cleaner.processBatch()).toBe(60 * 60 * 1000);
+    expect(await prisma.oAuthGrant.count({ where: { id: grant.id } })).toBe(0);
+    expect(
+      await prisma.oAuthToken.count({ where: { grantId: grant.id } }),
+    ).toBe(0);
   });
 });
