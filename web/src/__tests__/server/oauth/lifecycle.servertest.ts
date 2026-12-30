@@ -139,6 +139,21 @@ describe("lifetimes of codes, consents, tokens and grants", () => {
     );
   });
 
+  it("lets a client use a refresh token again for 30 seconds after rotating it", async () => {
+    const { client, tokens } = await connected();
+    const { refresh } = tokenClient(client);
+    const rotated = await (await refresh(tokens.refresh_token)).json();
+
+    advanceClock(25 * SECOND);
+    expect((await refresh(tokens.refresh_token)).status).toBe(200);
+    expect(await mcpAccepts(rotated.access_token)).toBe(true);
+    advanceClock(10 * SECOND);
+    expect(await errorOf(await refresh(tokens.refresh_token))).toBe(
+      "invalid_grant",
+    );
+    expect(await mcpAccepts(rotated.access_token)).toBe(false);
+  });
+
   it("ends the grant when a used refresh token comes back, however late", async () => {
     const { client, tokens } = await connected();
     const { refresh } = tokenClient(client);
