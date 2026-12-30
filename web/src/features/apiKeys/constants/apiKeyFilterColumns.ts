@@ -5,7 +5,7 @@ import {
   getSystemRoles,
 } from "@langfuse/shared/rbac";
 
-import { apiKeyRoleDisplay } from "@/src/features/apiKey/fns/apiKeyRoleDisplay";
+import { apiKeyRoleDisplay } from "@/src/features/apiKeys/fns/apiKeyRoleDisplay";
 
 /** apiKeyPermissionValues are the role display names and individual actions a permission filter takes */
 const apiKeyPermissionValues: string[] = [

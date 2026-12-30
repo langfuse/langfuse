@@ -46,12 +46,7 @@ export function useCreateApiKey({
   };
 
   const mutCreate = api.apiKeys.create.useMutation({
-    onSuccess: () =>
-      Promise.all([
-        utils.apiKeys.invalidate(),
-        utils.projectApiKeys.invalidate(),
-        utils.organizationApiKeys.invalidate(),
-      ]),
+    onSuccess: () => utils.apiKeys.invalidate(),
     onError: handleMutationError,
   });
 
