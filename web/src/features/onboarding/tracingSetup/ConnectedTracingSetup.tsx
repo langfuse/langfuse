@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useShallow } from "zustand/react/shallow";
 
-import { onboardingApiKeyHint } from "@/src/features/apiKey/fns/onboardingApiKey";
+import { onboardingApiKeyHint } from "@/src/features/apiKeys/fns/onboardingApiKey";
 import { showToast } from "@/src/features/notifications/showToast";
 import { tracingSetupPrompt } from "@/src/features/open-in-agent/constants/promptTemplates";
 import { useOpenInAgent } from "@/src/features/open-in-agent/hooks/useOpenInAgent";

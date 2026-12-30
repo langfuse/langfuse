@@ -4,7 +4,7 @@ import { apiKeyRolesOfferedForScope } from "@/src/features/apiKeys/fns/apiKeyRol
 import { rolePermissionCount } from "@/src/features/rbac/components/RolePermissionList";
 
 describe("apiKeyRolesOfferedForScope", () => {
-  it.each(["project", "organization"] as const)(
+  it.each(["project", "organization", "user"] as const)(
     "lists %s roles with the most permissions first",
     (scope) => {
       const counts = apiKeyRolesOfferedForScope(scope).map((role) =>
@@ -13,4 +13,20 @@ describe("apiKeyRolesOfferedForScope", () => {
       expect(counts).toEqual(counts.toSorted((a, b) => b - a));
     },
   );
+
+  it("offers platform access on organization service account keys", () => {
+    expect(apiKeyRolesOfferedForScope("organization")).toContain("OWNER");
+  });
+
+  it("keeps platform access off user keys", () => {
+    expect(apiKeyRolesOfferedForScope("user")).not.toContain("OWNER");
+  });
+
+  it("offers user keys every other organization role", () => {
+    expect(apiKeyRolesOfferedForScope("user")).toEqual(
+      apiKeyRolesOfferedForScope("organization").filter(
+        (role) => role !== "OWNER",
+      ),
+    );
+  });
 });

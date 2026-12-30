@@ -1,7 +1,7 @@
 import { fn } from "storybook/test";
 
 import preview from "../../../../../.storybook/preview";
-import { ApiKeysEmptyState } from "@/src/features/apiKeys/components/ApiKeysEmptyState/ApiKeysEmptyState";
+import { apiKeysEmptyState } from "@/src/features/apiKeys/fns/apiKeysEmptyState";
 import { ServiceAccountApiKeyTable } from "./ServiceAccountApiKeyTable";
 
 const meta = preview.meta({ component: ServiceAccountApiKeyTable });
@@ -11,7 +11,7 @@ const organizationKey = {
   name: "Terraform",
   displaySecretKey: "sk-lf-...a1b2",
   role: "LEGACY_ORGANIZATION_API_KEY" as const,
-  resource: { type: "organization" as const, name: "Acme" },
+  resource: { type: "organization" as const, name: "Acme (all projects)" },
   expiresAt: null,
   createdAt: new Date("2026-06-02"),
   createdBy: {
@@ -90,11 +90,10 @@ export const Empty = meta.story({
   args: {
     ...callbacks,
     data: { status: "success", data: [] },
-    emptyState: (
-      <ApiKeysEmptyState
-        title="No service account API keys"
-        description="Create one for services and integrations, scoped to the organization or a project."
-      />
-    ),
+    tableEmptyState: apiKeysEmptyState({
+      title: "No service account API keys",
+      description:
+        "Create one for services and integrations, scoped to the organization or a project.",
+    }),
   },
 });

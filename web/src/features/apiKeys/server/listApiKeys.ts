@@ -28,6 +28,7 @@ import {
 import { apiKeyRoleDisplay } from "@/src/features/apiKeys/fns/apiKeyRoleDisplay";
 import { excludeGatewayApiKeys } from "@/src/features/ai-gateway/server/apiKey/excludeGatewayApiKeys";
 import { accessApiKeysWhere } from "@/src/features/apiKeys/server/fns/accessApiKeysWhere";
+import { withEffectiveActions } from "@/src/features/apiKeys/server/fns/withEffectiveActions";
 import { type ServerContext } from "@/src/features/context/server";
 
 /** apiKeyListOrderColumns are the columns listApiKeys can sort by */
@@ -54,7 +55,11 @@ const apiKeyListSelect = {
   },
   createdByApiKey: { select: { id: true, publicKey: true } },
   user: { select: { id: true, name: true, email: true, image: true } },
-  roleAssignments: { select: { systemRole: true }, take: 2 },
+  roleAssignments: {
+    select: { systemRole: true },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take: 1,
+  },
 } satisfies Prisma.ApiKeySelect;
 
 /** defaultApiKeyListOrder groups keys by scope, then user, project and name */
@@ -179,7 +184,10 @@ export async function listApiKeys({
 }: {
   ctx: ServerContext;
   input: ListApiKeysInput;
-}): Promise<{ apiKeys: ApiKeyListRow[]; totalCount: number }> {
+}): Promise<{
+  apiKeys: (ApiKeyListRow & { effectiveActions?: Action[] })[];
+  totalCount: number;
+}> {
   const accessWhere = await accessApiKeysWhere(ctx, input);
   if (!accessWhere) return { apiKeys: [], totalCount: 0 };
   const where: Prisma.ApiKeyWhereInput = {
@@ -197,7 +205,14 @@ export async function listApiKeys({
     }),
     ctx.prisma.apiKey.count({ where }),
   ]);
-  return { apiKeys: apiKeys.map(toApiKeyListRow), totalCount };
+  return {
+    apiKeys: await withEffectiveActions({
+      ctx,
+      orgId: input.orgId,
+      apiKeys: apiKeys.map(toApiKeyListRow),
+    }),
+    totalCount,
+  };
 }
 
 /** gatewayKeysWhere hides gateway keys unless they are asked for */
@@ -416,7 +431,7 @@ function pageWindow({
   return { skip: (page ?? 0) * limit, take: limit };
 }
 
-/** toApiKeyListRow names the key and flattens its role, null unless it has exactly one */
+/** toApiKeyListRow names the key and flattens its first role */
 function toApiKeyListRow({
   note,
   roleAssignments,
@@ -425,14 +440,8 @@ function toApiKeyListRow({
   return {
     ...apiKey,
     name: note,
-    role: soleRole(roleAssignments),
+    role: roleAssignments[0]?.systemRole ?? null,
   };
-}
-
-/** soleRole is the one role assigned, or null for none or several */
-function soleRole(roleAssignments: { systemRole: SystemRole }[]) {
-  if (roleAssignments.length !== 1) return null;
-  return roleAssignments[0]?.systemRole ?? null;
 }
 
 /** ListApiKeysInput is the org, the key scopes to list, an optional project narrowing, the filter and search text, the page and the sort */

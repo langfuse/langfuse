@@ -74,13 +74,12 @@ export function ApiKeyDetailContent(props: ApiKeyDetailContentProps) {
 
 /** ApiKeyRoleSection shows the role a key was created with and links to its permissions. */
 function ApiKeyRoleSection({ role }: { role: SystemRole }) {
-  const { name, description, Icon } = apiKeyRoleDisplay(role);
+  const { name, description } = apiKeyRoleDisplay(role);
 
   return (
     <div className="flex flex-col gap-1.5">
       <h4 className="text-sm font-bold">Permissions</h4>
       <div className="flex items-center gap-2 rounded-md border px-3 py-2">
-        <Icon size="base" __rawClassName="shrink-0" aria-hidden="true" />
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="text-sm font-bold">{name}</span>
           <span className="text-muted-foreground text-xs">{description}</span>

@@ -25,7 +25,7 @@ import { createTopicFacet } from "@langfuse/shared/topics/server";
 import { prisma, type SystemRole } from "@langfuse/shared/src/db";
 
 import mcpHandler from "@/src/pages/api/public/mcp";
-import { authenticator } from "@/src/features/apiKey/authenticator";
+import { authenticator } from "@/src/features/apiKeys/server/auth/authenticator";
 import { handleListProjects } from "@/src/features/mcp/server/projects/tools/listProjects";
 import { getEnabledTools } from "@/src/features/mcp/server/tools";
 import type { AuthorizedServerContext } from "@/src/features/mcp/types";

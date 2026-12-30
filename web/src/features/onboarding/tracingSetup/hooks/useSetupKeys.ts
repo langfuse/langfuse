@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 
-import { onboardingApiKeyCreateInput } from "@/src/features/apiKey/fns/onboardingApiKey";
+import { onboardingApiKeyCreateInput } from "@/src/features/apiKeys/fns/onboardingApiKey";
 import { showToast } from "@/src/features/notifications/showToast";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useProject } from "@/src/features/projects/hooks";
@@ -67,7 +67,7 @@ export function useSetupKeys(projectId: string): {
       createTrigger: trigger,
     });
     create
-      .mutateAsync({ scope: "PROJECT", orgId, ...input, expiresAt: null })
+      .mutateAsync({ scope: "PROJECT", ...input, expiresAt: null })
       .catch((error: unknown) => {
         reportNonTrpcError(error, "setup");
         showToast({

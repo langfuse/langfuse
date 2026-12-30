@@ -33,7 +33,6 @@ describe("createApiKey", () => {
       });
     const input = {
       scope: "PROJECT",
-      orgId,
       projectId,
       role: "VIEWER",
     } as const;
@@ -52,27 +51,19 @@ describe("createApiKey", () => {
     });
   });
 
-  it("rejects a project key whose project is outside the claimed organization", async () => {
-    const [{ orgId, projectId }, { orgId: otherOrgId }] = await Promise.all([
-      createOrg(),
-      createOrg(),
-    ]);
+  it("rejects a project key for a deleted project", async () => {
+    const { orgId, projectId } = await createOrg();
     const user = await createUser();
-    const ctx = memberContext(user.id, {
-      id: orgId,
-      role: "OWNER",
-      projects: [{ id: projectId, role: "OWNER" }],
+    const ctx = memberContext(user.id, ownerOf(orgId, projectId));
+    await prisma.project.update({
+      where: { id: projectId },
+      data: { deletedAt: new Date() },
     });
 
     await expect(
       createApiKey({
         ctx,
-        input: {
-          scope: "PROJECT",
-          orgId: otherOrgId,
-          projectId,
-          role: "VIEWER",
-        },
+        input: { scope: "PROJECT", projectId, role: "VIEWER" },
       }),
     ).rejects.toBeInstanceOf(LangfuseNotFoundError);
   });
@@ -156,22 +147,25 @@ describe("createApiKey", () => {
   it("requires organization:manageOwnership to grant an organization ownership role", async () => {
     const { orgId } = await createOrg();
     const user = await createUser();
-    const input = {
-      scope: "USER",
-      orgId,
-      userId: user.id,
-      role: "OWNER",
-    } as const;
+    const input = { scope: "ORGANIZATION", orgId, role: "OWNER" } as const;
 
     await expect(
       createApiKey({
-        ctx: memberContext(user.id, { id: orgId, role: "ADMIN" }),
+        ctx: memberContext(user.id, {
+          id: orgId,
+          role: "ADMIN",
+          plan: "cloud:team",
+        }),
         input,
       }),
     ).rejects.toBeInstanceOf(ForbiddenError);
     await expect(
       createApiKey({
-        ctx: memberContext(user.id, { id: orgId, role: "OWNER" }),
+        ctx: memberContext(user.id, {
+          id: orgId,
+          role: "OWNER",
+          plan: "cloud:team",
+        }),
         input,
       }),
     ).resolves.toMatchObject({ secretKey: expect.any(String) });
@@ -180,6 +174,7 @@ describe("createApiKey", () => {
   it.each([
     { scope: "PROJECT", role: "AI_GATEWAY_INFERENCE" },
     { scope: "USER", role: "LEGACY_ORGANIZATION_API_KEY" },
+    { scope: "USER", role: "OWNER" },
   ] as const)(
     "rejects the $role role on a $scope key without creating it",
     async ({ scope, role }) => {
@@ -230,7 +225,6 @@ describe("apiKeys.create", () => {
     await expect(
       caller.apiKeys.create({
         scope: "PROJECT",
-        orgId,
         projectId,
         role: "VIEWER",
         name: "expired",
@@ -309,7 +303,6 @@ describe("apiKeys.create", () => {
         ownerOf(orgId, projectId),
       ).apiKeys.create({
         scope: "PROJECT",
-        orgId,
         projectId,
         role,
         name: `${role} key`,

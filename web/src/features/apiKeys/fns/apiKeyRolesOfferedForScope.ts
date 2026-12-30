@@ -6,7 +6,7 @@ import { rolePermissionCount } from "@/src/features/rbac/components/RolePermissi
 
 /** apiKeyRolesOfferedForScope lists the roles the create dialog offers for a scope, most permissions first. */
 export function apiKeyRolesOfferedForScope(
-  scope: "project" | "organization",
+  scope: "project" | "organization" | "user",
 ): SystemRole[] {
   return withoutGatewayRole(
     getSystemRoles({ owner: scope, principal: "apiKey", legacy: false }),
