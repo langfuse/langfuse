@@ -455,7 +455,7 @@ headers, hop-by-hop headers and upstream framing are excluded.
 
 ## Budgets
 
-A key with budgets is checked before its request reaches the provider: when a budget's counted spend has reached its amount, the request fails with 429. A request for a model without a Langfuse price fails with 400, unless its provider reports billed cost, and a key whose counters cannot be read fails with 503. After the response, its cost is added to the counter of every budget of the key. The cost is the provider's billed cost when it reports one, else the usage priced as Langfuse prices the generation.
+A key with budgets is checked before its request reaches the provider: when a budget's counted spend has reached its amount, the request fails with 429. A request for a model without a Langfuse price fails with 400, unless its provider reports billed cost. A Responses request that asks for `background`, or that a virtual model target could turn into one, also fails with 400, because it answers before it has usage to charge. A key whose counters cannot be read fails with 503. After the response, its cost is added to the counter of every budget of the key. The cost is the provider's billed cost when it reports one, else the usage priced as Langfuse prices the generation.
 
 Web sends the budgets of the key, of its user and of its organization. A budget's counter is keyed by its id, so a user budget counts across the user's keys and an organization budget across every key of the organization.
 

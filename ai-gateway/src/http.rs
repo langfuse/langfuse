@@ -384,6 +384,9 @@ pub(crate) struct ParsedRequest {
     model_range: Range<usize>,
     stream_options: StreamOptions,
     streaming: bool,
+    /// Whether a Responses call may run in the background, answering before it
+    /// has usage. Anything but an absent, `null` or `false` member counts.
+    pub(crate) background: bool,
     /// Where the conversation members guardrails scan sit.
     pub(crate) scanned: ScannedMembers,
 }
@@ -400,6 +403,7 @@ struct Members<'a> {
     /// Kept raw so a non-boolean value is left for the provider to reject.
     stream: Seen<'a>,
     stream_options: Seen<'a>,
+    background: Seen<'a>,
     /// The members guardrails scan, in the order of `MembersSeed::scanned`.
     scanned: Vec<Seen<'a>>,
 }
@@ -462,6 +466,7 @@ impl<'de> serde::de::Visitor<'de> for MembersSeed {
             model: Seen::Absent,
             stream: Seen::Absent,
             stream_options: Seen::Absent,
+            background: Seen::Absent,
             scanned: vec![Seen::Absent; self.scanned.len()],
         };
         while let Some(key) = map.next_key::<std::borrow::Cow<'de, str>>()? {
@@ -472,6 +477,9 @@ impl<'de> serde::de::Visitor<'de> for MembersSeed {
                 "stream_options" => members.stream_options.record(value),
                 other if other.eq_ignore_ascii_case("stream_options") => {
                     members.stream_options = Seen::Duplicated;
+                }
+                other if other.eq_ignore_ascii_case("background") => {
+                    members.background.record(value);
                 }
                 _ => {}
             }
@@ -521,6 +529,12 @@ fn parse_request_body(
     } else {
         StreamOptions::Unchanged
     };
+    let background = api_format == ApiFormat::OpenAiResponses
+        && match members.background {
+            Seen::Absent => false,
+            Seen::Once(value) => !matches!(value.get(), "false" | "null"),
+            Seen::Duplicated => true,
+        };
     let mut scanned = ScannedMembers::new(seed.scanned);
     for (name, seen) in seed.scanned.iter().zip(members.scanned) {
         match seen {
@@ -540,6 +554,7 @@ fn parse_request_body(
         model_range,
         stream_options,
         streaming,
+        background,
         scanned,
     })
 }
@@ -774,6 +789,7 @@ impl InferenceHttpError {
                     R::SpendLimitExceeded(_) => "spend_limit_exceeded",
                     R::SpendLimitUnavailable => "spend_limit_unavailable",
                     R::SpendLimitUnpricedModel => "spend_limit_unpriced_model",
+                    R::SpendLimitBackgroundRequest => "spend_limit_background_request",
                     R::GuardrailBlocked(rejection) => rejection.error_code(),
                     R::Busy => "capacity",
                     R::ModelDiscoveryUnavailable => "model_discovery_unavailable",
@@ -1158,6 +1174,7 @@ fn classify_resolution(error: &ResolutionError) -> Classification {
         R::McpServerNotAllowed => MCP_SERVER_NOT_ALLOWED,
         R::McpServerNotFound => MCP_SERVER_NOT_FOUND,
         R::SpendLimitUnpricedModel => SPEND_LIMIT_UNPRICED_MODEL,
+        R::SpendLimitBackgroundRequest => SPEND_LIMIT_BACKGROUND_REQUEST,
         R::GuardrailBlocked(rejection) => (
             rejection.http_status(),
             "Request blocked by a guardrail",
@@ -1209,6 +1226,12 @@ const SPEND_LIMIT_UNPRICED_MODEL: Classification = (
     "A budget applies to this API key, and Langfuse has no price for this model. Add a model price in Langfuse to use the model with this key.",
     "invalid_request_error",
     "spend_limit_unpriced_model",
+);
+const SPEND_LIMIT_BACKGROUND_REQUEST: Classification = (
+    StatusCode::BAD_REQUEST,
+    "A budget applies to this API key, and the cost of a background response cannot be counted toward it. Send the request without `background`, or use a key without a budget.",
+    "invalid_request_error",
+    "spend_limit_background_request",
 );
 
 fn anthropic_error_type(status: StatusCode) -> &'static str {

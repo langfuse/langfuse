@@ -2,7 +2,8 @@
 //! for the current windows are checked against every limit; after the
 //! response, the request's cost is added to them. Requests are not reserved,
 //! so concurrent requests can overshoot a limit by what they cost. A request
-//! for a model Langfuse has no price for is rejected before it is forwarded; a
+//! for a model Langfuse has no price for, or for a background response, which
+//! answers before it has usage, is rejected before it is forwarded; a
 //! response that still adds nothing is counted in `gateway.spend.uncharged`;
 //! one that adds a cost is counted in `gateway.spend.usd`.
 //! Web is told when a limit is reached, so it can email the people it applies
@@ -29,8 +30,8 @@ use crate::{
     providers::usage::{UsageDetails, provider_usage, reports_billed_cost},
     redis_store::{GatewayRedis, Unavailable},
     resolution::{
-        ControlPlaneClient, ModelPricing, Provider, ResolutionError, ResolvedRequestContext,
-        SpendLimit, SpendLimitExceeded,
+        ApiFormat, ControlPlaneClient, ModelPricing, Provider, ResolutionError,
+        ResolvedRequestContext, SpendLimit, SpendLimitExceeded,
     },
 };
 use alert::{AlertThreshold, CountedLimit, SpendAlerts, TriggeredAlert, highest_reached_threshold};
@@ -120,10 +121,14 @@ impl SpendLimits {
         context: &ResolvedRequestContext,
         gateway_key: &str,
         request_id: &str,
+        background: bool,
     ) -> Result<Option<SpendRecording>, ResolutionError> {
         let limits = context.spend_limits();
         if limits.is_empty() {
             return Ok(None);
+        }
+        if may_run_in_background(context, background) {
+            return Err(ResolutionError::SpendLimitBackgroundRequest);
         }
         let model = model_with_prices(context.connection().provider(), context.pricing())
             .ok_or(ResolutionError::SpendLimitUnpricedModel)?;
@@ -182,6 +187,32 @@ impl SpendLimits {
             alerts,
         }))
     }
+}
+
+/// Whether any target could receive a background request, given whether the
+/// caller asked for one and what each target overrides or drops.
+fn may_run_in_background(context: &ResolvedRequestContext, requested: bool) -> bool {
+    if context.connection().api_format() != ApiFormat::OpenAiResponses {
+        return false;
+    }
+    let Some(plan) = context.routing_plan() else {
+        return requested;
+    };
+    plan.targets().any(|target| {
+        let Some(config) = &target.request_config else {
+            return requested;
+        };
+        if config.drop_params.iter().any(|key| key == "background") {
+            return false;
+        }
+        config
+            .override_params
+            .as_ref()
+            .and_then(|overrides| overrides.get("background"))
+            .map_or(requested, |value| {
+                !matches!(value, Value::Null | Value::Bool(false))
+            })
+    })
 }
 
 /// What each limit's scope has spent in its current window, and which alert
