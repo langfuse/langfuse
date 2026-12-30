@@ -24,5 +24,5 @@ The empty states of the Sessions and Users pages. Each page asks `useFeatureFact
 
 ## State ownership
 
-- Server data stays in tRPC: the page's own check every 10 seconds, and the tracing check without an interval.
+- Server data stays in tRPC: the page's own check polls every 10 seconds while healthy, fails quietly, stops polling on 401/403, and backs off on other errors; the tracing check runs without an interval.
 - Visit memory (one "viewed" per project, feature and state) lives in the store until a reload.

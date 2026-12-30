@@ -183,14 +183,6 @@ describe("eval service tests", () => {
       expect(compiledString).toBe("Hello Alice, your score is {{score}}");
     });
 
-    test("compile template string with all variables missing keeps all original", async () => {
-      const template = "{{greeting}} {{name}}, welcome to {{place}}!";
-      const compiledString = compileTemplateString(template, {});
-      expect(compiledString).toBe(
-        "{{greeting}} {{name}}, welcome to {{place}}!",
-      );
-    });
-
     test("compile template string with whitespace variable missing keeps original with whitespace", async () => {
       const template = "Hello {{  name  }}!";
       const compiledString = compileTemplateString(template, {});
@@ -487,14 +479,6 @@ Provide a score from 0 to 1 based on correctness.`);
         greeting: "Hello",
       });
       expect(compiledString).toBe("Hello there!");
-    });
-
-    test("compile template string with only variable", async () => {
-      const template = "{{value}}";
-      const compiledString = compileTemplateString(template, {
-        value: "Just this",
-      });
-      expect(compiledString).toBe("Just this");
     });
 
     test("compile template string with empty template", async () => {

@@ -14,12 +14,13 @@ import {
   scheduleEvals,
 } from "../evaluation/scheduleEvals";
 import { isDispatchSampled } from "../evaluation/deterministicSampling";
-import { resolveTraceDispatchSamplingRate } from "../traceDispatch/traceDispatchSampling";
+import { resolveTraceDispatchSamplingRate } from "../eventsDispatch/trace/sampling";
+import { isSessionExperimentProject } from "../eventsDispatch/session/experiment";
 import {
   isSessionDispatchSampled,
   resolveSessionDispatchSamplingRate,
   sessionDispatchActivity,
-} from "../sessionDispatch/sessionDispatchSampling";
+} from "../eventsDispatch/session/sampling";
 import {
   createDirectOtelMediaTargets,
   processOtelEventMedia,
@@ -104,12 +105,13 @@ export async function processOtelEvents({
     shouldWriteToEventsTable && isEventsDispatchEnabled()
       ? await resolveSessionDispatchSamplingRate(projectId)
       : 0;
-  const includeSessionTranscriptRules = eventInputs.some(({ sessionId }) =>
+  const hasSampledSession = eventInputs.some(({ sessionId }) =>
     isSessionDispatchSampled(sessionId, sessionDispatchSamplingRate),
   );
   const rules = await fetchEvalRules(projectId, {
     includeTraceTranscriptRules,
-    includeSessionTranscriptRules,
+    includeSessionTranscriptRules:
+      hasSampledSession && !isSessionExperimentProject(projectId),
   }).catch((error) => {
     traceException(error);
     logger.warn(`Failed to fetch eval rules for project ${projectId}`, error);
@@ -122,7 +124,7 @@ export async function processOtelEvents({
   const needsScheduler =
     rules.observationRules.length > 0 ||
     includeTraceTranscriptRules ||
-    includeSessionTranscriptRules;
+    hasSampledSession;
 
   // Early exit if no processing needed
   if (!needsScheduler && !shouldWriteToEventsTable) {

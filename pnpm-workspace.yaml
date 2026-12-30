@@ -64,6 +64,8 @@ minimumReleaseAgeExclude:
   - axios@1.22.0
   # CVE-2026-133937: grammar ReDoS fixes in 11.13.0.
   - highlight.js@11.13.0
+  # Strict address parsing and SMTP connection URL fixes.
+  - nodemailer@11.4.1
 # Drop exceptions for versions no longer in the lockfile during writable installs.
 minimumReleaseAgeExcludePrune: true
 # Reject recent releases whose publishing trust is weaker than earlier versions.
@@ -199,11 +201,11 @@ overrides:
   # CVE-2026-144616: combineURLs SSRF via backslash/tab-prefixed paths, fixed
   # in 1.22.0.
   axios: 1.22.0
-  # CVE-2026-101916 (certificate validation) and CVE-2026-101915 (sensitive
-  # data in server errors), fixed in 1.14.5. The OpenTelemetry gRPC exporters,
-  # @a2a-js/sdk and dockerode all declare ^1 ranges the vulnerable 1.14.4
-  # already satisfies, so only an override moves it.
-  "@grpc/grpc-js": 1.14.5
+  # CVE-2026-101916 (certificate validation), fixed in 1.14.5, and
+  # CVE-2026-101915 (sensitive data in server errors), fully fixed in 1.14.6.
+  # The OpenTelemetry gRPC exporters, @a2a-js/sdk and dockerode all declare ^1
+  # ranges the vulnerable 1.14.5 already satisfies, so only an override moves it.
+  "@grpc/grpc-js": 1.14.6
   # CVE-2026-106444/-106445/-106446: code injection and script-tag escaping
   # fixes land in 4.7.10. eslint-plugin-boundaries and @boundaries/elements
   # both pin handlebars to exactly 4.7.9, including at their latest releases,
@@ -219,11 +221,9 @@ overrides:
   # CVE-2026-141514 (__proto__ options poison the shared matcher cache) is
   # fixed in 11.0.10.
   "minimatch@10": 11.0.10
-  # next-auth 4.24.x caps its optional nodemailer peer at ^7 but contains no
-  # nodemailer imports (we pass a custom sendVerificationRequest); without this
-  # pnpm auto-installs a second, unused nodemailer@7 instance for web.
-  # Remove once next-auth allows nodemailer ^10.
-  "next-auth>nodemailer": "^10.6.3"
+  # NextAuth's email provider loads Nodemailer even with our custom
+  # sendVerificationRequest. Share one copy until its ^7 peer allows v11.
+  "next-auth>nodemailer": "^11.4.1"
   # CVE-2026-121707: Schema.TemplateLiteral ReDoS, fixed in 3.22.1.
   # @prisma/config pins effect to exactly 3.21.0 (3.20.0 at its latest 7.x
   # release), so only an override moves it within the same major.

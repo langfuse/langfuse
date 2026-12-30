@@ -1,0 +1,35 @@
+import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { api, shouldRetryResourceQuery } from "@/src/utils/api";
+
+/** The rules an evaluator is linked to, newest link first. */
+export function useLinkedRules({
+  projectId,
+  evaluatorId,
+}: {
+  projectId: string;
+  evaluatorId: string;
+}) {
+  const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
+  const canReadRules = useHasProjectAccess({
+    projectId,
+    scope: "evaluationRule:read",
+  });
+  const enabled = Boolean(
+    projectId && evaluatorId && traceEvalsAvailable && canReadRules,
+  );
+  const assignments = api.evalsV2.rules.listRulesForEvaluator.useQuery(
+    { projectId, evaluatorId },
+    {
+      enabled,
+      retry: shouldRetryResourceQuery,
+      meta: { silentAllErrors: true },
+    },
+  );
+
+  return {
+    isPending: enabled && assignments.isPending,
+    linkedRules:
+      assignments.data?.map(({ evaluationRule }) => evaluationRule) ?? [],
+  };
+}

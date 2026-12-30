@@ -176,6 +176,13 @@ const EnvSchema = z.object({
     .positive()
     .max(1_000)
     .default(120),
+  // Load experiment: the share of sessions that projects off the session evals allowlist
+  // record, read and assemble, without storing a transcript or running an eval. 0 is off.
+  LANGFUSE_EVENTS_DISPATCH_SESSION_SAMPLING_RATE_EXPERIMENTAL: z.coerce
+    .number()
+    .min(0)
+    .max(1)
+    .default(0),
   QUEUE_CONSUMER_TOPICS_TRACE_QUEUE_IS_ENABLED: z
     .enum(["true", "false"])
     .default("true"),
@@ -357,6 +364,7 @@ const EnvSchema = z.object({
   LANGFUSE_IN_APP_AGENT_RETENTION_CLEANER_ENABLED: z
     .enum(["true", "false"])
     .default("true"),
+  LANGFUSE_OAUTH_CLEANER_ENABLED: z.enum(["true", "false"]).default("true"),
   // Opt in to the AI-features project's production skills with this tag.
   LANGFUSE_IN_APP_AGENT_SKILLS_TAG: z.string().trim().min(1).optional(),
   // Docs MCP server for the in-app agent.
@@ -457,9 +465,6 @@ const EnvSchema = z.object({
     .enum(["true", "false"])
     .default("true"),
   QUEUE_CONSUMER_DATA_RETENTION_QUEUE_IS_ENABLED: z
-    .enum(["true", "false"])
-    .default("true"),
-  QUEUE_CONSUMER_OAUTH_CLEANUP_QUEUE_IS_ENABLED: z
     .enum(["true", "false"])
     .default("true"),
   QUEUE_CONSUMER_DEAD_LETTER_RETRY_QUEUE_IS_ENABLED: z

@@ -28,7 +28,6 @@ import { WorkerManager } from "./queues/workerManager";
 import {
   CoreDataS3ExportQueue,
   DataRetentionQueue,
-  OAuthCleanupQueue,
   PostHogIntegrationQueue,
   MixpanelIntegrationQueue,
   QueueName,
@@ -66,12 +65,15 @@ import { ClickhouseReadSkipCache } from "./utils/clickhouseReadSkipCache";
 import { experimentCreateQueueProcessor } from "./queues/experimentQueue";
 import { traceDeleteProcessor } from "./queues/traceDelete";
 import { topicsTraceQueueProcessorBuilder } from "./queues/topicsTraceQueue";
-import { eventsDispatchQueueProcessor } from "./queues/eventsDispatchQueue";
-import { TraceDispatcher } from "./features/traceDispatch/traceDispatcher";
-import { TraceDispatchMetricsRunner } from "./features/traceDispatch/TraceDispatchMetricsRunner";
-import { SessionDispatcher } from "./features/sessionDispatch/sessionDispatcher";
-import { SessionDispatchMetricsRunner } from "./features/sessionDispatch/SessionDispatchMetricsRunner";
-import { isSessionDispatchEnabled } from "./features/sessionDispatch/config";
+import {
+  eventsDispatchQueueMetricTags,
+  eventsDispatchQueueProcessor,
+} from "./queues/eventsDispatchQueue";
+import { TraceDispatcher } from "./features/eventsDispatch/trace/dispatcher";
+import { TraceDispatchMetricsRunner } from "./features/eventsDispatch/trace/metricsRunner";
+import { SessionDispatcher } from "./features/eventsDispatch/session/dispatcher";
+import { SessionDispatchMetricsRunner } from "./features/eventsDispatch/session/metricsRunner";
+import { isSessionDispatchEnabled } from "./features/eventsDispatch/session/config";
 import { projectDeleteProcessor } from "./queues/projectDelete";
 import {
   postHogIntegrationProcessingProcessor,
@@ -91,7 +93,6 @@ import {
   dataRetentionProcessingProcessor,
   dataRetentionProcessor,
 } from "./queues/dataRetentionQueue";
-import { oauthCleanupProcessor } from "./queues/oauthCleanupQueue";
 import { batchActionQueueProcessor } from "./queues/batchActionQueue";
 import { scoreDeleteProcessor } from "./queues/scoreDelete";
 import { DlqRetryService } from "./services/dlq/dlqRetryService";
@@ -111,6 +112,7 @@ import {
 } from "./features/batch-data-retention-cleaner";
 import { MediaRetentionCleaner } from "./features/media-retention-cleaner";
 import { InAppAgentRetentionCleaner } from "./features/in-app-agent-retention-cleaner";
+import { OAuthCleaner } from "./features/oauth-cleanup";
 import { BatchTraceDeletionCleaner } from "./features/batch-trace-deletion-cleaner";
 import { BatchProjectMediaCleaner } from "./features/batch-project-media-cleaner";
 import { BatchProjectBlobCleaner } from "./features/batch-project-blob-cleaner";
@@ -180,7 +182,10 @@ if (eventsDispatchConsumerEnabled) {
   WorkerManager.register(
     QueueName.EventsDispatch,
     eventsDispatchQueueProcessor,
-    { concurrency: eventsDispatchConfig.consumerConcurrency },
+    {
+      concurrency: eventsDispatchConfig.consumerConcurrency,
+      metricTags: eventsDispatchQueueMetricTags,
+    },
   );
 }
 
@@ -190,7 +195,7 @@ if (eventsDispatchConsumerEnabled) {
   traceDispatchMetricsRunner.start();
 }
 
-// Session batches go to the same queue; the dispatcher waits for an allowlisted project.
+// Session batches go to the same queue; the dispatcher waits for an allowlisted project or the load experiment.
 export let sessionDispatcher: SessionDispatcher | null = null;
 export let sessionDispatchMetricsRunner: SessionDispatchMetricsRunner | null =
   null;
@@ -718,15 +723,6 @@ if (env.QUEUE_CONSUMER_BLOB_STORAGE_INTEGRATION_QUEUE_IS_ENABLED === "true") {
   );
 }
 
-if (env.QUEUE_CONSUMER_OAUTH_CLEANUP_QUEUE_IS_ENABLED === "true") {
-  // Instantiate the queue to trigger scheduled jobs
-  OAuthCleanupQueue.getInstance();
-
-  WorkerManager.register(QueueName.OAuthCleanupQueue, oauthCleanupProcessor, {
-    concurrency: 1,
-  });
-}
-
 if (env.QUEUE_CONSUMER_DATA_RETENTION_QUEUE_IS_ENABLED === "true") {
   // Instantiate the queue to trigger scheduled jobs
   DataRetentionQueue.getInstance();
@@ -848,6 +844,14 @@ export let inAppAgentRetentionCleaner: InAppAgentRetentionCleaner | null = null;
 if (env.LANGFUSE_IN_APP_AGENT_RETENTION_CLEANER_ENABLED === "true") {
   inAppAgentRetentionCleaner = new InAppAgentRetentionCleaner();
   inAppAgentRetentionCleaner.start();
+}
+
+// Runs whether or not the OAuth server is on, so rows left from when it was
+// on still expire.
+export let oauthCleaner: OAuthCleaner | null = null;
+if (env.LANGFUSE_OAUTH_CLEANER_ENABLED === "true") {
+  oauthCleaner = new OAuthCleaner();
+  oauthCleaner.start();
 }
 
 // Media retention cleaner for media files and blob storage

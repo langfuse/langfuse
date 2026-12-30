@@ -155,6 +155,7 @@ export const TablePeekViewTraceDetail = (
               truncatedAtObservations={trace.truncatedAtObservations}
               isPlaceholderData={trace.isPlaceholderData}
               rootIOStatus={trace.rootIOStatus}
+              errorState={trace.errorState}
               header={{
                 variant: "peek",
                 headerProps: {

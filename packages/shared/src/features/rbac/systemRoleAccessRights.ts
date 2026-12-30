@@ -191,6 +191,7 @@ export const systemRoleAccessRights: Record<SystemRole, SystemRoleDefinition> =
           "project:read",
           "prompts:read",
           "skills:read",
+          "objects:publish",
         ]),
       ],
       tags: ["principal:apiKey", "owner:organization", "owner:project"],
