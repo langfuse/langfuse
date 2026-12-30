@@ -219,10 +219,12 @@ export const TraceLogView = ({
       : flattenTreeOrder(roots);
   }, [roots, logViewMode]);
 
-  // Apply search filter
+  // The raw JSON view has no search box. Keep the query for the table.
   const flatItems = useMemo(() => {
-    return filterBySearch(allItems, searchQuery);
-  }, [allItems, searchQuery]);
+    return currentView === "json"
+      ? allItems
+      : filterBySearch(allItems, searchQuery);
+  }, [allItems, currentView, searchQuery]);
 
   // Tree style: flat for chronological, use preference for tree-order
   const treeStyle = logViewMode === "chronological" ? "flat" : logViewTreeStyle;
