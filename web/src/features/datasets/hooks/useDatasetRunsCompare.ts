@@ -52,7 +52,13 @@ export function useDatasetRunsCompare(projectId: string, datasetId: string) {
         value: run.name,
       })) ?? [];
 
-    return [...apiRuns, ...localRuns];
+    if (localRuns.length === 0) return apiRuns;
+
+    const savedRunIds = new Set(apiRuns.map((run) => run.key));
+    return [
+      ...apiRuns,
+      ...localRuns.filter((run) => !savedRunIds.has(run.key)),
+    ];
   }, [runsData.data, localRuns]);
 
   return {
