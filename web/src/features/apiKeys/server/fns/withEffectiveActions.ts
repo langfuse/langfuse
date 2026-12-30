@@ -12,8 +12,8 @@ import { type ServerContext } from "@/src/features/context/server";
 import { authorize } from "@/src/features/rbac/authorize";
 import { type Policy } from "@/src/features/rbac/types";
 
-/** withOwnerActions adds to each user key the actions of its role that its owner holds in the org, so the table can show how the owner caps it */
-export async function withOwnerActions<T extends OwnedApiKey>({
+/** withEffectiveActions adds to each user key the actions of its role that its owner holds in the org, so the table can show how the owner caps it */
+export async function withEffectiveActions<T extends OwnedApiKey>({
   ctx,
   orgId,
   apiKeys,
@@ -21,10 +21,10 @@ export async function withOwnerActions<T extends OwnedApiKey>({
   ctx: ServerContext;
   orgId: string;
   apiKeys: T[];
-}): Promise<(T & { ownerActions: Action[] | null })[]> {
+}): Promise<(T & { effectiveActions: Action[] | null })[]> {
   const ownerIds = userKeyOwnerIds(apiKeys);
   if (ownerIds.length === 0)
-    return apiKeys.map((apiKey) => ({ ...apiKey, ownerActions: null }));
+    return apiKeys.map((apiKey) => ({ ...apiKey, effectiveActions: null }));
 
   const [policiesByOwner, projectIds] = await Promise.all([
     ownerPolicies(ctx, ownerIds),
@@ -33,7 +33,7 @@ export async function withOwnerActions<T extends OwnedApiKey>({
   const holder = { orgId, projectIds, policiesByOwner };
   return apiKeys.map((apiKey) => ({
     ...apiKey,
-    ownerActions: ownerActionsOf(apiKey, holder),
+    effectiveActions: effectiveActionsOf(apiKey, holder),
   }));
 }
 
@@ -71,8 +71,8 @@ async function orgProjectIds(
   return projects.map(({ id }) => id);
 }
 
-/** ownerActionsOf is the role's actions the key's owner holds, empty once the owner is gone, and null for keys without an owner */
-function ownerActionsOf(
+/** effectiveActionsOf is the role's actions the key's owner holds, empty once the owner is gone, and null for keys without an owner */
+function effectiveActionsOf(
   apiKey: OwnedApiKey,
   holder: OwnerHolder,
 ): Action[] | null {
