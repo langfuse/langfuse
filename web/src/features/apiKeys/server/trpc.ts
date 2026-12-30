@@ -1,5 +1,5 @@
 import {
-  CreateApiKeySchema,
+  CreateApiKeyInputSchema,
   createApiKey,
 } from "@/src/features/apiKeys/server/createApiKey";
 import {
@@ -28,7 +28,7 @@ import {
 /** apiKeysRouter manages the organization's user, project, and organization api keys */
 export const apiKeysRouter = createTRPCRouter({
   create: authenticatedProcedure
-    .input(CreateApiKeySchema)
+    .input(CreateApiKeyInputSchema)
     .mutation(createApiKey),
   delete: authenticatedProcedure
     .input(DeleteApiKeySchema)
