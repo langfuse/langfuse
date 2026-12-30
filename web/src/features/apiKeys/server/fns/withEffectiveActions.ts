@@ -21,18 +21,17 @@ export async function withEffectiveActions<T extends OwnedApiKey>({
   ctx: ServerContext;
   orgId: string;
   apiKeys: T[];
-}): Promise<(T & { effectiveActions: Action[] | null })[]> {
+}): Promise<(T & { effectiveActions?: Action[] })[]> {
   const userIds = apiKeys
     .filter((apiKey) => apiKey.scope === "USER")
     .flatMap((apiKey) => apiKey.user?.id ?? []);
-  if (userIds.length === 0)
-    return apiKeys.map((apiKey) => ({ ...apiKey, effectiveActions: null }));
+  if (userIds.length === 0) return apiKeys;
 
-  const [policiesByOwner, projectIds] = await Promise.all([
+  const [policiesByUser, projectIds] = await Promise.all([
     getPoliciesForUsers(ctx, userIds),
     getProjectsForOrg(ctx, orgId),
   ]);
-  const holder = { orgId, projectIds, policiesByOwner };
+  const holder = { orgId, projectIds, policiesByUser };
   return apiKeys.map((apiKey) => ({
     ...apiKey,
     effectiveActions: effectiveActionsOf(apiKey, holder),
@@ -51,13 +50,13 @@ async function getProjectsForOrg(
   return projects.map(({ id }) => id);
 }
 
-/** effectiveActionsOf is the role's actions the key's owner holds, empty once the owner is gone, and null for keys without an owner */
+/** effectiveActionsOf is the role's actions the key's owner holds, empty once the owner is gone, and undefined for keys without an owner */
 function effectiveActionsOf(
   apiKey: OwnedApiKey,
   holder: OwnerHolder,
-): Action[] | null {
-  if (apiKey.scope !== "USER" || !apiKey.role) return null;
-  const policies = apiKey.user && holder.policiesByOwner.get(apiKey.user.id);
+): Action[] | undefined {
+  if (apiKey.scope !== "USER" || !apiKey.role) return undefined;
+  const policies = apiKey.user && holder.policiesByUser.get(apiKey.user.id);
   if (!policies) return [];
   const projectIds = candidateProjectIds(policies, holder.projectIds);
   return roleActions(apiKey.role).filter((action) =>
@@ -113,5 +112,5 @@ type OwnedApiKey = {
 type OwnerHolder = {
   orgId: string;
   projectIds: string[];
-  policiesByOwner: Map<string, Policy[]>;
+  policiesByUser: Map<string, Policy[]>;
 };
