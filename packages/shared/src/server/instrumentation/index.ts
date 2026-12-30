@@ -327,9 +327,9 @@ export const flushMetricsToCloudWatch = () => {
 // CloudWatch metric name (excluding CW_UNFLATTENED_TAGS). Other metrics are
 // unaffected.
 const CW_TAG_FLATTENED_SUFFIXES = [".depth", ".rate", ".dlq_oldest_age"];
-// "reason" and "attempt" are Datadog-only breakdowns; flattening them would
-// rename existing CloudWatch series.
-const CW_UNFLATTENED_TAGS = new Set(["unit", "reason", "attempt"]);
+// "reason", "attempt" and "job_type" are Datadog-only breakdowns; flattening
+// them would rename existing CloudWatch series.
+const CW_UNFLATTENED_TAGS = new Set(["unit", "reason", "attempt", "job_type"]);
 
 function buildCloudWatchKey(
   stat: string,

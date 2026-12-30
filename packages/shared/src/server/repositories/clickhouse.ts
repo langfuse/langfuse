@@ -175,14 +175,18 @@ export const BOUNDED_READ_CLICKHOUSE_SETTINGS: ClickHouseSettings = {
   sort_overflow_mode: "throw",
 };
 
-/** `queryClickhouseAst` options for a read under `BOUNDED_READ_CLICKHOUSE_SETTINGS` on the read-only events service. */
+/**
+ * `queryClickhouseAst` options for a read under
+ * `BOUNDED_READ_CLICKHOUSE_SETTINGS` on the read-only events service.
+ * `queryClickhouseAst` derives the request timeout from their
+ * `max_execution_time`.
+ */
 export function boundedReadOptions(projectId: string, route: string) {
   return {
     projectId,
     preferredClickhouseService: "EventsReadOnly" as const,
     tags: { route },
     clickhouseSettings: BOUNDED_READ_CLICKHOUSE_SETTINGS,
-    clickhouseConfigs: { request_timeout: 45_000 },
   };
 }
 

@@ -6,8 +6,8 @@ import fc, { type Arbitrary } from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import { MediaAssociationOrigin } from "@langfuse/shared";
 import * as dispatchConfig from "../features/eventsDispatch/config";
-import * as traceSampling from "../features/traceDispatch/traceDispatchSampling";
-import type { TraceSpanActivity } from "../features/traceDispatch/traceRuleRecording";
+import * as traceSampling from "../features/eventsDispatch/trace/sampling";
+import type { TraceSpanActivity } from "../features/eventsDispatch/trace/recording";
 import {
   expectRawNativeParity,
   type OtelReplayResult,

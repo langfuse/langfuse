@@ -63,10 +63,7 @@ CREATE TABLE "oauth_flow_state" (
 CREATE UNIQUE INDEX "oauth_clients_client_id_key" ON "oauth_clients"("client_id");
 
 -- CreateIndex
-CREATE INDEX "oauth_grants_org_membership_id_idx" ON "oauth_grants"("org_membership_id");
-
--- CreateIndex
-CREATE INDEX "oauth_grants_client_id_idx" ON "oauth_grants"("client_id");
+CREATE INDEX "oauth_grants_org_membership_id_client_id_idx" ON "oauth_grants"("org_membership_id", "client_id");
 
 -- CreateIndex
 CREATE INDEX "oauth_grants_expires_at_idx" ON "oauth_grants"("expires_at");

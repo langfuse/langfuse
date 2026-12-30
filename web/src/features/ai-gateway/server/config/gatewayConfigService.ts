@@ -42,6 +42,14 @@ export class GatewayConfigService {
     return (await this.repository.getConfigWritingToProject(params)) !== null;
   }
 
+  /** isDefaultIngestionProject reports whether the gateway config references the project, regardless of ingestion mode. */
+  async isDefaultIngestionProject(params: {
+    organizationId: string;
+    projectId: string;
+  }) {
+    return (await this.repository.getConfigLinkedToProject(params)) !== null;
+  }
+
   /**
    * clearIngestionProject unlinks a project from the gateway, which turns the
    * gateway off until another ingestion project is selected. It returns

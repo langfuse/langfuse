@@ -3,12 +3,14 @@
  */
 import {
   ValueNode,
+  expressionBuilder,
   type Expression,
   type ExpressionBuilder,
   type SelectQueryBuilder,
+  type SqlBool,
   type StringReference,
 } from "kysely";
-import { type TimeWindow } from "../../../query-ast/timeWindow";
+import { type ParsedTimeWindow } from "../../../query-ast/timeWindow";
 import { QueryCompileError } from "../errors";
 import {
   type OperationNodeSource,
@@ -16,7 +18,7 @@ import {
   binaryOperation,
   functionCall,
 } from "./builders";
-import { literal } from "./values";
+import { literal, utcDateTime } from "./values";
 
 type DateDiffUnit = "millisecond" | "second" | "minute" | "hour" | "day";
 
@@ -161,14 +163,11 @@ type DateColumn<DB, TB extends keyof DB> = (
   eb: ExpressionBuilder<DB, TB>,
 ) => Expression<Date | null>;
 
-/**
- * How a range treats `to`: `"exclusive"` (`< to`, the default) or
- * `"inclusive"` (`<= to`). Prefer the default: with `"inclusive"`, a row at
- * exactly `to` falls in this window and in the next one starting at `to`, so
- * adjacent windows count it twice. Use it only to keep the result of an
- * existing read that already ends with `<= to`.
- */
-type RangeEndOption = { end?: "exclusive" | "inclusive" };
+/** The operator {@link within} closes the range with, per window end. */
+const WITHIN_END_OPERATORS = {
+  exclusive: "<",
+  inclusive: "<=",
+} as const satisfies Record<ParsedTimeWindow["end"], string>;
 
 /**
  * `ref` as a column callback for `$call` helpers: `column("e.start_time")` is
@@ -188,25 +187,46 @@ export function column<
  *
  *     and e.start_time >= {from} and e.start_time < {to}
  *
- * Half-open, so adjacent windows never share a row; `{ end: "inclusive" }`
- * emits `<= {to}` and is discouraged ({@link RangeEndOption}). The binds take the column's type when `column` is one.
- * A `DateTime` column (whole seconds, as `billable_events.ingested_at`) needs
- * a window on whole seconds: the compiler throws `QueryCompileError` for any
- * other. A read with only a lower bound writes `.where(col, ">=", from)`
- * by hand.
+ * - **End:** the window decides it. A `TimeWindow` is half-open
+ *   (`< {to}`), so adjacent windows never share a row. An
+ *   `InclusiveTimeWindow` emits `<= {to}`, so a row at exactly `to` falls in
+ *   this window and the next; use it only to keep a read that already ends
+ *   with `<= to`.
+ * - **Binds:** both bounds as {@link utcDateTime} (`DateTime64(3, 'UTC')`).
+ *   Langfuse requires ClickHouse to run in UTC, where this selects the same
+ *   rows as binding the column's own type.
+ * - **One bound only:** write `.where(col, ">=", from)` by hand.
+ * - **Outside a builder:** {@link withinConditions} gives the two conjuncts.
  */
 export function within<DB, TB extends keyof DB>(
   column: DateColumn<DB, TB>,
-  window: TimeWindow,
-  { end = "exclusive" }: RangeEndOption = {},
+  window: ParsedTimeWindow,
 ) {
   return <O>(
     qb: SelectQueryBuilder<DB, TB, O>,
-  ): SelectQueryBuilder<DB, TB, O> =>
+  ): SelectQueryBuilder<DB, TB, O> => {
+    const [lower, upper] = withinConditions(
+      expressionBuilder(qb),
+      column,
+      window,
+    );
     // Two `where` calls, so each bound is its own conjunct.
-    qb
-      .where((eb) => eb(column(eb), ">=", window.from))
-      .where((eb) =>
-        eb(column(eb), end === "inclusive" ? "<=" : "<", window.to),
-      );
+    return qb.where(lower).where(upper);
+  };
+}
+
+/**
+ * The two conjuncts {@link within} adds, `[column >= {from}, column < {to}]`
+ * (`<=` for an `InclusiveTimeWindow`), for a read that collects its WHERE
+ * conditions as expressions instead of `where` steps.
+ */
+export function withinConditions<DB, TB extends keyof DB>(
+  eb: ExpressionBuilder<DB, TB>,
+  column: DateColumn<DB, TB>,
+  window: ParsedTimeWindow,
+): [Expression<SqlBool>, Expression<SqlBool>] {
+  return [
+    eb(column(eb), ">=", utcDateTime(window.from)),
+    eb(column(eb), WITHIN_END_OPERATORS[window.end], utcDateTime(window.to)),
+  ];
 }

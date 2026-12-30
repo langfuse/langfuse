@@ -128,11 +128,7 @@ describe("tableColumnsToSqlFilter empty array selections", () => {
 
 describe("tableColumnsToSqlFilter dataset item status", () => {
   const build = (filter: FilterState[number]) =>
-    tableColumnsToSqlFilter(
-      [filter],
-      datasetItemsFilterCols,
-      "dataset_item_events",
-    );
+    tableColumnsToSqlFilter([filter], datasetItemsFilterCols, "dataset_items");
 
   it.each([
     ["any of", "IN"],

@@ -25,6 +25,7 @@ import type {
   RuleEvaluatorOption,
 } from "@/src/features/evals/v2/types/rules";
 import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
+import { useSaveRuleIdleTime } from "@/src/features/evals/v2/hooks/useSaveRuleIdleTime";
 import { useTargetMismatchCapture } from "@/src/features/evals/v2/hooks/useTargetMismatchCapture";
 import { api } from "@/src/utils/api";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
@@ -169,8 +170,15 @@ export function CreateRuleDialogContent({
       onError: (error) => trpcErrorToast(error, "evaluator_rule.create"),
     });
 
+  const {
+    saveIdleTime,
+    isPending: idleTimePending,
+    error: idleTimeError,
+  } = useSaveRuleIdleTime(projectId);
+
   const create = async () => {
     const draft = ruleSetupStore.getState();
+    await saveIdleTime(draft);
     const ruleInput = {
       projectId,
       name: draft.name.trim(),
@@ -294,10 +302,12 @@ export function CreateRuleDialogContent({
             />
           </DialogBody>
           <RuleDialogFooter
+            saveError={idleTimeError}
             mutationPending={
               createRule.isPending ||
               createTraceTranscriptRule.isPending ||
-              createSessionTranscriptRule.isPending
+              createSessionTranscriptRule.isPending ||
+              idleTimePending
             }
             nameGenerationPending={suggestName.isPending}
             isEditing={false}

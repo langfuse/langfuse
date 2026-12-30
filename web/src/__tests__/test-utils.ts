@@ -33,7 +33,6 @@ const getQueues = () => {
 
   const listOfQueuesToIgnore = [
     QueueName.DataRetentionQueue,
-    QueueName.OAuthCleanupQueue,
     QueueName.BlobStorageIntegrationQueue,
     QueueName.DeadLetterRetryQueue,
     QueueName.PostHogIntegrationQueue,

@@ -50,7 +50,7 @@ const tableNameToTimeFilterColumn: Record<BatchTableNames, string> = {
   events: "startTime",
   datasets: "createdAt",
   dataset_run_items: "createdAt",
-  dataset_items: "createdAt", // TODO: flip to validFrom once we write in new format
+  dataset_items: "validFrom",
   audit_logs: "createdAt",
 };
 const tableNameToTimeFilterColumnCh: Record<BatchTableNames, string> = {
@@ -61,7 +61,7 @@ const tableNameToTimeFilterColumnCh: Record<BatchTableNames, string> = {
   events: "startTime",
   datasets: "createdAt",
   dataset_run_items: "createdAt",
-  dataset_items: "createdAt",
+  dataset_items: "validFrom",
   audit_logs: "createdAt",
 };
 const isGenerationTimestampFilter = (
