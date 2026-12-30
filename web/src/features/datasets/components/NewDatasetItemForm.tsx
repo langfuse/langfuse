@@ -123,6 +123,7 @@ type NewDatasetItemFormProps = {
   onFormSuccess?: () => void;
   onPendingChange?: (pending: boolean) => void;
   currentDatasetId?: string;
+  fromTraceContext?: boolean;
 };
 
 const schemaFields = ["input", "expectedOutput"] as const;
@@ -325,9 +326,7 @@ function InitializedNewDatasetItemForm({
 
   const hasInitialValues = hasSourceValues(props);
   const hasPrefilledOutput =
-    props.traceId !== undefined &&
-    props.output !== undefined &&
-    props.currentDatasetId === undefined;
+    props.fromTraceContext === true && props.output !== undefined;
 
   // Track if fields have been touched or modified
   const { touchedFields, dirtyFields } = form.formState;
