@@ -4,6 +4,7 @@ import {
   addSecureOutboundConnectionValidation,
   isIPAddress,
   logger,
+  recordIncrement,
   type RequestInitWithDispatcher,
   validateOutboundResolvedIp,
 } from "@langfuse/shared/src/server";
@@ -119,23 +120,56 @@ async function fetchClientMetadataDocument(
   url: string | URL | Request,
   { dispatcher: _dispatcher, ...options }: RequestInitWithDispatcher = {},
 ): Promise<Response> {
-  const { hostname } = new URL(url instanceof Request ? url.url : url);
-  if (isIPAddress(hostname)) {
-    validateOutboundResolvedIp({
-      hostname,
-      ip: hostname,
-      whitelist: { hosts: [], ips: [], ip_ranges: [] },
-      logContext: CLIENT_DOCUMENT_LOG_CONTEXT,
+  const documentUrl = new URL(url instanceof Request ? url.url : url);
+  const count = (outcome: string) =>
+    recordIncrement("langfuse.oauth.client_metadata_fetch", 1, {
+      outcome,
+      client: clientMetricTag(documentUrl.href),
     });
+  try {
+    if (isIPAddress(documentUrl.hostname)) {
+      validateOutboundResolvedIp({
+        hostname: documentUrl.hostname,
+        ip: documentUrl.hostname,
+        whitelist: { hosts: [], ips: [], ip_ranges: [] },
+        logContext: CLIENT_DOCUMENT_LOG_CONTEXT,
+      });
+    }
+    // A redirect could lead past the check above; the draft forbids following one.
+    const response = await fetch(
+      url,
+      addSecureOutboundConnectionValidation(
+        { ...options, redirect: "error" },
+        { logContext: CLIENT_DOCUMENT_LOG_CONTEXT },
+      ),
+    );
+    count(response.ok ? "ok" : `http_${response.status}`);
+    return response;
+  } catch (error) {
+    count("failed");
+    throw error;
   }
-  // A redirect could lead past the check above; the draft forbids following one.
-  return fetch(
-    url,
-    addSecureOutboundConnectionValidation(
-      { ...options, redirect: "error" },
-      { logContext: CLIENT_DOCUMENT_LOG_CONTEXT },
-    ),
-  );
+}
+
+/**
+ * KNOWN_CLIENT_HOSTS publish the metadata documents of well-known clients.
+ * Metrics tag any other client as "other", so publishing a document never
+ * adds a tag value.
+ */
+const KNOWN_CLIENT_HOSTS = new Set([
+  "claude.ai",
+  "chatgpt.com",
+  "cursor.com",
+  "vscode.dev",
+  "www.postman.com",
+]);
+
+function clientMetricTag(clientId: unknown): string {
+  if (typeof clientId !== "string") return "none";
+  if (findBuiltInClient(clientId)) return clientId;
+  if (!URL.canParse(clientId)) return "other";
+  const { host } = new URL(clientId);
+  return KNOWN_CLIENT_HOSTS.has(host) ? host : "other";
 }
 
 const configuration: Configuration = {
@@ -264,18 +298,38 @@ function createOAuthServer() {
   });
   // An unknown client has no ctx.oidc.client, so its ID comes from the request.
   provider.on("authorization.error", (ctx, error) => {
-    logger.warn("OAuth sign-in refused", {
+    logger.info("OAuth sign-in refused", {
       clientId: ctx.oidc.params?.client_id,
+      userId: ctx.oidc.session?.accountId,
       error: error.error,
       description: error.error_description,
       detail: error.error_detail,
     });
   });
+  provider.on("grant.success", (ctx) => {
+    recordIncrement("langfuse.oauth.token", 1, {
+      grant_type: String(ctx.oidc.params?.grant_type),
+      outcome: "success",
+      client: clientMetricTag(ctx.oidc.client?.clientId),
+    });
+  });
   // Refused code exchanges and refreshes, replays included, leave a trace.
   provider.on("grant.error", (ctx, error) => {
-    logger.warn("OAuth grant refused", {
-      clientId: ctx.oidc.client?.clientId,
+    const clientId = ctx.oidc.client?.clientId ?? ctx.oidc.params?.client_id;
+    const grantType = String(ctx.oidc.params?.grant_type);
+    recordIncrement("langfuse.oauth.token", 1, {
+      grant_type: grantType,
+      outcome: "error",
       error: error.error,
+      client: clientMetricTag(clientId),
+    });
+    logger.info("OAuth grant refused", {
+      clientId,
+      grantType,
+      grantId: ctx.oidc.entities.Grant?.jti,
+      userId: ctx.oidc.entities.Account?.accountId,
+      error: error.error,
+      description: error.error_description,
       detail: error.error_detail,
     });
   });

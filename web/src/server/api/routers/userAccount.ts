@@ -29,6 +29,7 @@ import {
 import { advanceSessionsExpiredAtForUser } from "@/src/features/auth/lib/sessionExpiration";
 import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
 import { withTransaction } from "@/src/features/context/withTransaction";
+import { recordEndingConnections } from "@/src/features/oauth/server/storage";
 
 // Deleting a user fires a foreign-key action on every table that references
 // users, and many of those columns are unindexed, so the delete scans those
@@ -242,6 +243,12 @@ export const userAccountRouter = createTRPCRouter({
         });
 
         await deleteApiKeys({ ctx: txCtx, input: { userId } });
+        await recordEndingConnections(
+          tx,
+          { userId },
+          { userId },
+          "user_deleted",
+        );
 
         // Delete the user (cascade will handle related records)
         await tx.sessionView.deleteMany({

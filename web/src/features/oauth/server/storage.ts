@@ -1,7 +1,8 @@
 import { randomUUID } from "crypto";
 
 import { type OAuthTokenType, prisma, Prisma } from "@langfuse/shared/src/db";
-import {
+import { logger, recordIncrement } from "@langfuse/shared/src/server";
+import Provider, {
   type Adapter,
   type AdapterFactory,
   type AdapterPayload,
@@ -122,37 +123,104 @@ export async function createGrant(params: {
   return id;
 }
 
+/** RevocationReason is why a connection ended, recorded with it. */
+type RevocationReason =
+  | "user"
+  | "client"
+  | "refresh_reuse"
+  | "code_reuse"
+  | "membership_removed"
+  | "user_deleted";
+
+type RevocationActor = { userId: string } | { apiKeyId: string };
+
+const GRANT_RECORD_SELECT = {
+  id: true,
+  scopes: true,
+  client: { select: { clientId: true } },
+  organizationMembership: { select: { userId: true, orgId: true } },
+} satisfies Prisma.OAuthGrantSelect;
+
+/** providerRevocationReason is why the provider ends a grant: a reused code or refresh token at the token endpoint, or the client revoking a token. */
+function providerRevocationReason(): RevocationReason {
+  const oidc = Provider.ctx?.oidc;
+  if (oidc?.route !== "token") return "client";
+  return oidc.params?.grant_type === "authorization_code"
+    ? "code_reuse"
+    : "refresh_reuse";
+}
+
+/** recordRevocation audits and counts one ended connection; the actor defaults to the user who granted it. */
+async function recordRevocation(
+  grant: Prisma.OAuthGrantGetPayload<{ select: typeof GRANT_RECORD_SELECT }>,
+  reason: RevocationReason,
+  actor: RevocationActor | undefined,
+  db: typeof prisma | Prisma.TransactionClient = prisma,
+): Promise<void> {
+  const { userId, orgId } = grant.organizationMembership;
+  const clientId = grant.client.clientId;
+  recordIncrement("langfuse.oauth.grant.revoked", 1, { reason });
+  if (reason === "refresh_reuse" || reason === "code_reuse") {
+    logger.warn("OAuth connection revoked for a reused credential", {
+      grantId: grant.id,
+      reason,
+      clientId,
+      userId,
+      orgId,
+    });
+  }
+  await auditLog(
+    {
+      ...(actor ?? { userId }),
+      orgId,
+      resourceType: "oauthGrant",
+      resourceId: grant.id,
+      action: "delete",
+      before: { clientId, userId, scopes: grant.scopes },
+      after: { reason },
+    },
+    db,
+  );
+}
+
 /**
- * revokeGrant ends a connection: it is deleted with its tokens and audited
- * once, by the call that deleted it. The actor defaults to the user who
- * granted it, as when the client revokes it or reuses a token.
+ * revokeGrant ends a connection: it is deleted with its tokens and recorded
+ * once, by the call that deleted it.
  */
 export async function revokeGrant(
   grantId: string,
-  actor?: { userId: string } | { apiKeyId: string },
+  actor?: RevocationActor,
+  reason: RevocationReason = actor ? "user" : providerRevocationReason(),
 ): Promise<void> {
   const grant = await prisma.oAuthGrant.findUnique({
     where: { id: grantId },
-    select: {
-      scopes: true,
-      client: { select: { clientId: true } },
-      organizationMembership: { select: { userId: true, orgId: true } },
-    },
+    select: GRANT_RECORD_SELECT,
   });
   if (!grant) return;
   const { count } = await prisma.oAuthGrant.deleteMany({
     where: { id: grantId },
   });
   if (count === 0) return;
-  const { userId, orgId } = grant.organizationMembership;
-  await auditLog({
-    ...(actor ?? { userId }),
-    orgId,
-    resourceType: "oauthGrant",
-    resourceId: grantId,
-    action: "delete",
-    before: { clientId: grant.client.clientId, userId, scopes: grant.scopes },
+  await recordRevocation(grant, reason, actor);
+}
+
+/**
+ * recordEndingConnections records, within the transaction that removes a
+ * member or a user, the connections that removal deletes by cascade.
+ */
+export async function recordEndingConnections(
+  tx: Prisma.TransactionClient,
+  member: { userId: string; orgId?: string },
+  actor: RevocationActor,
+  reason: "membership_removed" | "user_deleted",
+): Promise<void> {
+  const grants = await tx.oAuthGrant.findMany({
+    where: { organizationMembership: member },
+    select: GRANT_RECORD_SELECT,
   });
+  for (const grant of grants) {
+    await recordRevocation(grant, reason, actor, tx);
+  }
 }
 
 /** Grants: createGrant made the row, with its organization membership, scopes and resources; the provider saves its copy into it. */
@@ -293,8 +361,15 @@ async function consumeRefreshToken(id: string): Promise<void> {
     where: { id: tokenId },
     select: { grantId: true, consumedAt: true },
   });
-  if (token && withinLeeway(token.consumedAt)) return;
-  if (token) await revokeGrant(token.grantId);
+  if (token && withinLeeway(token.consumedAt)) {
+    recordIncrement("langfuse.oauth.refresh_token.reused_within_leeway");
+    logger.info("OAuth refresh token reused within the leeway", {
+      grantId: token.grantId,
+      consumedAt: token.consumedAt,
+    });
+    return;
+  }
+  if (token) await revokeGrant(token.grantId, undefined, "refresh_reuse");
   throw new errors.InvalidGrant("RefreshToken was already used");
 }
 
@@ -342,7 +417,7 @@ async function consumeCode(id: string): Promise<void> {
     where: { kind_id: key },
     select: { payload: true },
   });
-  if (code) await revokeGrant(grantIdOf(code.payload));
+  if (code) await revokeGrant(grantIdOf(code.payload), undefined, "code_reuse");
   throw new errors.InvalidGrant("AuthorizationCode was already used");
 }
 
