@@ -116,14 +116,14 @@ function createScope(
   { issuedAs, resource }: ApiKeyCreateValues,
 ):
   | { scope: "USER"; orgId: string; userId: string }
-  | { scope: "PROJECT"; orgId: string; projectId: string }
+  | { scope: "PROJECT"; projectId: string }
   | { scope: "ORGANIZATION"; orgId: string } {
   if (issuedAs === "user") {
     if (!userId) throw new Error("User API keys need a signed-in user");
     return { scope: "USER", orgId, userId };
   }
   if ("projectId" in resource)
-    return { scope: "PROJECT", orgId, projectId: resource.projectId };
+    return { scope: "PROJECT", projectId: resource.projectId };
   return { scope: "ORGANIZATION", orgId };
 }
 
