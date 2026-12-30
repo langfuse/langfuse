@@ -308,6 +308,36 @@ export function levelOf(
   );
 }
 
+/** Preset is the level the access picker sets every section to at once. */
+export type Preset = Exclude<PermissionLevel, "none">;
+
+/** presetLevel is the highest level up to preset that section offers. */
+function presetLevel(section: ScopeSection, preset: Preset): PermissionLevel {
+  if (preset === "write" && section.scopes.write.length > 0) return "write";
+  return section.scopes.read.length > 0 ? "read" : "none";
+}
+
+/** presetLevels sets every section to preset. */
+export function presetLevels(sections: ScopeSection[], preset: Preset): Levels {
+  return Object.fromEntries(
+    sections.map((section) => [section.name, presetLevel(section, preset)]),
+  );
+}
+
+/** matchingPreset is the preset every section is at, or null once the user sets a section apart. */
+export function matchingPreset(
+  sections: ScopeSection[],
+  levels: Levels,
+): Preset | null {
+  return (
+    (["read", "write"] as const).find((preset) =>
+      sections.every(
+        (section) => levelOf(levels, section) === presetLevel(section, preset),
+      ),
+    ) ?? null
+  );
+}
+
 /** grantedScopes are a section's scopes granted at a level; a scope without levels is granted at any. */
 export function grantedScopes(
   section: ScopeSection,

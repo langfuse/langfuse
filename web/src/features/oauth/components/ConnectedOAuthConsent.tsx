@@ -7,6 +7,7 @@ import { z } from "zod";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { env } from "@/src/env.mjs";
+import { AccessPicker } from "@/src/features/oauth/components/AccessPicker";
 import { ClientTrustNotice } from "@/src/features/oauth/components/ClientTrustNotice";
 import { OAuthConsentCard } from "@/src/features/oauth/components/OAuthConsentCard";
 import { OAuthConsentError } from "@/src/features/oauth/components/OAuthConsentError";
@@ -230,6 +231,14 @@ function ConsentForm({
                 : undefined
             }
           />
+          {sections.some((section) => section.scopes.write.length > 0) ? (
+            <AccessPicker
+              sections={sections}
+              levels={levels}
+              onLevelsChange={setLevels}
+              disabled={pending !== null}
+            />
+          ) : null}
         </OAuthConsentCard.Body>
         <PermissionList
           sections={sections}
