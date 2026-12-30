@@ -40,7 +40,7 @@ export function prefixLines(
   to: number,
   prefix: (index: number) => string,
 ): Edit {
-  const start = value.lastIndexOf("\n", from - 1) + 1;
+  const start = from === 0 ? 0 : value.lastIndexOf("\n", from - 1) + 1;
   // A selection that ends on a line break does not reach into the next line.
   const last = to > from && value[to - 1] === "\n" ? to - 1 : to;
   const nextBreak = value.indexOf("\n", last);
