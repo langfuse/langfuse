@@ -3,7 +3,7 @@ import {
   compact,
   parseIfString,
   toJsonValue,
-  nullableString,
+  nullableToolCallId,
   toProviderMetadata,
 } from "../../utils/json";
 
@@ -15,7 +15,7 @@ import {
  */
 
 export type ToolCallFields = {
-  /** Raw id value; coerced via nullableString. */
+  /** Raw id value; coerced via nullableToolCallId. */
   toolCallId?: unknown;
   /** Must be a non-empty string, otherwise no part is constructed. */
   toolName: unknown;
@@ -33,7 +33,7 @@ export function toolCallPart(fields: ToolCallFields): ToolCallPart | null {
 
   return compact<ToolCallPart>({
     type: "tool-call",
-    toolCallId: nullableString(fields.toolCallId),
+    toolCallId: nullableToolCallId(fields.toolCallId),
     toolName: fields.toolName,
     input: toJsonValue(parseIfString(fields.input ?? {})),
     toolType: fields.toolType,

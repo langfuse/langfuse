@@ -2,7 +2,7 @@ import { claimed, unmatched } from "../..";
 import {
   asRecord,
   compact,
-  nullableString,
+  nullableToolCallId,
   parseIfString,
   optionalString,
   recordKeyAsParsed,
@@ -126,7 +126,7 @@ const normalizeAiSdkToolError: PartHandler = (value) => {
   return claimed(
     compact<ToolResultPart>({
       type: "tool-result",
-      toolCallId: nullableString(value.toolCallId),
+      toolCallId: nullableToolCallId(value.toolCallId),
       toolName: optionalString(value.toolName),
       output:
         typeof raw === "string"
@@ -216,7 +216,7 @@ const normalizeAiSdkToolResult: PartHandler = (value, context) => {
   return claimed(
     compact<ToolResultPart>({
       type: "tool-result",
-      toolCallId: nullableString(value.toolCallId),
+      toolCallId: nullableToolCallId(value.toolCallId),
       toolName: optionalString(value.toolName),
       output,
       isError,

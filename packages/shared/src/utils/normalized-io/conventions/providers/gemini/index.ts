@@ -2,7 +2,7 @@ import { claimed, unmatched } from "../..";
 import {
   asRecord,
   compact,
-  nullableString,
+  nullableToolCallId,
   optionalString,
   parseArray,
   recordKeyAsParsed,
@@ -83,7 +83,7 @@ function normalizeGeminiPart(
     return claimed(
       compact<ToolResultPart>({
         type: "tool-result",
-        toolCallId: nullableString(
+        toolCallId: nullableToolCallId(
           functionResponse.id ?? functionResponse.name ?? value.id,
         ),
         output: { type: "json", value: toJsonValue(functionResponse.response) },

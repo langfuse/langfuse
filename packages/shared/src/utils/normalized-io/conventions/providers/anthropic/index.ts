@@ -3,7 +3,7 @@ import { claimed, unmatched } from "../..";
 import {
   asRecord,
   compact,
-  nullableString,
+  nullableToolCallId,
   parseIfString,
   optionalString,
   recordKeyAsParsed,
@@ -188,7 +188,7 @@ const normalizeAnthropicToolResult: PartHandler = (value, context) => {
   return claimed(
     compact<ToolResultPart>({
       type: "tool-result",
-      toolCallId: nullableString(value.tool_use_id ?? value.id),
+      toolCallId: nullableToolCallId(value.tool_use_id ?? value.id),
       output,
       isError: typeof value.is_error === "boolean" ? value.is_error : undefined,
     }),
