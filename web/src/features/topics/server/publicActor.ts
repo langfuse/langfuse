@@ -1,4 +1,5 @@
 import { ForbiddenError, type Plan } from "@langfuse/shared";
+import { actingUserId } from "@/src/features/auth/policy/helpers";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import { authorizeProject } from "@/src/features/rbac/authorize";
 
@@ -29,9 +30,4 @@ export function topicsActor({
     auth: ctx,
     userId: actingUserId(ctx),
   };
-}
-
-/** actingUserId is the user a caller acts for, such as an OAuth token's user; an API key acts for itself. */
-export function actingUserId(ctx: AuthorizationContext): string | undefined {
-  return ctx.principal.kind === "ephemeral" ? ctx.principal.userId : undefined;
 }

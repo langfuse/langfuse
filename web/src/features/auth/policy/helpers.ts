@@ -11,3 +11,10 @@ export function getOrganization(
   if (!("organizations" in auth.principal)) return undefined;
   return auth.principal.organizations.find((org) => org.orgId === orgId);
 }
+
+/** actingUserId is the user a caller acts for, such as an OAuth token's user; an API key acts for itself. */
+export function actingUserId(auth: AuthorizationContext): string | undefined {
+  return auth.principal.kind === "ephemeral"
+    ? auth.principal.userId
+    : undefined;
+}
