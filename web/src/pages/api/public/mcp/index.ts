@@ -29,9 +29,14 @@ import { handleMcpRequest } from "@/src/features/mcp/server/transport";
 import { readSelectedToolsets } from "@/src/features/mcp/server/toolsets";
 import { validateMcpRequestSecurity } from "@/src/features/mcp/server/security";
 import { formatErrorForUser } from "@/src/features/mcp/core/error-formatting";
+import { mcpAuthMethod } from "@/src/features/mcp/core/run-mcp-tool";
 import { type ServerContext } from "@/src/features/mcp/types";
 import { getAuditRequestContext } from "@/src/features/audit-logs/server/getAuditRequestContext";
-import { addUserToSpan, logger } from "@langfuse/shared/src/server";
+import {
+  addUserToSpan,
+  getCurrentSpan,
+  logger,
+} from "@langfuse/shared/src/server";
 import { RateLimitService } from "@/src/features/public-api/server/RateLimitService";
 import {
   BaseError,
@@ -109,12 +114,17 @@ export default async function handler(
     const org = requireOrganization(ctx, orgId);
 
     addUserToSpan({
+      userId: credential.userId,
       apiKeyId: credential.apiKeyId,
       publicKey: credential.publicKey,
       projectId,
       orgId,
       plan: org.plan,
     });
+    getCurrentSpan()?.setAttribute(
+      "mcp.auth.method",
+      mcpAuthMethod(ctx.principal),
+    );
 
     // Check if ingestion is suspended due to usage limits
     if (org.isIngestionSuspended) {
@@ -151,7 +161,7 @@ export default async function handler(
         req.headers,
         req.socket.remoteAddress,
       ),
-      auth: ctx,
+      auth: recordedAs(ctx, credentialContext.apiKeyId),
     };
 
     logger.debug("MCP request authenticated", {
@@ -224,6 +234,18 @@ function authenticationChallenges(oauthTokenRejected: boolean): string[] {
     `Bearer ${error}resource_metadata="${getMcpResourceMetadataUrl()}", scope="${MCP_SCOPES.join(" ")}"`,
     basic,
   ];
+}
+
+/** recordedAs names the key a caller's changes are audited under: a Halo automation run is recorded as its automation, not its temporary key. */
+function recordedAs(
+  auth: AuthorizationContext,
+  apiKeyId: string,
+): AuthorizationContext {
+  const { principal } = auth;
+  if (principal.kind !== "apiKey" || principal.apiKeyId === apiKeyId) {
+    return auth;
+  }
+  return { ...auth, principal: { ...principal, auditApiKeyId: apiKeyId } };
 }
 
 /** McpCredential is what an MCP connection acts as, and the project its API key is bound to, if any. */

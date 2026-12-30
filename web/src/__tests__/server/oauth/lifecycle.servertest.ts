@@ -1,4 +1,6 @@
 /** @vitest-environment node */
+import { prisma } from "@langfuse/shared/src/db";
+
 import {
   approve,
   connect,
@@ -35,10 +37,10 @@ const DAY = 24 * 60 * MINUTE;
 const TRACES = { scope: "traces:read", resource: getMcpResource() };
 
 async function connected() {
-  const { orgId } = await newMember();
+  const { orgId, user } = await newMember();
   const client = documentClient();
   const tokens = await connect(client, TRACES, { organizationId: orgId });
-  return { orgId, client, tokens };
+  return { orgId, user, client, tokens };
 }
 
 const errorOf = async (response: Response) =>
@@ -139,6 +141,21 @@ describe("lifetimes of codes, consents, tokens and grants", () => {
     );
   });
 
+  it("lets a client use a refresh token again for 30 seconds after rotating it", async () => {
+    const { client, tokens } = await connected();
+    const { refresh } = tokenClient(client);
+    const rotated = await (await refresh(tokens.refresh_token)).json();
+
+    advanceClock(25 * SECOND);
+    expect((await refresh(tokens.refresh_token)).status).toBe(200);
+    expect(await mcpAccepts(rotated.access_token)).toBe(true);
+    advanceClock(10 * SECOND);
+    expect(await errorOf(await refresh(tokens.refresh_token))).toBe(
+      "invalid_grant",
+    );
+    expect(await mcpAccepts(rotated.access_token)).toBe(false);
+  });
+
   it("ends the grant when a used refresh token comes back, however late", async () => {
     const { client, tokens } = await connected();
     const { refresh } = tokenClient(client);
@@ -156,5 +173,44 @@ describe("lifetimes of codes, consents, tokens and grants", () => {
     expect(await errorOf(await refresh(next.refresh_token))).toBe(
       "invalid_grant",
     );
+  });
+});
+
+describe("how a connection ends", () => {
+  const endings = async (orgId: string) =>
+    (
+      await prisma.auditLog.findMany({
+        where: { orgId, resourceType: "oauthGrant", action: "delete" },
+        select: { userId: true, after: true },
+      })
+    ).map(({ userId, after }) => ({
+      userId,
+      reason: JSON.parse(after ?? "{}").reason,
+    }));
+
+  it("records who ended it and why: the client, or a reused code or refresh token", async () => {
+    const revoked = await connected();
+    await tokenClient(revoked.client).revoke(revoked.tokens.refresh_token);
+    expect(await endings(revoked.orgId)).toEqual([
+      { userId: revoked.user.id, reason: "client" },
+    ]);
+
+    const reused = await connected();
+    const { refresh } = tokenClient(reused.client);
+    await refresh(reused.tokens.refresh_token);
+    advanceClock(MINUTE);
+    await refresh(reused.tokens.refresh_token);
+    expect(await endings(reused.orgId)).toEqual([
+      { userId: reused.user.id, reason: "refresh_reuse" },
+    ]);
+
+    const { orgId, user } = await newMember();
+    const consent = await openConsent(documentClient(), TRACES);
+    const callback = await approve(consent, { organizationId: orgId });
+    await redeem(consent, callback);
+    await redeem(consent, callback);
+    expect(await endings(orgId)).toEqual([
+      { userId: user.id, reason: "code_reuse" },
+    ]);
   });
 });

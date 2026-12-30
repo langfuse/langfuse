@@ -63,6 +63,45 @@ describe("runMcpTool outcome telemetry", () => {
     vi.clearAllMocks();
   });
 
+  it("tags the span with how the caller signed in, and the user behind an OAuth token", async () => {
+    await runMcpTool({ spanName: "mcp.test", context, fn: async () => "ok" });
+    expect(fakeSpan.setAttribute).toHaveBeenCalledWith(
+      "mcp.auth.method",
+      "api_key",
+    );
+
+    vi.clearAllMocks();
+    await runMcpTool({
+      spanName: "mcp.test",
+      context: {
+        ...context,
+        userId: "user-id",
+        auth: {
+          ...context.auth,
+          principal: {
+            kind: "ephemeral",
+            userId: "user-id",
+            organizations: [],
+            oauthGrant: {
+              grantId: "grant-id",
+              clientId: "https://client.example/oauth/client.json",
+              orgId: "org-id",
+            },
+          },
+        },
+      },
+      fn: async () => "ok",
+    });
+    expect(fakeSpan.setAttribute).toHaveBeenCalledWith(
+      "mcp.auth.method",
+      "oauth",
+    );
+    expect(addUserToSpanMock).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: "user-id" }),
+      fakeSpan,
+    );
+  });
+
   it.each(["TIMEOUT", "MEMORY_LIMIT", "OVERCOMMIT"] as const)(
     "classifies handled ClickHouse %s errors consistently with the response",
     async (errorType) => {

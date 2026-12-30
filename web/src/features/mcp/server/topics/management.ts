@@ -1,4 +1,4 @@
-import { actingUserId } from "@/src/features/topics/server/publicActor";
+import { actingUserId } from "@/src/features/auth/policy/helpers";
 import {
   InvalidRequestError,
   isoDateTime,

@@ -217,4 +217,53 @@ describe("what an OAuth token may do at MCP", () => {
       apiKeyId: null,
     });
   });
+
+  it("writes comments as the user who connected the client, never as another member", async () => {
+    const { orgId, projectId, user } = await newMember();
+    const other = await prisma.user.create({
+      data: { email: `oauth-${randomUUID()}@example.com` },
+    });
+    await createOrgMembership(prisma, {
+      orgId,
+      userId: other.id,
+      role: Role.MEMBER,
+    });
+    const tokens = await connect(
+      documentClient(),
+      { scope: "prompts:write comments:write", resource: getMcpResource() },
+      { organizationId: orgId },
+    );
+    const client = await mcpClient(tokens.access_token);
+    const name = `oauth-comment-${randomUUID()}`;
+    await client.callTool({
+      name: "createTextPrompt",
+      arguments: { projectId, name, prompt: "Hello" },
+    });
+    const { id: objectId } = await prisma.prompt.findFirstOrThrow({
+      where: { projectId, name },
+      select: { id: true },
+    });
+    const comment = (authorUserId?: string) =>
+      client.callTool({
+        name: "createComment",
+        arguments: {
+          projectId,
+          objectType: "PROMPT",
+          objectId,
+          content: "Looks good",
+          ...(authorUserId ? { authorUserId } : {}),
+        },
+      });
+
+    expect((await comment(other.id)).isError).toBe(true);
+    expect((await comment()).isError).toBeFalsy();
+    await client.close();
+
+    expect(
+      await prisma.comment.findMany({
+        where: { projectId, objectId },
+        select: { authorUserId: true },
+      }),
+    ).toEqual([{ authorUserId: user.id }]);
+  });
 });

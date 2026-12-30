@@ -8,12 +8,25 @@ import { SpanKind, type Span } from "@opentelemetry/api";
 import { isInputRequiredResult } from "@modelcontextprotocol/server";
 import { ZodError } from "zod";
 
+import type { Principal } from "@/src/features/auth/policy/types";
 import { StructuredPublicApiError } from "@/src/features/public-api/types/structuredPublicApiError";
 
 import { isUserInputError, McpQueryCooldownError } from "./errors";
 import type { ServerContext } from "../types";
 
 type McpToolAttribute = string | number | boolean;
+
+/** mcpAuthMethod is how an MCP caller signed in: an OAuth access token, the in-app agent's key, or an API key. */
+export function mcpAuthMethod(principal: Principal): string {
+  switch (principal.kind) {
+    case "apiKey":
+      return principal.isInAppAgentKey ? "in_app_agent" : "api_key";
+    case "ephemeral":
+      return principal.oauthGrant ? "oauth" : "ephemeral";
+    default:
+      return principal.kind;
+  }
+}
 
 export const runMcpTool = async <TResult>({
   spanName,
@@ -31,11 +44,16 @@ export const runMcpTool = async <TResult>({
     async (span) => {
       addUserToSpan(
         {
+          userId: context.userId,
           projectId: context.projectId,
           orgId: context.orgId,
           apiKeyId: context.apiKeyId,
         },
         span,
+      );
+      span.setAttribute(
+        "mcp.auth.method",
+        mcpAuthMethod(context.auth.principal),
       );
 
       span.setAttributes({
