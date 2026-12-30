@@ -152,7 +152,14 @@ COPY scripts/docker/prune-node-modules.sh /usr/local/bin/prune-node-modules
 # need neither the client generator nor Studio. Keep @prisma/engines intact:
 # the CLI re-downloads any missing engine at startup, which fails as non-root
 # and without network access.
-RUN npm install -g --prefix /opt/prisma-cli --no-package-lock --no-save prisma@6.19.3 && \
+# `npm install -g` ignores overrides, so install a local project into the same
+# layout. @prisma/config pins vulnerable effect and deepmerge-ts versions.
+RUN mkdir -p /opt/prisma-cli/bin /opt/prisma-cli/lib && \
+    cd /opt/prisma-cli/lib && \
+    echo '{"private":true,"dependencies":{"prisma":"6.19.3"},"overrides":{"@prisma/config":{"effect":"3.22.1","deepmerge-ts":"8.0.2"}}}' > package.json && \
+    npm install --no-package-lock && \
+    rm package.json && \
+    ln -s ../lib/node_modules/prisma/build/index.js /opt/prisma-cli/bin/prisma && \
     rm -rf /opt/prisma-cli/lib/node_modules/prisma/prisma-client \
     /opt/prisma-cli/lib/node_modules/prisma/build/public && \
     prune-node-modules /opt/prisma-cli/lib/node_modules
