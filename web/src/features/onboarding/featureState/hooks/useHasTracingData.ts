@@ -1,5 +1,6 @@
 import { useQueryProject } from "@/src/features/projects/hooks";
 import { api } from "@/src/utils/api";
+import { featureCheckQueryOptions } from "../fns/featureCheckQueryOptions";
 import type { TracingCheckResult } from "../types";
 
 /** Whether the project has traces: the tracing pages' check and cache entry, asked when the page opens and on return to the tab, never on an interval. Until it answers, the sign-in session's answer stands. */
@@ -10,8 +11,10 @@ export function useHasTracingData(
   const query = api.traces.hasTracingConfigured.useQuery(
     { projectId },
     {
-      enabled: !!projectId,
-      trpc: { context: { skipBatch: true } },
+      ...featureCheckQueryOptions({
+        isEnabled: !!projectId,
+        shouldPoll: false,
+      }),
       // the sign-in session already knowing the project has traces costs no call
       initialData: project?.hasTraces ? true : undefined,
       staleTime: project?.hasTraces ? Infinity : 0,
