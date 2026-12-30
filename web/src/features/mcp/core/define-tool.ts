@@ -11,6 +11,7 @@ import {
   type AccessAuditMeta,
   type AccessAuditRecorder,
 } from "@/src/features/audit-logs/server/auditedQuery";
+import { auditAsCaller } from "@/src/features/audit-logs/auditLog";
 import { recordMcpAccess } from "@/src/features/audit-logs/server/recordAccessEvent";
 import type {
   Tool,
@@ -231,13 +232,18 @@ export function defineTool<TInput, const TName extends string>(
   ) => {
     // Validate input with the full schema (including refinements)
     const validatedInput = inputSchema.parse(rawInput);
+    const caller = { apiKeyId: context.apiKeyId, auth: context.auth };
 
     if (!("accessAudit" in options)) {
-      return await options.handler(validatedInput, context, mcpRequest);
+      return await auditAsCaller(caller, () =>
+        options.handler(validatedInput, context, mcpRequest),
+      );
     }
 
     const { audit, toRead } = collectAccessRead(options.accessAudit);
-    const result = await options.handler(validatedInput, context, audit);
+    const result = await auditAsCaller(caller, () =>
+      options.handler(validatedInput, context, audit),
+    );
     await recordMcpAccess(
       context,
       toRead(name, validatedInput as Record<string, unknown>),

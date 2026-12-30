@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import {
   prisma as _prisma,
   type Role,
@@ -33,7 +35,6 @@ import {
 } from "@/src/features/auth/policy/types";
 import { type PrismaContext } from "@/src/features/context/prisma";
 import { isAuditLogEnabled } from "@/src/features/audit-logs/isAuditLogEnabled";
-import { OAUTH_GRANT_KEY_PREFIX } from "@/src/features/oauth/server/utils";
 import { rolesFor } from "@/src/features/rbac/authorize";
 
 type AuditableResource =
@@ -120,6 +121,21 @@ export type AuditLogActor =
       projectId?: string;
     };
 
+/** Caller is who a request acts as: the key id its changes are logged with, and the principal the route resolved. */
+type Caller = { apiKeyId: string; auth: AuthorizationContext };
+
+const requestCaller = new AsyncLocalStorage<Caller>();
+
+/**
+ * auditAsCaller runs fn as caller. The shared public API services log changes
+ * with an API key id only; when a principal that acts for a user, such as an
+ * OAuth access token, makes a change with caller's key id, the change is
+ * logged as that user instead.
+ */
+export function auditAsCaller<T>(caller: Caller, fn: () => T): T {
+  return requestCaller.run(caller, fn);
+}
+
 export type AuditLog = {
   resourceType: AuditableResource;
   resourceId: string;
@@ -195,6 +211,16 @@ export async function auditLog(
     const actor = toAuditLogActor(log.ctx, log.input);
     return auditLog({ ...log.input, ...actor }, log.ctx.prisma ?? prisma);
   }
+  if ("apiKeyId" in log) {
+    const caller = requestCaller.getStore();
+    if (
+      caller?.apiKeyId === log.apiKeyId &&
+      caller.auth.principal.kind === "ephemeral"
+    ) {
+      const { apiKeyId: _key, ...input } = log;
+      return auditLog({ ctx: caller.auth, input }, prisma);
+    }
+  }
   // Audit log records are an enterprise feature, so they are only persisted
   // when the instance is licensed for them. logAuditEvent below is deliberately
   // NOT gated: it is operator telemetry rather than the audited record itself
@@ -221,19 +247,6 @@ export async function auditLog(
   });
 
   if ("apiKeyId" in log) {
-    const connection = await oauthConnectionMember(db, log.apiKeyId);
-    if (connection) {
-      const { apiKeyId: _grant, ...change } = log;
-      return auditLog(
-        {
-          ...change,
-          userId: connection.user.id,
-          user: connection.user,
-          orgRole: connection.role,
-        },
-        db,
-      );
-    }
     // Sequential find + create, not $transaction. Interactive transactions
     // use a 5s timeout and hold a pooled connection across both awaits, so
     // an event-loop stall can 500 public API writes that only need an audit log.
@@ -380,30 +393,6 @@ export async function auditLog(
   }
 }
 
-/**
- * oauthConnectionMember is the membership an OAuth connection acts through,
- * when apiKeyId is one: OAuth callers carry their grant where an API key id is
- * expected, and their changes and reads are the user's.
- */
-export async function oauthConnectionMember(
-  db: typeof _prisma | Prisma.TransactionClient,
-  apiKeyId: string,
-) {
-  if (!apiKeyId.startsWith(OAUTH_GRANT_KEY_PREFIX)) return null;
-  const grant = await db.oAuthGrant.findUnique({
-    where: { id: apiKeyId.slice(OAUTH_GRANT_KEY_PREFIX.length) },
-    select: {
-      organizationMembership: {
-        select: {
-          role: true,
-          user: { select: { id: true, name: true, email: true } },
-        },
-      },
-    },
-  });
-  return grant?.organizationMembership ?? null;
-}
-
 /** toAuditLogActor names the principal ctx authorizes in the org and project of a change */
 function toAuditLogActor(
   ctx: AuthorizationContext,
@@ -466,6 +455,17 @@ function formatRoles(
   return sets.join(" ") || undefined;
 }
 
+/** toCallerActor names the user ctx acts for, with the roles it holds on orgId and projectId, or null when it acts as an API key. */
+export function toCallerActor(
+  ctx: AuthorizationContext,
+  orgId: string,
+  projectId?: string,
+): StagedAuditLogActor | null {
+  const actor = toAuditLogActor(ctx, { orgId, projectId });
+  if (!("userId" in actor)) return null;
+  return userActor({ ...actor.user, id: actor.userId }, actor.access ?? {});
+}
+
 /** toUserActor names the session's user as actor, with the roles they hold on orgId and projectId. */
 export function toUserActor(
   session: UserSession,
@@ -499,7 +499,7 @@ function joinRoles(roleIds: string[]): string | undefined {
 }
 
 /** userActor names user as actor with the given access. */
-export function userActor(
+function userActor(
   user: { id: string; name?: string | null; email?: string | null },
   access: UserAccess,
 ): StagedAuditLogActor {
