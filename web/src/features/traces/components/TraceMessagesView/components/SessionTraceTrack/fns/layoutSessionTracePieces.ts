@@ -51,36 +51,31 @@ export function layoutSessionTracePieces(
     .toSorted((a, b) => a.trace.start - b.trace.start);
   const pieces: SessionTracePiece[] = [];
   let cursor = 0;
+  let lastToFinish: { end: number; position: number } | undefined;
   ordered.forEach(({ trace, index }, position) => {
     const placed = placeTrace(trace, toPercent);
     const left = clamp(Math.max(placed.start, cursor));
     const right = clamp(Math.max(placed.end, left));
-    if (left > cursor + 0.2) {
-      const previous = ordered[position - 1];
-      const gapSeconds =
-        previous === undefined ? 0 : idleGap(previous.trace.end, trace.start);
+    if (lastToFinish && left > cursor + 0.2) {
+      const gapSeconds = idleGap(lastToFinish.end, trace.start);
       pieces.push({
         tone: "idle",
         width: left - cursor,
-        idle:
-          previous !== undefined
-            ? {
-                fromClock: formatTraceClock(
-                  previous.trace.end,
-                  sessionStart,
-                  sessionEnd,
-                ),
-                toClock: formatTraceClock(
-                  trace.start,
-                  sessionStart,
-                  sessionEnd,
-                ),
-                durationLabel: formatSessionDuration(gapSeconds),
-                fromPosition: position,
-                toPosition: position + 1,
-              }
-            : undefined,
+        idle: {
+          fromClock: formatTraceClock(
+            lastToFinish.end,
+            sessionStart,
+            sessionEnd,
+          ),
+          toClock: formatTraceClock(trace.start, sessionStart, sessionEnd),
+          durationLabel: formatSessionDuration(gapSeconds),
+          fromPosition: lastToFinish.position,
+          toPosition: position + 1,
+        },
       });
+    }
+    if (!lastToFinish || trace.end >= lastToFinish.end) {
+      lastToFinish = { end: trace.end, position: position + 1 };
     }
     const width = Math.max(right - left, MIN_SEGMENT_PERCENT);
     pieces.push({

@@ -14,4 +14,25 @@ describe("layoutSessionTracePieces", () => {
     const traces = pieces.filter((piece) => piece.trace);
     expect(traces.map((piece) => piece.trace?.id)).toEqual(["first", "same"]);
   });
+
+  it("starts idle time when the last overlapping trace finishes", () => {
+    const start = new Date(2026, 2, 14, 14).getTime();
+    const minute = 60_000;
+    const { pieces } = layoutSessionTracePieces(
+      [
+        { id: "long", start, end: start + 10 * minute },
+        { id: "nested", start: start + 2 * minute, end: start + 3 * minute },
+        { id: "next", start: start + 15 * minute, end: start + 16 * minute },
+      ],
+      0,
+    );
+
+    expect(pieces.find((piece) => piece.idle)?.idle).toEqual({
+      fromClock: "14:10",
+      toClock: "14:15",
+      durationLabel: "5m",
+      fromPosition: 1,
+      toPosition: 3,
+    });
+  });
 });
