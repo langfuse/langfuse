@@ -86,7 +86,11 @@ export function IngestionLimitDialog({
     if (target.type === "choose-project" && existingLimit) {
       return `Replaces the current limit of ${formatUnits(existingLimit.limitValue)} units.`;
     }
-    return "Traces, observations, and scores each count as one unit.";
+    const unitDefinition =
+      "Traces, observations, and scores each count as one unit.";
+    return existingLimit
+      ? unitDefinition
+      : `${unitDefinition} Counting starts when you save this limit.`;
   })();
 
   const handleSubmit = (event: SubmitEvent) => {
