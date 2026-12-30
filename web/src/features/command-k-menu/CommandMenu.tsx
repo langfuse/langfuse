@@ -1001,7 +1001,7 @@ function AccountSettingsGroup({
   const accountSettingsPages = useAccountSettingsPages();
 
   const accountSettingsItems = accountSettingsPages
-    .filter((page) => !("href" in page))
+    .filter((page) => page.show !== false && !("href" in page))
     .map((page) => ({
       title: `Account Settings > ${page.title}`,
       url: `/account/settings${page.slug === "index" ? "" : `/${page.slug}`}`,
