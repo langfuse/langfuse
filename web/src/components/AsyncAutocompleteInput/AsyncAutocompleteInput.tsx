@@ -231,8 +231,11 @@ export function AsyncAutocompleteInput<V extends string = string>({
     setOpen(true);
   };
 
+  const isInsideAnchor = (target: EventTarget | null) =>
+    target instanceof Node && anchorRef.current?.contains(target);
+
   const handleBlur = (event: FocusEvent<HTMLInputElement>) => {
-    if (event.relatedTarget?.closest("[data-async-autocomplete-input]")) return;
+    if (isInsideAnchor(event.relatedTarget)) return;
     const currentQuery = search.value;
     setOpen(false);
     setActiveIndex(null);
@@ -264,10 +267,7 @@ export function AsyncAutocompleteInput<V extends string = string>({
     target: EventTarget | null;
     preventDefault: () => void;
   }) => {
-    if (
-      event.target instanceof Element &&
-      event.target.closest("[data-async-autocomplete-input]")
-    ) {
+    if (isInsideAnchor(event.target)) {
       event.preventDefault();
     }
   };
@@ -289,7 +289,6 @@ export function AsyncAutocompleteInput<V extends string = string>({
         <PopoverAnchor asChild>
           <div
             ref={anchorRef}
-            data-async-autocomplete-input
             onMouseDown={handleContainerMouseDown}
             className={cn(
               "ph-no-capture bg-background border-input flex min-h-8 w-full cursor-pointer items-center gap-1 rounded-sm border py-1 pr-1 pl-1.5 text-sm focus-within:border-foreground/40 focus-within:ring-foreground/10 focus-within:ring-3",
