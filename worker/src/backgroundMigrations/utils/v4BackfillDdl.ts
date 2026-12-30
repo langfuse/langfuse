@@ -72,6 +72,17 @@ export function buildDisableSharedMergeTreeMergesQuery(
   );
 }
 
+/** Re-enables merges on ClickHouse Cloud after a failed or retried backfill. */
+export function buildEnableSharedMergeTreeMergesQuery(
+  target: ClickhouseDdlTarget = clickhouseDdlTarget(),
+): string {
+  return joinSql(
+    "ALTER TABLE",
+    pidTidSortingTable(target),
+    "MODIFY SETTING shared_merge_tree_disable_merges_and_mutations_assignment = 0",
+  );
+}
+
 export function buildStopMergesQuery(
   target: ClickhouseDdlTarget = clickhouseDdlTarget(),
 ): string {
@@ -79,6 +90,40 @@ export function buildStopMergesQuery(
     "SYSTEM STOP MERGES",
     onClusterClause(target),
     pidTidSortingTable(target),
+  );
+}
+
+export function buildStartMergesQuery(
+  target: ClickhouseDdlTarget = clickhouseDdlTarget(),
+): string {
+  return joinSql(
+    "SYSTEM START MERGES",
+    onClusterClause(target),
+    pidTidSortingTable(target),
+  );
+}
+
+/** Removes the durable replicated-merge freeze left by an earlier attempt. */
+export function buildResetReplicatedMergesQuery(
+  target: ClickhouseDdlTarget = clickhouseDdlTarget(),
+): string {
+  return joinSql(
+    "ALTER TABLE",
+    pidTidSortingTable(target),
+    onClusterClause(target),
+    "RESET SETTING max_replicated_merges_in_queue, always_fetch_merged_part",
+  );
+}
+
+/** Prevents new replicated merges while allowing already queued work to drain. */
+export function buildBlockNewReplicatedMergesQuery(
+  target: ClickhouseDdlTarget = clickhouseDdlTarget(),
+): string {
+  return joinSql(
+    "ALTER TABLE",
+    pidTidSortingTable(target),
+    onClusterClause(target),
+    "MODIFY SETTING max_replicated_merges_in_queue = 0",
   );
 }
 

@@ -13,8 +13,12 @@ import {
 } from "./utils/backfillBase";
 import {
   PID_TID_SORTING_TABLE,
+  buildBlockNewReplicatedMergesQuery,
   buildDisableSharedMergeTreeMergesQuery,
+  buildEnableSharedMergeTreeMergesQuery,
   buildFreezeReplicatedMergesQuery,
+  buildResetReplicatedMergesQuery,
+  buildStartMergesQuery,
   buildStopMergesQuery,
   buildSyncReplicaQuery,
   onClusterClause,
@@ -180,6 +184,49 @@ export default class RewriteObservationsToPidTidSorting extends ChunkedClickhous
   }
 
   /**
+   * Recover a table left by a failed attempt. The replicated settings are
+   * durable, so SYSTEM START MERGES alone is insufficient after a freeze.
+   */
+  private async resumeMergesOnScratchTable(): Promise<void> {
+    const engine = await detectTableEngine(PID_TID_SORTING_TABLE);
+    const isSharedMergeTree = engine.startsWith("Shared");
+    const isReplicatedMergeTree = engine.startsWith("Replicated");
+
+    logger.info(
+      `${this.logPrefix} Resuming merges on observations_pid_tid_sorting (engine=${engine || "unknown"})`,
+    );
+
+    if (isSharedMergeTree) {
+      await commandClickhouse({
+        query: buildEnableSharedMergeTreeMergesQuery(),
+        tags: {
+          surface: "worker",
+          route: "background-migration.resumeMerges",
+        },
+      });
+      return;
+    }
+
+    await commandClickhouse({
+      query: buildStartMergesQuery(),
+      tags: {
+        surface: "worker",
+        route: "background-migration.resumeMerges",
+      },
+    });
+
+    if (isReplicatedMergeTree) {
+      await commandClickhouse({
+        query: buildResetReplicatedMergesQuery(),
+        tags: {
+          surface: "worker",
+          route: "background-migration.resumeMerges",
+        },
+      });
+    }
+  }
+
+  /**
    * Drives every replica to drain its replication queue so each node's
    * `system.parts` reflects the full, post-backfill part set before M3 reads
    * it. This is the convergence half of the pair: the freeze above keeps the
@@ -207,6 +254,13 @@ export default class RewriteObservationsToPidTidSorting extends ChunkedClickhous
     logger.info(
       `${this.logPrefix} Syncing all replicas of observations_pid_tid_sorting`,
     );
+    await commandClickhouse({
+      query: buildBlockNewReplicatedMergesQuery(),
+      tags: {
+        surface: "worker",
+        route: "background-migration.blockNewMerges",
+      },
+    });
     await commandClickhouse({
       query: buildSyncReplicaQuery(),
       tags: {
@@ -282,18 +336,19 @@ export default class RewriteObservationsToPidTidSorting extends ChunkedClickhous
   // ==========================================================================
 
   /**
-   * Finalize the scratch table for downstream processing: freeze its part
-   * layout, then converge every replica onto that frozen layout. M3 depends on
-   * the post-backfill parts staying frozen and identical across replicas; it
-   * owns re-enabling merges (or replacing the table entirely). Syncing here
-   * gates the chain — a throw leaves M2 unfinished and M3 blocked until the
-   * cluster converges, rather than advancing on a half-synced cluster.
+   * Finalize the scratch table for downstream processing: recover any prior
+   * freeze, drain the replicated queue, then freeze the converged layout. M3
+   * depends on the post-backfill parts staying frozen and identical across
+   * replicas; it owns re-enabling merges (or replacing the table entirely).
+   * Syncing here gates the chain — a throw leaves M2 unfinished and M3 blocked
+   * until the cluster converges, rather than advancing on a half-synced cluster.
    */
   protected async onBackfillSucceeded(
     _state: ChunkedBackfillState<BaseChunkTodo>,
   ): Promise<void> {
-    await this.stopMergesOnScratchTable();
+    await this.resumeMergesOnScratchTable();
     await this.syncReplicasOnScratchTable();
+    await this.stopMergesOnScratchTable();
     logger.info(
       `${this.logPrefix} Froze and synced observations_pid_tid_sorting for downstream processing`,
     );
