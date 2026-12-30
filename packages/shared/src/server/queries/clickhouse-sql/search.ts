@@ -98,24 +98,23 @@ export const clickhouseSearchCondition = ({
   const escapedQuery = query ? toJsonUnicodeEscaped(query) : undefined;
   const hasEscapedVariant = !!query && escapedQuery !== query;
 
-  // `hasFtsSearchToken` mirrors ClickHouse's `tokens()` emptiness, so the token
-  // prefilter can be gated per search value at build time.
-  const searchStringHasToken = !!query && shouldUseFtsTokenPrefilter(query);
-  const searchStringEscapedHasToken =
-    hasEscapedVariant && shouldUseFtsTokenPrefilter(escapedQuery!);
+  // `shouldUseFtsTokenPrefilter` gates the token prefilter at build time. The
+  // escaped form spells the same query, so both binds take the decision made
+  // on the query as typed.
+  const useTokenPrefilter = !!query && shouldUseFtsTokenPrefilter(query);
 
   const ioColumnMatch = (col: string) =>
     hasEscapedVariant
       ? `${ilikeWithPrefilter(
           col,
           "{searchString: String}",
-          searchStringHasToken,
+          useTokenPrefilter,
         )} OR ${ilikeWithPrefilter(
           col,
           "{searchStringEscaped: String}",
-          searchStringEscapedHasToken,
+          useTokenPrefilter,
         )}`
-      : ilikeWithPrefilter(col, "{searchString: String}", searchStringHasToken);
+      : ilikeWithPrefilter(col, "{searchString: String}", useTokenPrefilter);
 
   // The default cols include t.user_id for callers querying via traces CTE (traces.ts, observations.ts).
   const conditions = [

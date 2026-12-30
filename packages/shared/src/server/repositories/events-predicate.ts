@@ -891,32 +891,33 @@ const SEARCH_LANES: readonly TracingSearchType[] = TracingSearchType.options;
 
 /**
  * `column ILIKE pattern`, AND-ed with the text-index prefilter when
- * `shouldUseFtsTokenPrefilter` accepts the text.
+ * `prefilter` is set.
  */
 const ioLike = (
   eb: EventsExpressionBuilder,
   column: Expression<string>,
-  { text, pattern }: SearchText,
+  { pattern }: SearchText,
+  prefilter: boolean,
 ): Condition => {
   const bound = eb.val(pattern);
   const match = eb(column, "ilike", bound);
-  return shouldUseFtsTokenPrefilter(text)
-    ? eb.and([match, textTokenPrefilter(column, bound)])
-    : match;
+  return prefilter ? eb.and([match, textTokenPrefilter(column, bound)]) : match;
 };
 
 /**
  * An input/output match: `ioLike` for the text, and again for its
  * `\uXXXX`-escaped form when that differs (JSON written with `ensure_ascii`).
+ * Both take the `shouldUseFtsTokenPrefilter` decision on the text as typed.
  */
 const ioMatcher =
   (column: "e.input" | "e.output"): SearchMatcher =>
   (eb, search) => {
     const escaped = searchText(toJsonUnicodeEscaped(search.text));
+    const prefilter = shouldUseFtsTokenPrefilter(search.text);
     return [
-      ioLike(eb, eb.ref(column), search),
+      ioLike(eb, eb.ref(column), search, prefilter),
       ...(escaped.text !== search.text
-        ? [ioLike(eb, eb.ref(column), escaped)]
+        ? [ioLike(eb, eb.ref(column), escaped, prefilter)]
         : []),
     ];
   };
