@@ -1,5 +1,5 @@
+import { LangfuseNotFoundError } from "@langfuse/shared";
 import { type Prisma } from "@langfuse/shared/src/db";
-import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import {
@@ -87,7 +87,11 @@ export const authorizedApplicationsRouter = createTRPCRouter({
         },
         select: { id: true },
       });
-      if (grants.length === 0) throw new TRPCError({ code: "NOT_FOUND" });
+      if (grants.length === 0) {
+        throw new LangfuseNotFoundError(
+          "No authorization found for this application in this organization",
+        );
+      }
       for (const { id } of grants) {
         await revokeGrant(id, { userId: ctx.session.user.id });
       }

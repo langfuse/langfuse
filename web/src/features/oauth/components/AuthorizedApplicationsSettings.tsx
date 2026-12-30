@@ -202,6 +202,7 @@ export function AuthorizedApplicationsSettings() {
   const list = api.authorizedApplications.list.useQuery();
   const revoke = api.authorizedApplications.revoke.useMutation({
     onSuccess: () => utils.authorizedApplications.list.invalidate(),
+    meta: { silentAllErrors: true },
   });
 
   return (
@@ -225,6 +226,8 @@ export function AuthorizedApplicationsSettings() {
             variant="destructive"
             noCapture
             loading={revoke.isPending}
+            error={revoke.error?.message}
+            onAfterDismiss={revoke.reset}
             onConfirm={async (application) => {
               await revoke.mutateAsync({
                 applicationId: application.applicationId,
