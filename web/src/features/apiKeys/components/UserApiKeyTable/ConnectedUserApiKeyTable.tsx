@@ -178,7 +178,7 @@ function toOwner(apiKey: ListedApiKey): UserApiKeyRow["owner"] {
 
 /** ownerLimit withholds the permissions the key's owner does not hold */
 function ownerLimit(
-  effectiveActions: Action[] | null,
+  effectiveActions: Action[] | undefined,
   isOwn: boolean,
   ownerName: string | null | undefined,
 ): PermissionLimit | undefined {
