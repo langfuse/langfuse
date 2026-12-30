@@ -7,15 +7,14 @@
 
 ## Observability
 
-Metric tags stay bounded: `client` is a known client's host, the built-in
-client's ID, or `other`.
+Metric tags stay bounded: a `grant_type` the token endpoint does not serve is
+tagged `other`.
 
-| Signal                                                        | What it shows                                                                                            |
-| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `langfuse.oauth.token` `{grant_type, outcome, error, client}` | Code exchanges and refreshes, issued or refused                                                          |
-| `langfuse.oauth.client_metadata_fetch` `{outcome, client}`    | Fetches of client metadata documents                                                                     |
-| `langfuse.oauth.grant.revoked` `{reason}`                     | Ended connections: `user`, `client`, `refresh_reuse`, `code_reuse`, `membership_removed`, `user_deleted` |
-| `langfuse.oauth.refresh_token.reused_within_leeway`           | Refresh tokens used again within the leeway                                                              |
-| Log `OAuth grant refused` (info)                              | Why a token request failed, with client, grant and user IDs                                              |
-| Log `OAuth connection revoked for a reused credential` (warn) | A possibly stolen code or refresh token                                                                  |
-| Audit `oauthGrant` `delete`, `after.reason`                   | Who ended a connection and why                                                                           |
+| Signal                                                        | What it shows                                                      |
+| ------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `langfuse.oauth.token` `{grant_type, outcome, error}`         | Code exchanges and refreshes, issued or refused                    |
+| `langfuse.oauth.grant.revoked` `{reason}`                     | Ended connections: `user`, `client`, `refresh_reuse`, `code_reuse` |
+| `langfuse.oauth.refresh_token.reused_within_leeway`           | Refresh tokens used again within the leeway                        |
+| Log `OAuth grant refused` (info)                              | Why a token request failed, with client, grant and user IDs        |
+| Log `OAuth connection revoked for a reused credential` (warn) | A possibly stolen code or refresh token                            |
+| Audit `oauthGrant` `delete`, `after.reason`                   | Who ended a connection and why                                     |

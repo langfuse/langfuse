@@ -120,56 +120,23 @@ async function fetchClientMetadataDocument(
   url: string | URL | Request,
   { dispatcher: _dispatcher, ...options }: RequestInitWithDispatcher = {},
 ): Promise<Response> {
-  const documentUrl = new URL(url instanceof Request ? url.url : url);
-  const count = (outcome: string) =>
-    recordIncrement("langfuse.oauth.client_metadata_fetch", 1, {
-      outcome,
-      client: clientMetricTag(documentUrl.href),
+  const { hostname } = new URL(url instanceof Request ? url.url : url);
+  if (isIPAddress(hostname)) {
+    validateOutboundResolvedIp({
+      hostname,
+      ip: hostname,
+      whitelist: { hosts: [], ips: [], ip_ranges: [] },
+      logContext: CLIENT_DOCUMENT_LOG_CONTEXT,
     });
-  try {
-    if (isIPAddress(documentUrl.hostname)) {
-      validateOutboundResolvedIp({
-        hostname: documentUrl.hostname,
-        ip: documentUrl.hostname,
-        whitelist: { hosts: [], ips: [], ip_ranges: [] },
-        logContext: CLIENT_DOCUMENT_LOG_CONTEXT,
-      });
-    }
-    // A redirect could lead past the check above; the draft forbids following one.
-    const response = await fetch(
-      url,
-      addSecureOutboundConnectionValidation(
-        { ...options, redirect: "error" },
-        { logContext: CLIENT_DOCUMENT_LOG_CONTEXT },
-      ),
-    );
-    count(response.ok ? "ok" : `http_${response.status}`);
-    return response;
-  } catch (error) {
-    count("failed");
-    throw error;
   }
-}
-
-/**
- * KNOWN_CLIENT_HOSTS publish the metadata documents of well-known clients.
- * Metrics tag any other client as "other", so publishing a document never
- * adds a tag value.
- */
-const KNOWN_CLIENT_HOSTS = new Set([
-  "claude.ai",
-  "chatgpt.com",
-  "cursor.com",
-  "vscode.dev",
-  "www.postman.com",
-]);
-
-function clientMetricTag(clientId: unknown): string {
-  if (typeof clientId !== "string") return "none";
-  if (findBuiltInClient(clientId)) return clientId;
-  if (!URL.canParse(clientId)) return "other";
-  const { host } = new URL(clientId);
-  return KNOWN_CLIENT_HOSTS.has(host) ? host : "other";
+  // A redirect could lead past the check above; the draft forbids following one.
+  return fetch(
+    url,
+    addSecureOutboundConnectionValidation(
+      { ...options, redirect: "error" },
+      { logContext: CLIENT_DOCUMENT_LOG_CONTEXT },
+    ),
+  );
 }
 
 const configuration: Configuration = {
@@ -280,6 +247,14 @@ function serverMetadata(discovery: Record<string, unknown>) {
   };
 }
 
+/** GRANT_TYPES are the grant types the token endpoint serves; metrics tag any other requested value as "other". */
+const GRANT_TYPES = new Set(["authorization_code", "refresh_token"]);
+
+const grantTypeTag = (grantType: unknown) =>
+  typeof grantType === "string" && GRANT_TYPES.has(grantType)
+    ? grantType
+    : "other";
+
 function createOAuthServer() {
   const provider = new Provider(getIssuer(), {
     ...configuration,
@@ -308,24 +283,20 @@ function createOAuthServer() {
   });
   provider.on("grant.success", (ctx) => {
     recordIncrement("langfuse.oauth.token", 1, {
-      grant_type: String(ctx.oidc.params?.grant_type),
+      grant_type: grantTypeTag(ctx.oidc.params?.grant_type),
       outcome: "success",
-      client: clientMetricTag(ctx.oidc.client?.clientId),
     });
   });
   // Refused code exchanges and refreshes, replays included, leave a trace.
   provider.on("grant.error", (ctx, error) => {
-    const clientId = ctx.oidc.client?.clientId ?? ctx.oidc.params?.client_id;
-    const grantType = String(ctx.oidc.params?.grant_type);
     recordIncrement("langfuse.oauth.token", 1, {
-      grant_type: grantType,
+      grant_type: grantTypeTag(ctx.oidc.params?.grant_type),
       outcome: "error",
       error: error.error,
-      client: clientMetricTag(clientId),
     });
     logger.info("OAuth grant refused", {
-      clientId,
-      grantType,
+      clientId: ctx.oidc.client?.clientId ?? ctx.oidc.params?.client_id,
+      grantType: ctx.oidc.params?.grant_type,
       grantId: ctx.oidc.entities.Grant?.jti,
       userId: ctx.oidc.entities.Account?.accountId,
       error: error.error,

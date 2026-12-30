@@ -20,7 +20,6 @@ import { assertValidOrgOwnershipChange } from "@/src/features/rbac/server/owners
 import { requireGatewayEnabledForRole } from "@/src/features/ai-gateway/server/availability";
 import { getSfdcService } from "@/src/ee/features/sfdc-sync/server/sfdcService";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
-import { recordEndingConnections } from "@/src/features/oauth/server/storage";
 import { writeScimError } from "@/src/features/public-api/server/writeError";
 import { type ScimUsersActor } from "@/src/features/scim/server/scimUsers";
 import {
@@ -297,12 +296,6 @@ async function deprovisionOrReject(
         orgId,
         from: membership.role,
       });
-      await recordEndingConnections(
-        tx,
-        { userId, orgId },
-        { apiKeyId },
-        "membership_removed",
-      );
       await deleteOrgMembership(tx, { orgId, userId });
       await deleteApiKeys({
         ctx: withPrisma(ctx, tx),
