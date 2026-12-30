@@ -474,6 +474,7 @@ export function useScoreAnalyticsQuery(
     const score1ModeMetrics = !isNumeric
       ? calculateModeMetrics({
           distribution: isBoolean ? distribution1 : apiData.distribution1,
+          binCategories: isBoolean ? booleanCategories : undefined,
           timeSeries: apiData.timeSeriesCategorical1,
           totalCount: apiData.counts.score1Total,
         })
@@ -485,12 +486,14 @@ export function useScoreAnalyticsQuery(
         if (isSameScore) {
           return calculateModeMetrics({
             distribution: isBoolean ? distribution1 : apiData.distribution1, // Reuse Score 1 data
+            binCategories: isBoolean ? booleanCategories : undefined,
             timeSeries: apiData.timeSeriesCategorical1, // Reuse Score 1 data
             totalCount: apiData.counts.score2Total,
           });
         }
         return calculateModeMetrics({
           distribution: isBoolean ? distribution2 : apiData.distribution2,
+          binCategories: isBoolean ? booleanScore2Categories : undefined,
           timeSeries: apiData.timeSeriesCategorical2,
           totalCount: apiData.counts.score2Total,
         });
