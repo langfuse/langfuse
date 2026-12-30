@@ -88,7 +88,6 @@ export const applicationToastOperations = [
   "prompt_tags.update",
   "query.execute",
   "read_path.switch",
-  "remote_experiment.configure",
   "remote_experiment.delete",
   "remote_experiment.trigger",
   "remote_experiment.update",

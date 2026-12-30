@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   capture: vi.fn(),
   headerRender: vi.fn(),
   hasConfigAccess: false,
+  hasScoreSaveAccess: true,
   configsLoading: false,
   scoreEditsDisabled: false,
 }));
@@ -65,7 +66,8 @@ vi.mock("@/src/components/layouts/header", async (importOriginal) => {
 });
 
 vi.mock("@/src/features/rbac/utils/checkProjectAccess", () => ({
-  useHasProjectAccess: () => mocks.hasConfigAccess,
+  useHasProjectAccess: ({ scope }: { scope: string }) =>
+    scope === "scores:save" ? mocks.hasScoreSaveAccess : mocks.hasConfigAccess,
 }));
 vi.mock("@/src/features/notifications/showErrorToast", () => ({
   showErrorToast: vi.fn(),
@@ -197,6 +199,7 @@ describe("unified annotation targets", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.hasConfigAccess = false;
+    mocks.hasScoreSaveAccess = true;
     mocks.configsLoading = false;
     mocks.scoreEditsDisabled = false;
     Element.prototype.scrollIntoView = vi.fn();
@@ -1748,6 +1751,166 @@ describe("unified annotation targets", () => {
     expect(
       screen.queryByRole("status", { name: "Score save status" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("disables score controls with a permission tooltip and blocks keyboard saves without scores:save", async () => {
+    mocks.hasScoreSaveAccess = false;
+    const numericConfig = {
+      ...defaultConfig,
+      id: "helpfulness",
+      name: "Helpfulness",
+      dataType: "NUMERIC" as const,
+      categories: null,
+      minValue: 1,
+      maxValue: 5,
+    };
+    const textConfig = {
+      ...defaultConfig,
+      id: "feedback",
+      name: "Feedback",
+      dataType: "TEXT" as const,
+      categories: null,
+    };
+    const savedTextScore = {
+      ...serverQualityScore(),
+      id: "saved-feedback",
+      configId: "feedback",
+      name: "Feedback",
+      dataType: "TEXT" as const,
+      value: 0,
+      stringValue: "Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6",
+      comment: null,
+      observationId: null,
+      traceId: "trace-1",
+      metadata: "{}",
+    };
+
+    renderContent(
+      <AnnotationForm
+        scoreTarget={{ type: "trace", traceId: "trace-1" }}
+        serverScores={[savedTextScore]}
+        scoreMetadata={{ projectId: "project", queueId: "queue-1" }}
+        analyticsData={{
+          type: "trace",
+          source: "AnnotationQueue",
+          isV4: true,
+        }}
+        configSelection={{
+          mode: "fixed",
+          configs: [defaultConfig, numericConfig, textConfig],
+        }}
+      />,
+    );
+
+    const numericInput = screen.getByRole("spinbutton");
+    expect(numericInput).toBeDisabled();
+    expect(screen.getByRole("tab", { name: /False/ })).toBeDisabled();
+    expect(screen.getByRole("tab", { name: /True/ })).toBeDisabled();
+
+    const tooltipTrigger = numericInput.closest("[data-score-control]")
+      ?.parentElement as HTMLElement;
+    expect(tooltipTrigger).toHaveAttribute("tabindex", "0");
+    fireEvent.focus(tooltipTrigger);
+    expect(
+      await screen.findByRole("tooltip", {
+        name: "You don't have permission to create scores.",
+      }),
+    ).toBeInTheDocument();
+    fireEvent.blur(tooltipTrigger);
+
+    // Saved free-text scores stay read-only without a blocking overlay so
+    // viewers can still scroll and select long values.
+    const textInput = screen.getByRole("textbox");
+    expect(textInput).toHaveAttribute("readonly");
+    expect(textInput).not.toBeDisabled();
+    expect(
+      textInput
+        .closest("[data-score-control]")
+        ?.parentElement?.querySelector(".cursor-not-allowed"),
+    ).toBeNull();
+    fireEvent.focus(textInput);
+    expect(
+      await screen.findByRole("tooltip", {
+        name: "You don't have permission to create scores.",
+      }),
+    ).toBeInTheDocument();
+    fireEvent.blur(textInput);
+
+    fireEvent.keyDown(window, { key: "1" });
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it("disables Add score with a permission tooltip in selectable mode without scores:save", async () => {
+    mocks.hasScoreSaveAccess = false;
+    localStorage.setItem("emptySelectedConfigIds:trace", JSON.stringify([]));
+
+    renderContent(
+      <AnnotationForm
+        scoreTarget={{ type: "trace", traceId: "trace-1" }}
+        serverScores={[]}
+        scoreMetadata={{ projectId: "project" }}
+        analyticsData={{
+          type: "trace",
+          source: "TraceDetail",
+          isV4: true,
+        }}
+        configSelection={{ mode: "selectable" }}
+      />,
+    );
+
+    const addButton = screen.getByRole("button", { name: "Add score" });
+    expect(addButton).toBeDisabled();
+
+    const tooltipTrigger = addButton.parentElement as HTMLElement;
+    expect(tooltipTrigger).toHaveAttribute("tabindex", "0");
+    fireEvent.focus(tooltipTrigger);
+    expect(
+      await screen.findByRole("tooltip", {
+        name: "You don't have permission to create scores.",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("disables saved comment deletion when scores:save is missing or the config is archived", async () => {
+    const savedScore = {
+      ...serverQualityScore(),
+      observationId: null,
+      traceId: "trace-1",
+      metadata: "{}",
+    };
+    const renderScoreForm = (config: ScoreConfigDomain) => (
+      <AnnotationForm
+        scoreTarget={{ type: "trace", traceId: "trace-1" }}
+        serverScores={[savedScore]}
+        scoreMetadata={{ projectId: "project", queueId: "queue-1" }}
+        analyticsData={{
+          type: "trace",
+          source: "AnnotationQueue",
+          isV4: true,
+        }}
+        configSelection={{ mode: "fixed", configs: [config] }}
+      />
+    );
+
+    mocks.hasScoreSaveAccess = true;
+    const view = renderContent(
+      renderScoreForm({ ...defaultConfig, isArchived: true }),
+    );
+    fireEvent.click(screen.getByTitle("Add or view score comment"));
+    const archivedDialog = await screen.findByRole("dialog");
+    expect(within(archivedDialog).getByRole("textbox")).toBeDisabled();
+    expect(within(archivedDialog).getByRole("button")).toBeDisabled();
+
+    view.unmount();
+    mocks.hasScoreSaveAccess = false;
+    renderContent(renderScoreForm(defaultConfig));
+    fireEvent.click(screen.getByTitle("Add or view score comment"));
+    const restrictedDialog = await screen.findByRole("dialog");
+    const restrictedComment = within(restrictedDialog).getByRole("textbox");
+    expect(restrictedComment).toHaveAttribute("readonly");
+    expect(restrictedComment).not.toBeDisabled();
+    expect(within(restrictedDialog).getByRole("button")).toBeDisabled();
   });
 });
 
