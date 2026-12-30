@@ -1,5 +1,6 @@
+import { hash } from "crypto";
+
 import { publicKeyPrefix, secretKeyPrefix } from "@langfuse/shared";
-import { createShaHash } from "@langfuse/shared/src/server/auth/apiKeys";
 
 import { env } from "@/src/env.mjs";
 import { parseAuthorizationHeader } from "@/src/features/apiKey/helpers/parseAuthorizationHeader";
@@ -15,12 +16,11 @@ export const GATEWAY_RESOURCE_PATH = "/ai-gateway";
 export const OAUTH_GRANT_KEY_PREFIX = "oauth-grant:";
 
 /**
- * hashOAuthCredential is how tokens and codes are stored: the salted SHA-256
- * API keys use, which the AI gateway also derives. They are 256 random bits,
- * so a fast hash cannot be brute-forced.
+ * hashOAuthCredential is how tokens and codes are stored. They are 256 random
+ * bits, so a plain SHA-256 needs neither a salt nor a slow hash.
  */
 export function hashOAuthCredential(value: string): string {
-  return createShaHash(value, env.SALT);
+  return hash("sha256", value);
 }
 
 /** isOAuthAccessToken tells whether a bearer token may be an OAuth access token rather than an API key, which starts with a Langfuse key prefix. */
