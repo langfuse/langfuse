@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { apiKeyRolesOfferedForScope } from "@/src/features/apiKey/fns/apiKeyRolesOfferedForScope";
+import { apiKeyRolesOfferedForScope } from "@/src/features/apiKeys/fns/apiKeyRolesOfferedForScope";
 import { rolePermissionCount } from "@/src/features/rbac/components/RolePermissionList";
 
 describe("apiKeyRolesOfferedForScope", () => {
