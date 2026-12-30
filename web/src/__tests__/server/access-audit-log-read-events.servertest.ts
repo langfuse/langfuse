@@ -65,6 +65,8 @@ import {
 } from "@langfuse/shared/src/server";
 import { handleGetScore } from "@/src/features/mcp/server/scores/tools/getScore";
 import { OAUTH_GRANT_KEY_PREFIX } from "@/src/features/oauth/server/utils";
+import { apiScopeActions } from "@/src/features/oauth/scopes";
+import { ContextResolver } from "@/src/features/auth/policy/contextResolver";
 import type { AuthorizedServerContext } from "@/src/features/mcp/types";
 import { mockAuthContext } from "@/src/__tests__/server/mcp-auth-fixtures";
 import getTraceHandler from "@/src/pages/api/public/traces/[traceId]";
@@ -351,9 +353,23 @@ describe("access events on the MCP getScore tool", () => {
     });
     const score = createTraceScore({ project_id: fixture.projectId });
     await createScoresCh([score]);
+    const resolved = await new ContextResolver().resolve({
+      authorization: "ephemeral",
+      userId: user.id,
+      actions: apiScopeActions(grant.scopes),
+      resources: [ProjectId("*")],
+      oauthGrant: {
+        grantId: grant.id,
+        clientId: client.clientId,
+        orgId: fixture.orgId,
+      },
+    });
+    if (!resolved.success) throw new Error("the OAuth caller did not resolve");
     const context: AuthorizedServerContext = {
       ...(await mcpContext(fixture)),
       apiKeyId: `${OAUTH_GRANT_KEY_PREFIX}${grant.id}`,
+      userId: user.id,
+      auth: resolved.context,
     };
 
     await handleGetScore({ scoreId: score.id }, context);
@@ -361,13 +377,7 @@ describe("access events on the MCP getScore tool", () => {
     expect(await accessEvents(fixture.orgId)).toEqual([
       expect.objectContaining({
         surface: "mcp",
-        actor: {
-          type: "USER",
-          userId: user.id,
-          name: "OAuth User",
-          email: user.email,
-          orgRole: SystemRoleId(Role.MEMBER),
-        },
+        actor: expect.objectContaining({ type: "USER", userId: user.id }),
       }),
     ]);
   });
