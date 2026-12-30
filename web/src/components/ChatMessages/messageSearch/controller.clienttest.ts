@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatMessageRole, ChatMessageType } from "@langfuse/shared";
 import {
   applyCodeMirrorSearchQuery,
@@ -30,6 +31,56 @@ describe("message search controller", () => {
     vi.runAllTimers();
     return controller.getSnapshot().matches;
   };
+
+  it("starts at the first match when Enter commits a pending query", () => {
+    const controller = createMessageSearchController(["page-1"]);
+    controller.registerPageMessages("page-1", [
+      {
+        id: "message-1",
+        type: ChatMessageType.User,
+        role: ChatMessageRole.User,
+        content: "blue red blue blue",
+      },
+    ]);
+
+    controller.setQueryInput("blue");
+    controller.nextMatch();
+    expect(controller.getSnapshot().activeMatch?.from).toBe(0);
+
+    controller.nextMatch();
+    expect(controller.getSnapshot().activeMatch?.from).toBe(9);
+  });
+
+  it("scrolls straight to the last match when Previous commits a pending query", () => {
+    const controller = createMessageSearchController(["page-1"]);
+    const ids = ["first", "second", "last"];
+    const message = {
+      type: ChatMessageType.User,
+      role: ChatMessageRole.User,
+      content: "blue",
+    } as const;
+    controller.registerPageMessages(
+      "page-1",
+      ids.map((id) => ({ id, ...message })),
+    );
+    const scrolled: string[] = [];
+    for (const id of ids) {
+      const row = document.createElement("div");
+      row.scrollIntoView = () => {
+        scrolled.push(id);
+      };
+      controller.registerMessageTarget("page-1", id, {
+        rowRef: { current: row },
+        editorRef: { current: null },
+      });
+    }
+
+    controller.setQueryInput("blue");
+    controller.previousMatch();
+
+    expect(controller.getSnapshot().activeMatch?.messageId).toBe("last");
+    expect(scrolled).toEqual(["last"]);
+  });
 
   it("finds all occurrences of a query", () => {
     const controller = createMessageSearchController(["page-1"]);
