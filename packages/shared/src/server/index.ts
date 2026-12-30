@@ -230,7 +230,6 @@ export * from "./redis/blobStorageIntegrationQueue";
 export * from "./redis/blobStorageIntegrationProcessingQueue";
 export * from "./redis/dataRetentionQueue";
 export * from "./redis/dataRetentionProcessingQueue";
-export * from "./redis/oauthCleanupQueue";
 export * from "./redis/coreDataS3ExportQueue";
 export * from "./redis/notificationQueue";
 export * from "./webhooks/validation";

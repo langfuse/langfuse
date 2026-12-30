@@ -1,4 +1,6 @@
 /** @vitest-environment node */
+import { randomUUID } from "crypto";
+
 import {
   Client,
   StreamableHTTPClientTransport,
@@ -9,7 +11,7 @@ import {
   createOrgMembership,
   updateOrgMembership,
 } from "@langfuse/shared/memberships";
-import { prisma } from "@langfuse/shared/src/db";
+import { AuditLogRecordType, prisma } from "@langfuse/shared/src/db";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 
 import {
@@ -185,5 +187,34 @@ describe("what an OAuth token may do at MCP", () => {
       }),
     ).rejects.toThrow(/Project not found or this API key has no access/);
     await client.close();
+  });
+
+  it("audits a change made with the token as the user who connected the client", async () => {
+    const { orgId, projectId, user } = await newMember();
+    const tokens = await connect(
+      documentClient(),
+      { scope: "prompts:read prompts:write", resource: getMcpResource() },
+      { organizationId: orgId },
+    );
+    const client = await mcpClient(tokens.access_token);
+    const name = `oauth-audit-${randomUUID()}`;
+
+    const created = await client.callTool({
+      name: "createTextPrompt",
+      arguments: { projectId, name, prompt: "Hello {{name}}" },
+    });
+    await client.close();
+
+    expect(created.isError).toBeFalsy();
+    expect(
+      await prisma.auditLog.findFirstOrThrow({
+        where: { projectId, resourceType: "prompt", action: "create" },
+        select: { type: true, userId: true, apiKeyId: true },
+      }),
+    ).toEqual({
+      type: AuditLogRecordType.USER,
+      userId: user.id,
+      apiKeyId: null,
+    });
   });
 });
