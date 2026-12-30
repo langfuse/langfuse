@@ -293,6 +293,29 @@ When you change the shared MCP setup:
     cp .env.dev.example .env
    ```
 
+   If any default port (3000, 3030, 5432, 6379, 8123, 9000, 9090, 1025) is already in use on your machine, adjust `.env` before step 5:
+   - The host port variables at the top of `.env` only change the Docker port mappings. Update the matching connection settings as well. Otherwise migrations and the app connect to whatever else holds the default port, and `pnpm run dx` resets that database.
+
+     | Host port variable       | Connection settings that must use the same port                                                               |
+     | ------------------------ | ------------------------------------------------------------------------------------------------------------- |
+     | `POSTGRES_HOST_PORT`     | `DATABASE_URL`, `DIRECT_URL`                                                                                  |
+     | `REDIS_HOST_PORT`        | `REDIS_PORT`                                                                                                  |
+     | `CLICKHOUSE_HTTP_PORT`   | `CLICKHOUSE_URL`                                                                                              |
+     | `CLICKHOUSE_NATIVE_PORT` | `CLICKHOUSE_MIGRATION_URL`                                                                                    |
+     | `MINIO_API_PORT`         | `LANGFUSE_S3_BATCH_EXPORT_ENDPOINT`, `LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT`, `LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT` |
+     | `MAILPIT_SMTP_PORT`      | `SMTP_CONNECTION_URL`                                                                                         |
+
+     If you created a `.env.test` (see [Test Database Setup](#test-database-setup)), update the ports in it too.
+
+   - Do not set `PORT` in `.env`. The web app and the worker both load `.env`, so both would try to bind that port. Instead, set `NEXTAUTH_URL` and `LANGFUSE_AI_FEATURES_HOST` to the new web URL and start the two apps separately, in place of `pnpm run dev`:
+
+     ```bash
+     PORT=3100 pnpm run dev:web
+     PORT=3130 pnpm run dev:worker # only if 3030 is taken; the worker defaults to 3030
+     ```
+
+     `pnpm run dx` in step 5 ends by running `pnpm run dev`; stop it once the dev servers start and use these commands instead. Setting `PORT` explicitly also matters because, without it, `next dev` silently moves to 3001 when 3000 is taken, which no longer matches `NEXTAUTH_URL`.
+
 5. Run the entire infrastructure in dev mode. **Note**: if you have an existing database, this command wipes it. Also, this will fail on the very first run. Please run it again.
 
    ```bash
