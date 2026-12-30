@@ -2,7 +2,7 @@ import { type ComponentProps } from "react";
 import { expect, within } from "storybook/test";
 import preview from "../../../../.storybook/preview";
 import { QueryTokens } from "./QueryTokens";
-import { WORD_JOINER } from "./QueryTokens.constants";
+import { WORD_JOINER } from "./QueryTokens.constants.pure";
 
 const meta = preview.meta({
   component: QueryTokens,

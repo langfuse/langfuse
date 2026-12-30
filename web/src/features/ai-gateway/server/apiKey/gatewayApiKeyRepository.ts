@@ -166,6 +166,22 @@ export class GatewayApiKeyRepository {
     });
   }
 
+  /** Resolves a visible gateway key's ID and owning user ID (null for service-account keys). */
+  getGatewayApiKeySubject(params: {
+    organizationId: string;
+    ownerUserId?: string;
+    apiKeyId: string;
+  }) {
+    return this.prisma.apiKey.findFirst({
+      where: {
+        id: params.apiKeyId,
+        ...gatewayApiKeyWhere(params),
+        gatewayAssociation: { isNot: null },
+      },
+      select: { id: true, userId: true },
+    });
+  }
+
   /**
    * Writes only while the key is still in scope and its patterns are the ones
    * the editor loaded, so a connection rename committed in between is not

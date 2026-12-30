@@ -1,7 +1,6 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import React, { useState } from "react";
 import { ArrowUpRight } from "@langfuse/icons";
-import { useSession } from "next-auth/react";
 
 import { type SystemRole } from "@langfuse/shared/src/db";
 
@@ -43,7 +42,7 @@ const DEFAULT_ROLE: SystemRole = "MEMBER";
 /** ApiKeyCreateValues is the resolved create-form payload the button forwards to the create mutation. */
 export type ApiKeyCreateValues = {
   name: string;
-  role?: SystemRole;
+  role: SystemRole;
   expiresAt: Date | null;
 };
 
@@ -107,11 +106,6 @@ function ApiKeyCreateForm({
 }: Extract<ApiKeyCreateDialogContentProps, { type: "form" }>) {
   const roles = apiKeyRolesOfferedForScope(scope);
   const resourceKinds = apiKeyResourceKinds(scope);
-  const { data: session } = useSession();
-  const roleSelectionEnabled =
-    (scope === "project"
-      ? session?.environment?.apiKeyProjectRoleSelectionEnabled
-      : session?.environment?.apiKeyOrgRoleSelectionEnabled) ?? false;
 
   const [name, setName] = useState("");
   const [role, setRole] = useState<SystemRole>(DEFAULT_ROLE);
@@ -171,7 +165,7 @@ function ApiKeyCreateForm({
     setLocalExpirationError(null);
     onSubmit({
       name: name.trim(),
-      ...(roleSelectionEnabled ? { role } : {}),
+      role,
       expiresAt,
     });
   };
@@ -216,73 +210,69 @@ function ApiKeyCreateForm({
             onCustomExpiryChange={handleCustomExpiryChange}
           />
 
-          {roleSelectionEnabled && (
-            <div className="flex flex-col gap-1.5">
-              <Label>Permissions</Label>
-              <Select
-                open={roleSelectOpen}
-                onOpenChange={setRoleSelectOpen}
-                value={role}
-                onValueChange={(value) => {
-                  setRole(value as SystemRole);
-                  onClearErrors?.();
-                }}
-              >
-                <SelectTrigger className="h-auto" disableValueLineClamp>
-                  <div className="flex items-start gap-2 text-left">
-                    <SelectedRoleIcon size="base" __rawClassName="mt-1" />
-                    <div className="flex flex-col">
-                      <span className="font-bold">{selectedRole.name}</span>
-                      <span className="text-muted-foreground text-xs">
-                        {selectedRole.description}
-                      </span>
-                    </div>
+          <div className="flex flex-col gap-1.5">
+            <Label>Permissions</Label>
+            <Select
+              open={roleSelectOpen}
+              onOpenChange={setRoleSelectOpen}
+              value={role}
+              onValueChange={(value) => {
+                setRole(value as SystemRole);
+                onClearErrors?.();
+              }}
+            >
+              <SelectTrigger className="h-auto" disableValueLineClamp>
+                <div className="flex items-start gap-2 text-left">
+                  <SelectedRoleIcon size="base" __rawClassName="mt-1" />
+                  <div className="flex flex-col">
+                    <span className="font-bold">{selectedRole.name}</span>
+                    <span className="text-muted-foreground text-xs">
+                      {selectedRole.description}
+                    </span>
                   </div>
-                </SelectTrigger>
-                <SelectContent className="w-(--radix-select-trigger-width)">
-                  {roles.map((r) => (
-                    <RoleSelectItem
-                      key={r}
-                      role={r}
-                      display={apiKeyRoleDisplay}
-                      showIcon
-                      onViewPermissions={openPermissions}
-                    />
-                  ))}
-                </SelectContent>
-              </Select>
-              <p className="text-muted-foreground ml-1 text-xs">
-                {apiKeyRoleGrowthNote}{" "}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPermissionsRole(role);
-                    setPermissionsOpen(true);
-                  }}
-                  className="hover:text-foreground"
-                >
-                  View{" "}
-                  <span className="inline-flex items-center gap-0.5 underline">
-                    {rolePermissionCountLabel(role, resourceKinds)}
-                    <ArrowUpRight size="sm" />
-                  </span>
-                </button>
-              </p>
-            </div>
-          )}
+                </div>
+              </SelectTrigger>
+              <SelectContent className="w-(--radix-select-trigger-width)">
+                {roles.map((r) => (
+                  <RoleSelectItem
+                    key={r}
+                    role={r}
+                    display={apiKeyRoleDisplay}
+                    showIcon
+                    onViewPermissions={openPermissions}
+                  />
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-muted-foreground ml-1 text-xs">
+              {apiKeyRoleGrowthNote}{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  setPermissionsRole(role);
+                  setPermissionsOpen(true);
+                }}
+                className="hover:text-foreground"
+              >
+                View{" "}
+                <span className="inline-flex items-center gap-0.5 underline">
+                  {rolePermissionCountLabel(role, resourceKinds)}
+                  <ArrowUpRight size="sm" />
+                </span>
+              </button>
+            </p>
+          </div>
 
           <FormError message={formError} announce />
         </div>
 
-        {roleSelectionEnabled && (
-          <RolePermissionPopup
-            open={permissionsOpen}
-            onOpenChange={setPermissionsOpen}
-            role={permissionsRole}
-            display={(target) => apiKeyPermissionPopupDisplay(target, scope)}
-            resourceKinds={resourceKinds}
-          />
-        )}
+        <RolePermissionPopup
+          open={permissionsOpen}
+          onOpenChange={setPermissionsOpen}
+          role={permissionsRole}
+          display={(target) => apiKeyPermissionPopupDisplay(target, scope)}
+          resourceKinds={resourceKinds}
+        />
       </DialogBody>
       <DialogFooter>
         <Button onClick={submit} loading={isPending} disabled={submitDisabled}>

@@ -34,6 +34,7 @@ vi.mock("@/src/utils/api", () => {
         },
         testUpdate: mutation,
         bedrockIamRoleAuth: { useQuery: () => ({ data: undefined }) },
+        discoveredModels: { useQuery: () => ({ data: undefined }) },
       },
       organizationLlmApiKey: {
         all: { useQuery: () => ({ data: { data: [] } }) },
@@ -42,6 +43,7 @@ vi.mock("@/src/utils/api", () => {
         test: mutation,
         testUpdate: mutation,
         bedrockIamRoleAuth: { useQuery: () => ({ data: undefined }) },
+        discoveredModels: { useQuery: () => ({ data: undefined }) },
       },
       useUtils: () => ({
         llmApiKey: { invalidate: vi.fn() },

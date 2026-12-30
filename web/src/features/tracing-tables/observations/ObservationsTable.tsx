@@ -54,7 +54,7 @@ import {
   buildTracePath,
 } from "@langfuse/shared";
 
-import { formatIntervalSeconds } from "@/src/utils/dates";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
 import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
 import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
@@ -92,7 +92,7 @@ import { createDateTableColumn } from "@/src/components/design-system/table/colu
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
 import { createIdTableColumn } from "@/src/components/design-system/table/columns/createIdTableColumn";
 import { createDurationTableColumn } from "@/src/components/design-system/table/columns/createDurationTableColumn";
-import { createItemBadgeTableColumn } from "@/src/components/design-system/table/columns/createItemBadgeTableColumn";
+import { createLangfuseEntityBadgeTableColumn } from "@/src/components/design-system/table/columns/createLangfuseEntityBadgeTableColumn.pure";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { createTagsTableColumn } from "@/src/components/design-system/table/columns/createTagsTableColumn";
@@ -103,6 +103,7 @@ import {
   detailPageListKeys,
   useDetailPageLists,
 } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
+import { stepsBetweenTraces } from "@/src/features/navigate-detail-pages/detailNavigationNeighbors";
 import { useTableViewManager } from "@/src/components/table/table-view-presets/hooks/useTableViewManager";
 import { useTableViewFilterChange } from "@/src/components/table/table-view-presets/hooks/useTableViewFilterChange";
 import { TableSearchBar } from "@/src/features/search-bar/components/TableSearchBar";
@@ -699,6 +700,9 @@ export default function ObservationsTable({
     },
   });
 
+  // Embedded tables pass their own filters and keep one-row steps.
+  const navigateBetweenTraces =
+    externalFilterState === undefined && stepsBetweenTraces(filterState);
   useEffect(() => {
     if (generations.isSuccess) {
       setDetailPageList(
@@ -712,11 +716,13 @@ export default function ObservationsTable({
               : {}),
             startTime: g.startTime.toISOString(),
           },
+          navigationGroup:
+            navigateBetweenTraces && g.traceId ? g.traceId : undefined,
         })),
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [generations.isSuccess, generations.data]);
+  }, [generations.isSuccess, generations.data, navigateBetweenTraces]);
 
   const { scoreColumns, isLoading: isColumnLoading } =
     useScoreColumns<ObservationsTableRow>({
@@ -796,7 +802,7 @@ export default function ObservationsTable({
       enableHiding: true,
       enableSorting,
     }),
-    createItemBadgeTableColumn<ObservationsTableRow>({
+    createLangfuseEntityBadgeTableColumn<ObservationsTableRow>({
       accessorKey: "type",
       header: "Type",
       size: 50,
@@ -1134,7 +1140,7 @@ export default function ObservationsTable({
       size: 100,
       headerTooltip: {
         description: "Track changes via the version tag.",
-        href: "https://langfuse.com/docs/experimentation",
+        href: "https://langfuse.com/docs/observability/features/releases-and-versioning",
       },
       enableHiding: true,
       enableSorting,

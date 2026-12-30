@@ -15,6 +15,8 @@ import {
   hasInternalAccess,
 } from "@/src/features/feature-flags/utils";
 import { canViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
+import { throwIfSessionEvalsUnavailable } from "@/src/features/evals/server/sessionEvalsAccess";
+import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { canViewTopics } from "@/src/features/topics/topicsAccess";
 import {
   createTRPCRouter,
@@ -68,6 +70,7 @@ import {
   applyCommentFilters,
   isCommentFilterColumn,
   getLatestSdkVersionInfoFromEvents,
+  loadSessionTranscript,
 } from "@langfuse/shared/src/server";
 
 import { type AgentGraphDataResponse } from "@/src/features/trace-graph-view/types";
@@ -634,6 +637,48 @@ export const eventsRouter = createTRPCRouter({
             ),
           );
           return loaded.tooLarge ? { ...loaded, transcript: null } : loaded;
+        },
+      );
+    },
+  ),
+  /**
+   * One transcript over every observation of a session, as a session
+   * evaluation reads it, or the reason the session cannot be evaluated.
+   */
+  transcriptBySessionId: auditedQuery(
+    protectedProjectProcedure.input(
+      zodSchema.object({
+        projectId: zodSchema.string(),
+        sessionId: zodSchema.string().min(1),
+        timestamp: zodSchema.date(),
+      }),
+    ),
+    { resourceType: "session", action: "read", idKey: "sessionId" },
+    async ({ input, ctx, audit }) => {
+      throwIfNoProjectAccess({
+        session: ctx.session,
+        projectId: ctx.session.projectId,
+        scope: "sessions:read",
+      });
+      throwIfSessionEvalsUnavailable(ctx.session, ctx.session.projectId);
+      return instrumentAsync(
+        { name: "get-transcript-by-session-id-trpc" },
+        async (span) => {
+          span.setAttribute("project_id", input.projectId);
+          span.setAttribute("session_id", input.sessionId);
+          const { transcript, unavailableReason } =
+            await loadSessionTranscript(input);
+          audit.refs(
+            observationRefs(
+              (transcript?.threads ?? []).flatMap((thread) =>
+                thread.currentTurn.messages.map((message) => ({
+                  id: message.observationId,
+                  traceId: message.traceId,
+                })),
+              ),
+            ),
+          );
+          return { transcript, unavailableReason };
         },
       );
     },

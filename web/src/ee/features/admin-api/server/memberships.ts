@@ -17,7 +17,7 @@ import { Role } from "@langfuse/shared";
 import { OrganizationId } from "@langfuse/shared/rbac";
 import { prisma } from "@langfuse/shared/src/db";
 import { withTransaction } from "@/src/features/context/withTransaction";
-import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import { deleteApiKeys } from "@/src/features/apiKeys/server/fns/deleteApiKeys";
 import { withPrisma } from "@/src/features/context/withPrisma";
 import { userEmailQuerySchema } from "@/src/ee/features/admin-api/server/userEmailQuery";
 
@@ -198,9 +198,12 @@ export async function handleDeleteMembership(
       },
       tx,
     );
-    await deleteApiKeys(txCtx, {
-      userId: before.userId,
-      orgId,
+    await deleteApiKeys({
+      ctx: txCtx,
+      input: {
+        userId: before.userId,
+        orgId,
+      },
     });
     await deleteSessionViewsWithoutProjectAccess(tx, {
       userId: validatedBody.data.userId,

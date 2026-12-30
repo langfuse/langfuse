@@ -16,7 +16,7 @@ import { createNumberTableColumn } from "@/src/components/design-system/table/co
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
-import { formatIntervalSeconds } from "@/src/utils/dates";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
 import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
 import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
 import { type ScoreAggregate } from "@langfuse/shared";

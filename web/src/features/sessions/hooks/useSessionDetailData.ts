@@ -1,7 +1,12 @@
 import { useLatched } from "@/src/hooks/useLatched";
 import { api, shouldRetryResourceQuery } from "@/src/utils/api";
 
-const SESSION_NOT_FOUND_META = { silentHttpCodes: [404] };
+/**
+ * Detail pages render 401 and 404 inline, so those responses must not toast.
+ * Every observer of this query key has to pass the same meta: TanStack Query
+ * keeps one options object, and the last observer to mount overwrites it.
+ */
+export const SESSION_DETAIL_QUERY_META = { silentHttpCodes: [401, 404] };
 
 function useLatchedSessionNotFound({
   projectId,
@@ -41,7 +46,7 @@ export function useLegacySessionDetailData({
     {
       enabled,
       retry: shouldRetryResourceQuery,
-      meta: SESSION_NOT_FOUND_META,
+      meta: SESSION_DETAIL_QUERY_META,
     },
   );
   const isFetching = Boolean(query.isFetching);
@@ -75,7 +80,7 @@ export function useEventsSessionDetailData({
     {
       enabled,
       retry: shouldRetryResourceQuery,
-      meta: SESSION_NOT_FOUND_META,
+      meta: SESSION_DETAIL_QUERY_META,
     },
   );
   const isFetching = Boolean(query.isFetching);

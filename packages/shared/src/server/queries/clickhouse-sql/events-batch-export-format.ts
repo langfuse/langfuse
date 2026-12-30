@@ -7,6 +7,10 @@ import type {
   SqlBool,
 } from "kysely";
 import { BatchExportFileFormat } from "../../../features/batchExport/types";
+import {
+  CLICKHOUSE_TEXT_EXPORT_FORMATS,
+  CLICKHOUSE_TEXT_EXPORT_SETTINGS,
+} from "../../clickhouse/textExportFormats";
 import { getClickhouseKysely } from "../../query-ast/dialect";
 import {
   aliasRef,
@@ -66,18 +70,15 @@ const SCORE_VARIANT_TYPE = "Variant(Array(Float64), Array(String))";
  */
 const FILE_FORMATS = {
   [BatchExportFileFormat.CSV]: {
-    format: "CSVWithNames",
-    settings: { format_csv_null_representation: "" },
+    ...CLICKHOUSE_TEXT_EXPORT_FORMATS.CSV,
     nestedAsJsonText: true,
   },
   [BatchExportFileFormat.JSON]: {
-    format: "JSONEachRow",
-    settings: { output_format_json_array_of_rows: 1 },
+    ...CLICKHOUSE_TEXT_EXPORT_FORMATS.JSON,
     nestedAsJsonText: false,
   },
   [BatchExportFileFormat.JSONL]: {
-    format: "JSONEachRow",
-    settings: { output_format_json_array_of_rows: 0 },
+    ...CLICKHOUSE_TEXT_EXPORT_FORMATS.JSONL,
     nestedAsJsonText: false,
   },
 } as const satisfies Record<
@@ -394,18 +395,7 @@ export function buildEventsBatchExportFormattedQuery({
     query: sql,
     params,
     format,
-    // Pins the JS transforms' encoding: unquoted 64-bit integers and
-    // decimals, unescaped `/` and simple dates, plus the format's own
-    // settings. Small blocks bound the memory of formatting wide rows.
-    clickhouseSettings: {
-      max_block_size: "4096",
-      output_format_json_quote_64bit_integers: 0,
-      output_format_json_quote_decimals: 0,
-      output_format_json_escape_forward_slashes: 0,
-      // Invalid UTF-8 becomes U+FFFD, as the JS path's decode does.
-      output_format_json_validate_utf8: 1,
-      date_time_output_format: "simple",
-      ...settings,
-    },
+    // Pins the JS transforms' encoding, plus the format's own settings.
+    clickhouseSettings: { ...CLICKHOUSE_TEXT_EXPORT_SETTINGS, ...settings },
   };
 }

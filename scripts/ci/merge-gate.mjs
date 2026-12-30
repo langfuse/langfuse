@@ -101,11 +101,13 @@ function missingRequiredJobs(needs, allowedSkips, duplicate, ref) {
 }
 
 function releaseTagErrors(event, ref, needs) {
-  return event === "push" &&
-    /^refs\/tags\/v3(?:\.|$)/.test(ref) &&
-    needs["validate-v3-release-tag"]?.result !== "success"
-    ? ["validate-v3-release-tag: expected success"]
-    : [];
+  if (event !== "push" || !ref.startsWith("refs/tags/")) return [];
+  const check = /^refs\/tags\/v3(?:\.|$)/.test(ref)
+    ? "validate-v3-release-tag"
+    : "tests-fips";
+  return needs[check]?.result === "success"
+    ? []
+    : [`${check}: expected success`];
 }
 
 function isMainModule() {

@@ -1,4 +1,4 @@
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import preview from "../../../../.storybook/preview";
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -62,7 +62,9 @@ export const TestCreatesInOneStep = meta.story({
     await userEvent.click(
       within(canvasElement).getByRole("button", { name: "New group" }),
     );
-    const dialog = within(await body.findByRole("dialog"));
+    const dialogElement = await body.findByRole("dialog");
+    await waitFor(() => expect(dialogElement).toBeVisible());
+    const dialog = within(dialogElement);
     const create = dialog.getByRole("button", { name: "Create group" });
     await expect(create).toBeDisabled();
 

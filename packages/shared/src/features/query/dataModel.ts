@@ -10,11 +10,6 @@ import {
   SCORES_LISTABLE_COUNT_VIEW,
 } from "./types";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
-import {
-  eventsTableIsRootObservationSqlForAlias,
-  eventsTableTraceNameAggregationSqlForAlias,
-  eventsTableTraceNameSqlForAlias,
-} from "../../eventsTable";
 import { LISTABLE_SCORE_TYPES } from "../../domain/scores";
 import { EvalExecutionMetadataKey } from "../evals/evalExecutionMetadata";
 import {
@@ -54,6 +49,8 @@ export const traceView = {
       type: "string",
       description:
         "Name assigned to the trace (often the endpoint or operation).",
+      // traces.name is a non-nullable String, so a missing name is ''.
+      emptyEqualsNull: true,
     },
     tags: {
       sql: "traces.tags",
@@ -67,24 +64,28 @@ export const traceView = {
       alias: "userId",
       type: "string",
       description: "Identifier of the user triggering the trace.",
+      emptyEqualsNull: true,
     },
     sessionId: {
       sql: "traces.session_id",
       alias: "sessionId",
       type: "string",
       description: "Identifier of the session triggering the trace.",
+      emptyEqualsNull: true,
     },
     release: {
       sql: "traces.release",
       alias: "release",
       type: "string",
       description: "Release version of the trace.",
+      emptyEqualsNull: true,
     },
     version: {
       sql: "traces.version",
       alias: "version",
       type: "string",
       description: "Version of the trace.",
+      emptyEqualsNull: true,
     },
     environment: {
       sql: "traces.environment",
@@ -205,14 +206,14 @@ export const eventsTracesView = {
       // This is the GROUP BY identity column
     },
     name: {
-      sql: eventsTableTraceNameSqlForAlias("events_traces"),
+      sql: "coalesce(nullIf(events_traces.trace_name, ''), if((events_traces.parent_span_id = '' or events_traces.is_app_root = true), nullIf(events_traces.name, ''), null))",
       alias: "name",
       type: "string",
       description:
         "Name assigned to the trace (often the endpoint or operation).",
       // First try most-recent non-empty trace_name, then fall back to root event's name
       aggregationFunction:
-        eventsTableTraceNameAggregationSqlForAlias("events_traces"),
+        "coalesce(nullIf(argMaxIf(events_traces.trace_name, events_traces.event_ts, events_traces.trace_name <> ''), ''), nullIf(argMaxIf(events_traces.name, events_traces.event_ts, ((events_traces.parent_span_id = '' or events_traces.is_app_root = true) and events_traces.name <> '')), ''))",
       // Pruning columns for WHERE: OR'd together to help ClickHouse skip blocks,
       // then dimension.sql is AND'd for exact row-level match.
       filterSql: {
@@ -386,14 +387,16 @@ export const eventsTracesView = {
   // changing result cardinality, so app roots remain useful here.
   rootEventCondition: {
     column: "trace_id",
-    condition: eventsTableIsRootObservationSqlForAlias("events_traces"),
+    condition:
+      "(events_traces.parent_span_id = '' or events_traces.is_app_root = true)",
   },
   baseCte: `events_core events_traces`,
 } satisfies ViewDeclarationType;
 
 const createEvaluatorDimensions = (tableAlias: string) => ({
   evaluatorId: {
-    sql: `coalesce(nullIf(${tableAlias}.evaluator_id, ''), ${tableAlias}.evaluation_rule_id)`,
+    // evaluation_rule_id is a non-nullable String, so a missing id is ''.
+    sql: `nullIf(coalesce(nullIf(${tableAlias}.evaluator_id, ''), ${tableAlias}.evaluation_rule_id), '')`,
     alias: "evaluatorId",
     type: "string",
     description:
@@ -433,6 +436,7 @@ export const observationsView = {
       type: "string",
       relationTable: "traces",
       description: "Name of the parent trace.",
+      emptyEqualsNull: true,
     },
     environment: {
       sql: "observations.environment",
@@ -459,6 +463,8 @@ export const observationsView = {
       alias: "name",
       type: "string",
       description: "Name of the observation.",
+      // observations.name is a non-nullable String, so a missing name is ''.
+      emptyEqualsNull: true,
     },
     level: {
       sql: "observations.level",
@@ -471,6 +477,7 @@ export const observationsView = {
       alias: "version",
       type: "string",
       description: "Version of the observation.",
+      emptyEqualsNull: true,
     },
     tags: {
       sql: "traces.tags",
@@ -485,6 +492,7 @@ export const observationsView = {
       alias: "providedModelName",
       type: "string",
       description: "Name of the model used for the observation.",
+      emptyEqualsNull: true,
     },
     promptName: {
       sql: "observations.prompt_name",
@@ -504,6 +512,7 @@ export const observationsView = {
       type: "string",
       relationTable: "traces",
       description: "Identifier of the user triggering the observation.",
+      emptyEqualsNull: true,
     },
     sessionId: {
       sql: "traces.session_id",
@@ -511,6 +520,7 @@ export const observationsView = {
       type: "string",
       relationTable: "traces",
       description: "Identifier of the session triggering the observation.",
+      emptyEqualsNull: true,
     },
     traceRelease: {
       sql: "traces.release",
@@ -518,6 +528,7 @@ export const observationsView = {
       type: "string",
       relationTable: "traces",
       description: "Release version of the parent trace.",
+      emptyEqualsNull: true,
     },
     traceVersion: {
       sql: "traces.version",
@@ -525,6 +536,7 @@ export const observationsView = {
       type: "string",
       relationTable: "traces",
       description: "Version of the parent trace.",
+      emptyEqualsNull: true,
     },
     startTimeMonth: {
       sql: "formatDateTime(observations.start_time, '%Y-%m')",
@@ -740,6 +752,7 @@ const scoreBaseDimensions = {
     type: "string",
     relationTable: "traces",
     description: "Name of the parent trace.",
+    emptyEqualsNull: true,
   },
   tags: {
     sql: "traces.tags",
@@ -755,6 +768,7 @@ const scoreBaseDimensions = {
     type: "string",
     relationTable: "traces",
     description: "Identifier of the user triggering the trace.",
+    emptyEqualsNull: true,
   },
   sessionId: {
     sql: "traces.session_id",
@@ -762,6 +776,7 @@ const scoreBaseDimensions = {
     type: "string",
     relationTable: "traces",
     description: "Identifier of the session triggering the trace.",
+    emptyEqualsNull: true,
   },
   traceRelease: {
     sql: "traces.release",
@@ -769,6 +784,7 @@ const scoreBaseDimensions = {
     type: "string",
     relationTable: "traces",
     description: "Release version of the parent trace.",
+    emptyEqualsNull: true,
   },
   traceVersion: {
     sql: "traces.version",
@@ -776,6 +792,7 @@ const scoreBaseDimensions = {
     type: "string",
     relationTable: "traces",
     description: "Version of the parent trace.",
+    emptyEqualsNull: true,
   },
   observationName: {
     sql: "observations.name",
@@ -783,6 +800,8 @@ const scoreBaseDimensions = {
     type: "string",
     relationTable: "observations",
     description: "Name of the observation associated with the score.",
+    // Same column as observations.name: a missing name is ''.
+    emptyEqualsNull: true,
   },
   observationModelName: {
     sql: "observations.provided_model_name",
@@ -950,6 +969,8 @@ const createScoreSpecificDimensions = (tableAlias: string, isV2 = false) => ({
     description: "Identifier of the evaluator that produced the score.",
     highCardinality: true,
     uiHidden: true,
+    // scores.evaluator_id is a non-nullable String, so a missing id is ''.
+    emptyEqualsNull: true,
   },
   ruleId: {
     sql: `${tableAlias}.evaluation_rule_id`,
@@ -1131,6 +1152,7 @@ function scoresCategoricalViewBase<Ver extends ViewVersion>(version: Ver) {
         alias: "stringValue",
         type: "string",
         description: "Value of the score.",
+        emptyEqualsNull: true,
       },
     },
     measures: {
@@ -1379,7 +1401,7 @@ export const eventsObservationsView = {
       uiHidden: true,
     },
     isRootObservation: {
-      sql: `toBool(${eventsTableIsRootObservationSqlForAlias("events_observations")})`,
+      sql: "toBool((events_observations.parent_span_id = '' or events_observations.is_app_root = true))",
       alias: "isRootObservation",
       type: "boolean",
       description:
@@ -1486,7 +1508,7 @@ export const eventsObservationsView = {
     },
     // Backwards-compatible field definitions (for API parity with v1)
     traceName: {
-      sql: eventsTableTraceNameSqlForAlias("events_observations"),
+      sql: "coalesce(nullIf(events_observations.trace_name, ''), if((events_observations.parent_span_id = '' or events_observations.is_app_root = true), nullIf(events_observations.name, ''), null))",
       alias: "traceName",
       type: "string",
       description: "Name of the parent trace (backwards-compatible with v1).",

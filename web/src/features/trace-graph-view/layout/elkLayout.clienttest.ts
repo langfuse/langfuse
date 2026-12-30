@@ -1,5 +1,6 @@
-// @vitest-environment node
+// @vitest-environment jsdom
 
+// ELK treats a global self without a document as a worker and skips its in-process worker export.
 import type { ELK } from "elkjs";
 
 import { type GraphCanvasData, type GraphNodeData } from "../types";

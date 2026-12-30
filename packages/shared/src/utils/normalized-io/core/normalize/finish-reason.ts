@@ -24,7 +24,7 @@ export function normalizeFinishReason(
 
   // Lookups are lowercased (Gemini reports uppercase values). Registry order
   // must never matter: overlapping vocabulary across providers maps to the
-  // same canonical value (asserted by registry.test.ts).
+  // same canonical value (asserted by registry.unit.test.ts).
   const lowered = value.toLowerCase();
   const providerType = registeredProviders
     .map((provider) => ownLookup(provider.finishReasonTypeByRaw, lowered))

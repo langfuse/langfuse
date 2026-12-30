@@ -10,7 +10,7 @@ import {
   formatMetricTokens,
   hasBreakdown,
 } from "@/src/features/traces/components/ObservationMetadataBadgesTooltip";
-import { formatIntervalSeconds } from "@/src/utils/dates";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
 import {
   labeledTopicName,
   traceTopicColor,
@@ -37,6 +37,8 @@ import { PlusIcon, SquarePen, MessageSquare } from "@langfuse/icons";
 import { AnnotationQueueObjectType } from "@langfuse/shared";
 import { type DropdownMenuItemDefinition } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { AnnotateDrawerController } from "@/src/features/scores/components/AnnotateDrawerController";
+import { AnnotationEntryShortcut } from "@/src/features/scores/components/AnnotationEntryShortcut";
+import { type AnnotationEntryPoint } from "@/src/features/scores/lib/annotationAnalytics";
 import { CommentDrawerController } from "@/src/features/comments/CommentDrawerController";
 import { ConnectedAnnotationQueueSubmenuItemController } from "@/src/features/annotation-queues/components/ConnectedAnnotationQueueSubmenuItemController";
 import { useSelection } from "../contexts/SelectionProvider";
@@ -401,7 +403,9 @@ function ConnectedTraceHeaderWorkflowActions({
           onCommentChange={() => counts.refetch().then(() => {})}
         >
           {({ disabled: commentDisabled, openDrawer: comment }) => {
-            const openAnnotation = () => {
+            const openAnnotation = (
+              entryPoint: AnnotationEntryPoint = "annotate_button",
+            ) => {
               if (!sessionId) {
                 if (!trace) return;
                 annotate(
@@ -412,23 +416,27 @@ function ConnectedTraceHeaderWorkflowActions({
                     scores: mergedScores,
                     isV4,
                   }),
+                  entryPoint,
                 );
                 return;
               }
               if (!session.data) return;
-              annotate({
-                scoreTarget: { type: "session", sessionId },
-                scores: session.data.scores,
-                scoreMetadata: {
-                  projectId,
-                  environment: session.data.environment,
+              annotate(
+                {
+                  scoreTarget: { type: "session", sessionId },
+                  scores: session.data.scores,
+                  scoreMetadata: {
+                    projectId,
+                    environment: session.data.environment,
+                  },
+                  analyticsData: {
+                    type: "session",
+                    source: "SessionDetail",
+                    isV4,
+                  },
                 },
-                analyticsData: {
-                  type: "session",
-                  source: "SessionDetail",
-                  isV4,
-                },
-              });
+                entryPoint,
+              );
             };
             const openComments = () =>
               comment({
@@ -469,8 +477,9 @@ function ConnectedTraceHeaderWorkflowActions({
                           ).length
                         : undefined,
                       icon: SquarePen,
+                      shortcut: annotationUnavailable ? undefined : "A",
                       disabled: annotationUnavailable,
-                      onClick: openAnnotation,
+                      onClick: () => openAnnotation(),
                     } satisfies EntityDetailHeaderAction,
                   ]
                 : []),
@@ -484,15 +493,26 @@ function ConnectedTraceHeaderWorkflowActions({
                 onClick: openComments,
               },
             ];
+            const openWithShortcut = (
+              configured: EntityDetailHeaderConfiguration,
+            ) => (
+              <>
+                <AnnotationEntryShortcut
+                  enabled={!isAnnotationMode && !annotationUnavailable}
+                  onOpen={() => openAnnotation("keyboard_shortcut")}
+                />
+                {children(configured)}
+              </>
+            );
             if (header.variant === "peek")
-              return children({
+              return openWithShortcut({
                 ...header,
                 headerProps: {
                   ...header.headerProps,
                   actions: [...workflowActions, ...header.headerProps.actions],
                 },
               });
-            return children({
+            return openWithShortcut({
               ...header,
               headerProps: {
                 ...header.headerProps,

@@ -123,10 +123,19 @@ export function buildEventsTablePathForObservationType({
   });
 }
 
+/**
+ * Presets an attribute link may use to keep its source row on screen.
+ * The 5-minute preset moves with now and drops the row. The 1-year preset
+ * is wider than the one-day window used when no preset fits.
+ */
+const COVERING_PRESETS = TABLE_AGGREGATION_OPTIONS.filter(
+  (option) => option !== "last5Minutes" && option !== "last1Year",
+);
+
 /** Smallest preset window still containing `time`, else an absolute day. */
 function dateRangeCovering(time: Date, now = new Date()): string {
   const ageMinutes = (now.getTime() - time.getTime()) / 60_000;
-  for (const option of TABLE_AGGREGATION_OPTIONS) {
+  for (const option of COVERING_PRESETS) {
     const minutes = TIME_RANGES[option].minutes;
     // Presets reach back from now, so a future timestamp must not match.
     if (minutes != null && ageMinutes >= 0 && ageMinutes < minutes * 0.9) {

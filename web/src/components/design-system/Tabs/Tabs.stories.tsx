@@ -309,6 +309,40 @@ export const WithCounts = meta.story({
   ),
 });
 
+export const OnGreySurface = meta.story({
+  parameters: {
+    controls: {
+      disable: true,
+    },
+  },
+  render: () => (
+    <div className="grid gap-6">
+      <div className="p-4">
+        <div className="text-muted-foreground mb-2 text-sm">
+          page background
+        </div>
+        <Tabs defaultValue="observations">
+          <Tabs.List variant="inset" size="md">
+            <Tabs.Trigger value="observations" label="Observations" />
+            <Tabs.Trigger value="traces" label="Traces" />
+          </Tabs.List>
+        </Tabs>
+      </div>
+      <div className="bg-surface-section rounded-md p-4">
+        <div className="text-muted-foreground mb-2 text-sm">
+          section surface
+        </div>
+        <Tabs defaultValue="observations">
+          <Tabs.List variant="inset" size="md">
+            <Tabs.Trigger value="observations" label="Observations" />
+            <Tabs.Trigger value="traces" label="Traces" />
+          </Tabs.List>
+        </Tabs>
+      </div>
+    </div>
+  ),
+});
+
 export const Underline = meta.story({
   args: {
     defaultValue: "first",

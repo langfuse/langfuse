@@ -6,7 +6,11 @@ import { recordDistribution } from "@langfuse/shared/src/server";
 /** @internal */
 export const EXPORT_STALENESS_METRIC = "langfuse.export.staleness_seconds";
 
-type ExportStalenessIntegration = "blob_storage" | "posthog" | "mixpanel";
+type ExportStalenessIntegration =
+  | "blob_storage"
+  | "audit_log_export"
+  | "posthog"
+  | "mixpanel";
 
 type ExportStalenessWindow = "20m" | "1h" | "1d" | "1w" | "unknown";
 

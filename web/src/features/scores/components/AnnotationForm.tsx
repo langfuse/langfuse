@@ -353,6 +353,7 @@ export function AnnotationFormContent({
                           variant="outline"
                           size="sm"
                           className="gap-1.5 text-xs"
+                          aria-keyshortcuts="s"
                           {...getTriggerProps()}
                         >
                           <Plus
@@ -444,6 +445,10 @@ export function AnnotationFormContent({
           // chips inside it — the shortcuts themselves still
           // work if a physical keyboard is attached.
           <div className="text-muted-foreground hidden flex-wrap items-center gap-x-2 gap-y-1 px-0.5 text-[11px] md:flex">
+            <span className="flex items-center gap-1">
+              <KeyboardShortcut size="sm" keys={["S"]} />
+              select score
+            </span>
             {rowCount > 1 && (
               <span className="flex items-center gap-1">
                 <KeyboardShortcut size="sm" keys={["ArrowUp"]} />

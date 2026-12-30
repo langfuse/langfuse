@@ -20,14 +20,18 @@ import {
 } from "@langfuse/shared";
 import { encrypt } from "@langfuse/shared/encryption";
 import type { PrismaClient } from "@langfuse/shared/src/db";
-import { logger, redis as defaultRedis } from "@langfuse/shared/src/server";
+import {
+  instrumentAsync,
+  logger,
+  redis as defaultRedis,
+} from "@langfuse/shared/src/server";
 import { randomBytes, timingSafeEqual } from "crypto";
 import { z } from "zod/v4";
 
 import { GATEWAY_MCP_OAUTH_CALLBACK_PATH } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
-import { requireGatewayMcpInvoke } from "@/src/features/ai-gateway/server/gatewayAccess";
+import { requireGatewayInvoke } from "@/src/features/ai-gateway/server/gatewayAccess";
 import {
   GatewayMcpServerRepository,
   type RemovedOAuthCredentialsSnapshot,
@@ -102,6 +106,9 @@ export type ResolvedOAuthAccessToken =
   | { status: "ready"; accessToken: string }
   | { status: "missing" };
 
+/** Called at most once per resolved token, and only if its login provider was called. */
+export type OnLoginProviderWait = (waitMs: number) => void;
+
 type ResolveOAuthTokenParams = {
   organizationId: string;
   server: {
@@ -112,6 +119,7 @@ type ResolveOAuthTokenParams = {
   userId: string;
   userEncryptedCredential: string | null;
   isResolvePath: boolean;
+  onLoginProviderWait?: OnLoginProviderWait;
 };
 
 export class GatewayMcpOAuthService {
@@ -168,7 +176,7 @@ export class GatewayMcpOAuthService {
       throw new InvalidRequestError("This MCP server does not use OAuth.");
     }
     const serverUrl = server.url;
-    requireGatewayMcpInvoke({
+    requireGatewayInvoke({
       session: params.session,
       orgId: params.organizationId,
     });
@@ -453,7 +461,7 @@ export class GatewayMcpOAuthService {
         "OAuth callback must be completed by the user who started the flow.",
       );
     }
-    requireGatewayMcpInvoke({
+    requireGatewayInvoke({
       session: params.session,
       orgId: pending.organizationId,
     });
@@ -636,6 +644,7 @@ export class GatewayMcpOAuthService {
     };
     isResolvePath: boolean;
     forceRefresh?: boolean;
+    onLoginProviderWait?: OnLoginProviderWait;
   }): Promise<
     | { status: "ready"; header: { name: string; value: string } }
     | { status: "missing" }
@@ -710,7 +719,12 @@ export class GatewayMcpOAuthService {
             return again.token.accessToken;
           }
         }
-        return (await mintClientCredentialsToken(mintParams)) ?? fallbackToken;
+        return (
+          (await mintClientCredentialsToken({
+            ...mintParams,
+            onLoginProviderWait: params.onLoginProviderWait,
+          })) ?? fallbackToken
+        );
       },
       () => waitForM2mToken(cacheKey, tokenEndpoint, timeoutMs, fallbackToken),
     );
@@ -825,6 +839,7 @@ export class GatewayMcpOAuthService {
       server: { ...server, url: server.url },
       oauthConfig: server.oauthConfig,
       clientSecret: tryDecrypt(server.encryptedCredential),
+      encryptedCredential,
       token: decryptJson(
         encryptedCredential,
         GatewayMcpOAuthTokenPayloadSchema,
@@ -844,6 +859,7 @@ export class GatewayMcpOAuthService {
     });
     if (
       !latest ||
+      !latest.encryptedCredential ||
       !isValidUserTokenForServer(
         latest.token,
         latest.oauthConfig,
@@ -852,7 +868,11 @@ export class GatewayMcpOAuthService {
     ) {
       return { status: "missing" };
     }
-    const { oauthConfig, token } = latest;
+    const {
+      oauthConfig,
+      token,
+      encryptedCredential: previousEncrypted,
+    } = latest;
     const issuer = oauthConfig.issuer!;
     if (
       !canRefreshToken(token, oauthConfig) ||
@@ -877,7 +897,7 @@ export class GatewayMcpOAuthService {
     };
 
     try {
-      const refreshed = await refreshAuthorization(issuer, {
+      const refreshRequest = {
         metadata,
         clientInformation: {
           client_id: oauthConfig.clientId,
@@ -895,21 +915,29 @@ export class GatewayMcpOAuthService {
         fetchFn: createOAuthFetch(
           isResolvePath ? RESOLVE_REFRESH_TIMEOUT_MS : TOKEN_TIMEOUT_MS,
         ),
-      });
+      };
+      const refreshed = await trackLoginProviderWait(
+        () => refreshAuthorization(issuer, refreshRequest),
+        params.onLoginProviderWait,
+      );
       const nextToken = toStoredTokenPayload(
         refreshed,
         issuer,
         token.resource,
         token.refreshToken,
       );
-      await this.repo.upsertUserCredential({
+      const updated = await this.repo.updateUserCredentialIfUnchanged({
         organizationId,
         serverId,
         userId,
+        expectedEncryptedCredential: previousEncrypted,
         encryptedCredential: encrypt(JSON.stringify(nextToken)),
         displaySecretKey: null,
         expiresAt: nextToken.expiresAt ? new Date(nextToken.expiresAt) : null,
       });
+      if (!updated) {
+        return { status: "missing" };
+      }
       await invalidateGatewayMcpUserCredentialCache(
         organizationId,
         serverId,
@@ -945,6 +973,24 @@ export class GatewayMcpOAuthService {
       return toTokenResult(token);
     }
   }
+}
+
+/**
+ * Reports how long the login provider took, also when the request fails. The span
+ * omits the failure because its message can contain text from the provider.
+ */
+async function trackLoginProviderWait<T>(
+  requestToken: () => Promise<T>,
+  onLoginProviderWait: OnLoginProviderWait | undefined,
+): Promise<T> {
+  const startedAt = performance.now();
+  const [result] = await instrumentAsync(
+    { name: "gateway-mcp-oauth-token-request" },
+    () => Promise.allSettled([requestToken()]),
+  );
+  onLoginProviderWait?.(Math.floor(performance.now() - startedAt));
+  if (result.status === "rejected") throw result.reason;
+  return result.value;
 }
 
 async function withRefreshLock<T>(
@@ -1073,6 +1119,7 @@ async function mintClientCredentialsToken(params: {
   tokenEndpoint: string;
   cacheKey: string;
   timeoutMs: number;
+  onLoginProviderWait?: OnLoginProviderWait;
 }): Promise<string | null> {
   try {
     await assertSafeOAuthEndpointUrl(
@@ -1093,47 +1140,46 @@ async function mintClientCredentialsToken(params: {
     let triedPostFallback = Boolean(params.cfg.tokenEndpointAuthMethod);
     let includeResource = true;
     let triedWithoutResource = false;
-    let tokens: OAuthTokens;
-
-    for (;;) {
-      const metadata: AuthorizationServerMetadata = {
-        issuer: params.tokenEndpoint,
-        authorization_endpoint: params.tokenEndpoint,
-        token_endpoint: params.tokenEndpoint,
-        response_types_supported: ["code"],
-        token_endpoint_auth_methods_supported: [authMethod],
-      };
-      try {
-        tokens = await fetchToken(provider, params.tokenEndpoint, {
-          metadata,
-          ...(includeResource ? { resource } : {}),
-          scope: params.cfg.scopes ?? undefined,
-          fetchFn,
-        });
-        break;
-      } catch (error) {
-        if (
-          error instanceof OAuthError &&
-          error.code === "invalid_client" &&
-          !triedPostFallback
-        ) {
-          triedPostFallback = true;
-          authMethod = "client_secret_post";
-          continue;
+    const tokens = await trackLoginProviderWait(async () => {
+      for (;;) {
+        const metadata: AuthorizationServerMetadata = {
+          issuer: params.tokenEndpoint,
+          authorization_endpoint: params.tokenEndpoint,
+          token_endpoint: params.tokenEndpoint,
+          response_types_supported: ["code"],
+          token_endpoint_auth_methods_supported: [authMethod],
+        };
+        try {
+          return await fetchToken(provider, params.tokenEndpoint, {
+            metadata,
+            ...(includeResource ? { resource } : {}),
+            scope: params.cfg.scopes ?? undefined,
+            fetchFn,
+          });
+        } catch (error) {
+          if (
+            error instanceof OAuthError &&
+            error.code === "invalid_client" &&
+            !triedPostFallback
+          ) {
+            triedPostFallback = true;
+            authMethod = "client_secret_post";
+            continue;
+          }
+          if (
+            error instanceof OAuthError &&
+            (error.code === "invalid_request" ||
+              error.code === "invalid_target") &&
+            !triedWithoutResource
+          ) {
+            triedWithoutResource = true;
+            includeResource = false;
+            continue;
+          }
+          throw error;
         }
-        if (
-          error instanceof OAuthError &&
-          (error.code === "invalid_request" ||
-            error.code === "invalid_target") &&
-          !triedWithoutResource
-        ) {
-          triedWithoutResource = true;
-          includeResource = false;
-          continue;
-        }
-        throw error;
       }
-    }
+    }, params.onLoginProviderWait);
 
     const payload = toStoredTokenPayload(
       tokens,

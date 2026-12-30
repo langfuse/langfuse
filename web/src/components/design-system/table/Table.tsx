@@ -11,13 +11,20 @@ import {
   getCoreRowModel,
   useReactTable,
 } from "@tanstack/react-table";
-import { ArrowDown, ArrowUp, ArrowUpDown, MoreVertical } from "@langfuse/icons";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  type IconComponent,
+  MoreVertical,
+} from "@langfuse/icons";
 import { type ComponentProps, useMemo } from "react";
 
 import { Button } from "@/src/components/design-system/Button/Button";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { useHorizontalOverflowEnd } from "@/src/components/design-system/table/hooks/useHorizontalOverflowEnd";
@@ -48,6 +55,55 @@ type TablePrimaryAction = {
   loading?: boolean;
 };
 
+type TableEmptyStateIconTone = "blue" | "violet" | "yellow" | "neutral";
+
+type TableEmptyStateIconBadge = {
+  icon: IconComponent;
+  tone?: TableEmptyStateIconTone;
+};
+
+type TableEmptyStateAction = {
+  text: string;
+  icon?: IconComponent;
+  variant?: "primary" | "secondary" | "outline";
+  disabled?: boolean;
+  disabledReason?: string;
+} & (
+  | {
+      onClick: () => void;
+      loading?: boolean;
+      href?: never;
+      menu?: never;
+    }
+  | {
+      href: string;
+      onClick?: never;
+      loading?: never;
+      menu?: never;
+    }
+  | {
+      menu: Omit<ComponentProps<typeof DropdownMenu>, "children">;
+      onClick?: never;
+      loading?: never;
+      href?: never;
+    }
+);
+
+type TableEmptyState =
+  | {
+      status: "empty";
+      title: string;
+      description?: string;
+      /** Icon badges rendered above the title; fanned when multiple are passed. */
+      icons?: readonly TableEmptyStateIconBadge[];
+      action?: TableEmptyStateAction;
+    }
+  | {
+      status: "error";
+      /** Renders `InlineErrorState` inside the empty row when a dependent query failed. */
+      error: ComponentProps<typeof InlineErrorState>;
+    };
+
 export interface TableProps<TData> {
   tableName: string;
   columns: ColumnDef<TData>[];
@@ -61,6 +117,8 @@ export interface TableProps<TData> {
   setOrderBy?: (state: OrderByState) => void;
   loadingRowCount?: number;
   noResultsMessage?: string | null;
+  /** Structured empty state rendered inside the table body when there are no rows. */
+  emptyState?: TableEmptyState | null;
   onRowClick?: (row: TData, event?: React.MouseEvent) => void;
   isRowClickable?: (row: TData) => boolean;
   getRowLabel?: (row: TData) => string;
@@ -99,6 +157,7 @@ export function Table<TData extends object>({
   setOrderBy,
   loadingRowCount = 8,
   noResultsMessage = "No results",
+  emptyState,
   onRowClick,
   isRowClickable,
   getRowLabel,
@@ -465,9 +524,17 @@ export function Table<TData extends object>({
                 <tr className="hover:bg-transparent">
                   <td
                     colSpan={visibleColumns.length}
-                    className="text-muted-foreground h-24 border-b p-2 text-center align-middle"
+                    className={
+                      emptyState
+                        ? "p-2 text-center align-middle"
+                        : "text-muted-foreground h-24 border-b p-2 text-center align-middle"
+                    }
                   >
-                    {noResultsMessage}
+                    {emptyState ? (
+                      <TableEmptyStateContent emptyState={emptyState} />
+                    ) : (
+                      noResultsMessage
+                    )}
                   </td>
                 </tr>
               )}
@@ -476,6 +543,161 @@ export function Table<TData extends object>({
       </div>
     </div>
   );
+}
+
+const EMPTY_STATE_ICON_TONE_CLASSES: Record<TableEmptyStateIconTone, string> = {
+  blue: "bg-light-blue text-dark-blue border-border-hairline shadow-xs",
+  violet: "bg-light-violet text-dark-violet border-border-hairline shadow-xs",
+  yellow: "bg-light-yellow text-dark-yellow border-border-hairline shadow-xs",
+  neutral: "bg-muted text-muted-foreground border-border-hairline shadow-xs",
+};
+
+function getEmptyStateStackPositionClass(index: number, total: number): string {
+  if (total === 3) {
+    if (index === 0) return "-rotate-6";
+    if (index === 1) return "relative z-1";
+    return "rotate-6";
+  }
+  if (total === 2) {
+    return index === 0 ? "-rotate-3" : "relative z-1 rotate-3";
+  }
+  return "";
+}
+
+function TableEmptyStateActionButton({
+  action,
+  isDisabled,
+}: {
+  action: TableEmptyStateAction;
+  isDisabled: boolean;
+}) {
+  const variant = action.variant ?? "primary";
+  if (action.menu !== undefined) {
+    return (
+      <DropdownMenu {...action.menu} disabled={isDisabled}>
+        {({ getTriggerProps }) => (
+          <Button
+            text={action.text}
+            icon={action.icon}
+            variant={variant}
+            disabled={isDisabled}
+            {...getTriggerProps()}
+          />
+        )}
+      </DropdownMenu>
+    );
+  }
+  if (action.href !== undefined) {
+    return (
+      <Button
+        text={action.text}
+        icon={action.icon}
+        variant={variant}
+        href={action.href}
+      />
+    );
+  }
+  return (
+    <Button
+      text={action.text}
+      icon={action.icon}
+      variant={variant}
+      disabled={isDisabled}
+      loading={action.loading}
+      onClick={action.onClick}
+    />
+  );
+}
+
+function TableEmptyStateActionControl({
+  action,
+}: {
+  action: TableEmptyStateAction;
+}) {
+  const isDisabled = Boolean(action.disabled) || Boolean(action.disabledReason);
+  const control = (
+    <TableEmptyStateActionButton action={action} isDisabled={isDisabled} />
+  );
+
+  if (action.disabledReason) {
+    return (
+      <DisabledActionTooltip label={action.disabledReason}>
+        {control}
+      </DisabledActionTooltip>
+    );
+  }
+
+  return control;
+}
+
+function TableEmptyStateIconStack({
+  items,
+}: {
+  items: readonly TableEmptyStateIconBadge[];
+}) {
+  return (
+    <div
+      aria-hidden="true"
+      className="flex items-center justify-center -space-x-1.5"
+    >
+      {items.map((item, index) => {
+        const Icon = item.icon;
+        return (
+          <span
+            key={index}
+            className={clsx(
+              "inline-flex size-8 items-center justify-center rounded-lg border",
+              EMPTY_STATE_ICON_TONE_CLASSES[item.tone ?? "neutral"],
+              getEmptyStateStackPositionClass(index, items.length),
+            )}
+          >
+            <Icon size="base" />
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+function TableEmptyStateContent({
+  emptyState,
+}: {
+  emptyState: TableEmptyState;
+}) {
+  switch (emptyState.status) {
+    case "error":
+      return (
+        <div className="flex items-center justify-center px-4 py-8 text-left">
+          <InlineErrorState {...emptyState.error} />
+        </div>
+      );
+    case "empty": {
+      const hasIcons =
+        emptyState.icons !== undefined && emptyState.icons.length > 0;
+      return (
+        <div className="flex flex-col items-center gap-1 px-4 py-8 text-center">
+          {hasIcons && emptyState.icons ? (
+            <div className="mb-2">
+              <TableEmptyStateIconStack items={emptyState.icons} />
+            </div>
+          ) : null}
+          <h3 className="text-foreground text-base font-bold">
+            {emptyState.title}
+          </h3>
+          {emptyState.description ? (
+            <p className="text-muted-foreground max-w-sm text-sm">
+              {emptyState.description}
+            </p>
+          ) : null}
+          {emptyState.action ? (
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+              <TableEmptyStateActionControl action={emptyState.action} />
+            </div>
+          ) : null}
+        </div>
+      );
+    }
+  }
 }
 
 function TableRowActionsCell<TData>({

@@ -17,9 +17,9 @@
 import { type ReactNode } from "react";
 import { Button } from "@/src/components/ui/button";
 import {
-  ItemTypeIcon,
+  LangfuseEntityTypeIcon,
   type LangfuseItemType,
-} from "@/src/components/ItemBadge";
+} from "@/src/components/design-system/LangfuseEntityTypeIcon/LangfuseEntityTypeIcon.pure";
 import { ChevronRight } from "@langfuse/icons";
 import { cn } from "@/src/utils/tailwind";
 
@@ -146,7 +146,7 @@ export function VirtualizedTreeNodeWrapper(
           <div className="relative z-10 flex h-4 items-center justify-center">
             {loaded ? (
               (loaded.icon ?? (
-                <ItemTypeIcon type={loaded.nodeType} size="base" />
+                <LangfuseEntityTypeIcon type={loaded.nodeType} size="base" />
               ))
             ) : (
               <div className="bg-skeleton size-4 rounded-sm" />

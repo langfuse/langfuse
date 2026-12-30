@@ -13,6 +13,7 @@ import { previewOpenAIDecisionQuestions } from "@/src/features/evals/v2/fns/eval
 import { buildDecisionModelStateFields } from "@/src/features/evals/v2/fns/variableMapping/buildDecisionModelStateFields";
 import { variableFieldsForTarget } from "@/src/features/evals/v2/fns/rules/transcriptAssignments";
 import { buildEvaluatorVariableMappings } from "@/src/features/evals/v2/fns/variableMapping/buildEvaluatorVariableMappings";
+import { useEvaluatorSessionSample } from "@/src/features/evals/v2/hooks/useEvaluatorSessionSample";
 import { useEvaluatorSetupSample } from "@/src/features/evals/v2/hooks/useEvaluatorSetupSample";
 import {
   useEvaluatorTraceSample,
@@ -20,6 +21,7 @@ import {
 } from "@/src/features/evals/v2/hooks/useEvaluatorTraceSample";
 import { useFallbackDecisionModel } from "@/src/features/evals/v2/hooks/useFallbackDecisionModel";
 import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
+import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
 
 const StableVariableMapping = memo(VariableMapping);
 
@@ -28,7 +30,20 @@ const SOURCE_UNAVAILABLE_MESSAGE =
 const TRACE_SOURCE_UNAVAILABLE_MESSAGE =
   "Select a sample trace in the test panel to preview mapped values.";
 const SESSION_SOURCE_UNAVAILABLE_MESSAGE =
-  "Previews of session messages are coming soon.";
+  "Select a sample session in the test panel to preview mapped values.";
+const SESSION_UNAVAILABLE_MESSAGES: Record<
+  NonNullable<
+    ReturnType<typeof useEvaluatorSessionSample>["unavailableReason"]
+  >,
+  string
+> = {
+  no_messages:
+    "This session has no messages. Pick another session in the test panel.",
+  too_large:
+    "This session is too large to preview. Pick another session in the test panel.",
+  too_many_observations:
+    "This session has too many observations to preview. Pick another session in the test panel.",
+};
 const TRACE_UNAVAILABLE_MESSAGES: Record<
   TraceTranscriptUnavailableReason,
   string
@@ -43,11 +58,14 @@ const TRACE_UNAVAILABLE_MESSAGES: Record<
 
 export function VariableMappingEditorContainer({
   projectId,
+  timeRange,
 }: {
   projectId: string;
+  timeRange: AbsoluteTimeRange | null;
 }) {
   const resolvedSample = useEvaluatorSetupSample(projectId);
   const traceSample = useEvaluatorTraceSample(projectId);
+  const sessionSample = useEvaluatorSessionSample({ projectId, timeRange });
   const sourceColumns = useEvalVariableSourceColumns();
   const state = useEvaluatorSetupStore(
     useShallow((state) => ({
@@ -106,8 +124,10 @@ export function VariableMappingEditorContainer({
     }
     if (state.targetObject === EvalTargetObject.SESSION_TRANSCRIPT) {
       return {
-        displayedSample: null,
-        sourceUnavailableMessage: SESSION_SOURCE_UNAVAILABLE_MESSAGE,
+        displayedSample: sessionSample.sourceObject,
+        sourceUnavailableMessage: sessionSample.unavailableReason
+          ? SESSION_UNAVAILABLE_MESSAGES[sessionSample.unavailableReason]
+          : SESSION_SOURCE_UNAVAILABLE_MESSAGE,
         sourceColumns: TRANSCRIPT_SOURCE_COLUMNS,
       };
     }

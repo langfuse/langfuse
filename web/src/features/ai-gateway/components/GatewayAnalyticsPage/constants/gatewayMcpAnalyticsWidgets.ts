@@ -1,19 +1,22 @@
 import { AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY } from "@langfuse/shared";
 import type { MultiQueryConfig } from "@langfuse/shared/dashboards";
 
-import type { GatewayMcpAnalyticsWidget } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/types/gatewayAnalyticsWidget";
+import type {
+  GatewayAnalyticsWidget,
+  GatewayMcpAnalyticsWidget,
+} from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/types/gatewayAnalyticsWidget";
 
 const TOP_BREAKDOWN_LIMIT = 20;
 
 type QueryFilter = MultiQueryConfig["queries"][number]["filters"][number];
 
-const MCP_OBSERVATION_FILTER: QueryFilter = {
+const MCP_OBSERVATION_FILTER = {
   column: "metadata",
   type: "stringObject",
   key: AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY,
   operator: "is set",
   value: "",
-};
+} as const satisfies GatewayAnalyticsWidget["filters"][number] & QueryFilter;
 
 const MCP_ERROR_FILTER: QueryFilter = {
   column: "level",
@@ -243,3 +246,17 @@ export const GATEWAY_MCP_ANALYTICS_WIDGETS: readonly GatewayMcpAnalyticsWidget[]
       },
     },
   ];
+
+/** Whether any MCP gateway usage exists, to tell a first visit from deleted servers or keys. */
+export const GATEWAY_MCP_USAGE_EXISTS_QUERY: GatewayAnalyticsWidget = {
+  id: "mcp-usage-exists",
+  name: "MCP usage exists",
+  description: "MCP calls recorded by the gateway",
+  view: "observations",
+  dimensions: [],
+  metrics: [{ measure: "count", agg: "count" }],
+  filters: [MCP_OBSERVATION_FILTER],
+  chartType: "NUMBER",
+  chartConfig: { type: "NUMBER" },
+  size: "small",
+};

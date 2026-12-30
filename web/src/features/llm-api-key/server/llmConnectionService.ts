@@ -7,7 +7,10 @@ import {
   AuthMethod,
   type BedrockAuthMethod,
 } from "@/src/features/llm-api-key/types";
-import { getConnectionAvailableModels } from "@/src/features/llm-api-key/availableModels";
+import {
+  canDiscoverModels,
+  getConnectionAvailableModels,
+} from "@/src/features/llm-api-key/availableModels";
 import { decisionModelsByProvider } from "@/src/features/evals/v2/fns/evaluators/decisionModelsByProvider";
 import {
   BEDROCK_USE_DEFAULT_CREDENTIALS,
@@ -46,6 +49,7 @@ import {
   blockEvaluatorsUsingProvider,
   ChatMessageType,
   createTypeSafeDecisionModelClient,
+  decryptAndParseExtraHeaders,
   DefaultEvalModelService,
   EMPTY_EVALUATOR_BLOCK,
   embedLLMText,
@@ -71,6 +75,15 @@ import {
   type LlmConnectionOwner,
 } from "./llmConnectionRepository";
 import { listModelIds } from "./listModelIds";
+
+const MODEL_DISCOVERY_TIMEOUT_MS = 10_000;
+
+export type DiscoveredModelsResult =
+  | { status: "success"; models: string[] }
+  /** The endpoint gave no model list, e.g. it rejected the key or has no `/models`. */
+  | { status: "unavailable" }
+  /** The adapter or base URL cannot list models. */
+  | { status: "unsupported" };
 
 export type LlmConnectionWriteInput = {
   provider: string;
@@ -1067,6 +1080,35 @@ export class LlmConnectionService {
         error: error instanceof Error ? error.message : "Unknown error",
       };
     }
+  }
+
+  /** Lists the models the endpoint of a saved connection offers for its key. */
+  async discoverModels(params: {
+    owner: LlmConnectionOwner;
+    id: string;
+  }): Promise<DiscoveredModelsResult> {
+    const connection = await this.repository.findById({
+      owner: params.owner,
+      id: params.id,
+    });
+    if (!connection) {
+      throw new LangfuseNotFoundError("LLM connection not found");
+    }
+    const endpoint = {
+      adapter: connection.adapter as LLMAdapter,
+      baseURL: connection.baseURL,
+    };
+    if (!canDiscoverModels(endpoint)) return { status: "unsupported" };
+    const modelIds = await listModelIds({
+      adapter: endpoint.adapter,
+      secretKey: decrypt(connection.secretKey),
+      baseURL: endpoint.baseURL,
+      extraHeaders:
+        decryptAndParseExtraHeaders(connection.extraHeaders) ?? undefined,
+      deadline: Date.now() + MODEL_DISCOVERY_TIMEOUT_MS,
+    });
+    if (!modelIds) return { status: "unavailable" };
+    return { status: "success", models: [...new Set(modelIds)].sort() };
   }
 
   async delete(params: {

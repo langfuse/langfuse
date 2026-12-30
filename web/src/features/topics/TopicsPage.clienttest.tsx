@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import {
   QueryClient,
   QueryClientProvider,
@@ -72,7 +72,7 @@ vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
 }));
 
 vi.mock("./useTopicFacetUpdates", () => ({
-  useTopicFacetUpdates: () => ({ progress: null, offerLabel: null }),
+  useTopicFacetUpdates: () => ({ backfillStatus: null, offeredFacets: [] }),
 }));
 vi.mock("./useOpenTopicsFeedback", () => ({
   useOpenTopicsFeedback: () => vi.fn(),
@@ -131,6 +131,10 @@ vi.mock("@/src/components/ErrorPage", () => ({
 vi.mock("@/src/features/topics/topicsAccess", () => ({
   useCanViewTopics: () => state.canViewTopics,
 }));
+vi.mock(
+  "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled",
+  () => ({ useInternalFeaturesEnabled: () => false }),
+);
 vi.mock("./ConfigureTopicsDialogController", () => ({
   ConfigureTopicsDialogController: ({
     children,
@@ -550,7 +554,9 @@ it.each(["live map", "snapshot"])(
     expect(await screen.findByText(cost)).toBeVisible();
     fireEvent.click(trigger);
     expect(screen.queryByRole("dialog", { name: "Topic maps" })).toBeNull();
-    fireEvent.click(trigger);
+    await act(async () => {
+      fireEvent.click(trigger);
+    });
     expect(screen.getByText(cost)).toBeVisible();
     expect(state.queryMapCosts).toHaveBeenCalledTimes(
       kind === "live map" ? 1 : 0,
@@ -668,6 +674,16 @@ it.each([
   );
 });
 
+it("shows Add facet only with topics:CUD", () => {
+  withSummaries();
+  state.resultFacets = [{ facetId: "intent", name: "Intent", groups: [] }];
+  const view = renderTopicsPage();
+  expect(screen.getByRole("button", { name: "Add facet" })).toBeTruthy();
+  state.canWrite = false;
+  view.rerender(<TopicsPage />);
+  expect(screen.queryByRole("button", { name: "Add facet" })).toBeNull();
+});
+
 it("offers creating maps in the menu while onboarding hides the map picker", async () => {
   withSummaries();
   // Configured but off, and no summaries stored yet.
@@ -741,6 +757,18 @@ it.each([
     expect(deleteItem.getAttribute("aria-disabled") === "true").toBe(!canWrite);
   },
 );
+
+it("allows first setup with organization models even when project connections are unavailable", () => {
+  state.hasStoredSummaries = false;
+  state.settings = {
+    ...state.settings,
+    enabled: null,
+    managedByOrganization: true,
+  };
+  state.configurationFailure = "connections";
+  renderTopicsPage();
+  expect(screen.getByRole("button", { name: "Set up topics" })).toBeEnabled();
+});
 
 it("shows the setup landing until the project's first stored summary exists", () => {
   state.hasStoredSummaries = false;

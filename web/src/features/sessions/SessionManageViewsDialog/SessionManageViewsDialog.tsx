@@ -6,6 +6,7 @@ import {
   Pencil,
   Pin,
   PinOff,
+  Plus,
   Trash2,
 } from "@langfuse/icons";
 import { type RouterOutputs } from "@/src/utils/api";
@@ -368,6 +369,7 @@ export function SessionManageViewsDialog({
   onEditView,
   onDeleteView,
   onSetDefaultPin,
+  onCreate,
 }: {
   views: ComponentProps<typeof SessionManageViewsList>["views"];
   canEdit: boolean;
@@ -380,6 +382,8 @@ export function SessionManageViewsDialog({
   onEditView: (id: string) => void;
   onDeleteView: (id: string) => void;
   onSetDefaultPin?: (id: string, isPinnedByDefaultForProject: boolean) => void;
+  /** Opens the create-custom-view flow. Omitted when the user cannot create views. */
+  onCreate?: () => void;
 }) {
   const customViews = [...views].sort((left, right) => {
     const leftIndex = pinnedViewIds.indexOf(left.id);
@@ -390,7 +394,23 @@ export function SessionManageViewsDialog({
     );
   });
   return (
-    <Dialog title="Manage views" closeLabel="Done" size="lg">
+    <Dialog
+      title="Manage views"
+      closeLabel="Done"
+      size="lg"
+      actions={
+        onCreate
+          ? [
+              {
+                id: "create-view",
+                label: "Create view",
+                icon: Plus,
+                onClick: onCreate,
+              },
+            ]
+          : undefined
+      }
+    >
       <Dialog.Body>
         <SessionManageViewsList
           views={[

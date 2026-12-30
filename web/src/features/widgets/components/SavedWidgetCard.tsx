@@ -1,3 +1,4 @@
+import { dashboardWidgetEditorPath } from "@/src/features/widgets/fns/dashboardWidgetEditorPath";
 import { type z } from "zod";
 import { type metricAggregations } from "@langfuse/shared/query";
 import {
@@ -23,6 +24,10 @@ import { MultiQueryChart } from "@/src/features/dashboard-blocks/multi-query/Mul
 import { DashboardMarkdown } from "@/src/features/dashboard-blocks/DashboardMarkdown";
 import { type DashboardWidget } from "./DashboardWidget";
 import { WidgetChartCard } from "./WidgetChartCard";
+import {
+  LOG_Y_AXIS_BADGE,
+  supportsLogYAxis,
+} from "@/src/features/widgets/chart-library/supportsLogYAxis.pure";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 
@@ -56,6 +61,10 @@ export function SavedWidgetCard({
     scope: "dashboards:CUD",
   });
   const definition = widget.definition;
+  const showLog =
+    definition.kind === "multiQuery" &&
+    supportsLogYAxis(definition.config.display.chartType) &&
+    definition.config.display.yScale === "log";
   const markdownContainer = useRef<HTMLDivElement>(null);
   const contentSized =
     definition.kind === "markdown" && props.placement.x_size === 12;
@@ -114,7 +123,12 @@ export function SavedWidgetCard({
   const edit = () => {
     if (!context) {
       router.push(
-        `/project/${props.projectId}/widgets/${widget.id}?dashboardId=${props.dashboardId}`,
+        dashboardWidgetEditorPath({
+          projectId: props.projectId,
+          widgetId: widget.id,
+          dashboardId: props.dashboardId,
+          dateRange: props.dateRange,
+        }),
       );
       return;
     }
@@ -242,12 +256,15 @@ export function SavedWidgetCard({
           dateRange={props.dateRange}
           filterState={props.filterState}
           readPath={props.readPath}
+          sync={props.chartSync}
           actions={actions}
+          yScale={showLog ? "symlog" : "linear"}
         />
       ) : (
         <WidgetChartCard
           title={definition.config.title}
           description={definition.config.description}
+          badge={showLog ? LOG_Y_AXIS_BADGE : undefined}
           content={{ type: "loading", progress: { type: "spinner" } }}
           actions={actions}
         />

@@ -1,7 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 
-import { env } from "@/src/env.mjs";
-import { isGatewayMcpEnabled } from "@/src/features/ai-gateway/fns/isGatewayMcpEnabled";
+import { isGatewayDeployedOnInstance } from "@/src/features/ai-gateway/server/availability";
 import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 
 /**
@@ -9,13 +8,7 @@ import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oau
  * advertised to upstream MCP authorization servers per MCP 2026-07-28.
  */
 export default function handler(req: NextApiRequest, res: NextApiResponse) {
-  if (
-    !isGatewayMcpEnabled({
-      nodeEnv: env.NODE_ENV,
-      cloudRegion: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
-      previewPrUrl: env.NEXT_PUBLIC_PREVIEW_PR_URL,
-    })
-  ) {
+  if (!isGatewayDeployedOnInstance()) {
     res.status(404).end("Not Found");
     return;
   }

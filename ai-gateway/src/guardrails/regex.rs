@@ -2,8 +2,9 @@
 //! and per-pattern `LeftmostFirst` matchers for redaction span extraction.
 use std::{
     hash::{Hash, Hasher},
+    ops::ControlFlow,
     sync::{Arc, LazyLock},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use quick_cache::{
@@ -17,6 +18,22 @@ use regex_automata::{Input, PatternID, meta, util::captures::Captures};
 /// only the matched token while user-authored custom regexes with ordinary
 /// capture groups still redact their full match.
 const MATCH_CAPTURE_GROUP_NAME: &str = "__lf_match";
+
+/// Per-request wall-clock budget checked between `for_each_match` iterations so
+/// repeated leftmost-first rescans (`X.*Y|X`) fail closed instead of running
+/// quadratically across a leaf.
+pub(super) const REDACT_SCAN_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// Outcome of [`for_each_match`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ScanStatus {
+    /// Scanned the entire leaf within the redaction time budget.
+    Completed,
+    /// Caller's match callback requested an early stop (e.g., memory budget exhausted).
+    Stopped,
+    /// Exceeded [`REDACT_SCAN_TIMEOUT`].
+    TimedOut,
+}
 
 /// A compiled multi-pattern detection regex and, per pattern, `(group_index, pattern_index)`
 /// identifying which guardrail and pattern it belongs to.
@@ -228,7 +245,9 @@ pub(super) fn pattern_matcher(pattern: &str) -> Option<PatternMatcher> {
 }
 
 /// Walks every non-overlapping `LeftmostFirst` match of `matcher` in `text`,
-/// passing `(start, end)` aligned to UTF-8 char boundaries.
+/// passing `(start, end)` aligned to UTF-8 char boundaries, accumulating scan
+/// duration into `elapsed` and stopping early if [`REDACT_SCAN_TIMEOUT`] is
+/// reached or `on_match` breaks.
 ///
 /// Generated patterns that use the `__lf_match` named capture group to exclude
 /// surrounding boundary characters (such as keyword lists, custom secret
@@ -239,10 +258,17 @@ pub(super) fn for_each_match(
     matcher: &PatternMatcher,
     caps: &mut Option<Captures>,
     text: &str,
-    mut on_match: impl FnMut(usize, usize),
-) {
+    elapsed: &mut Duration,
+    mut on_match: impl FnMut(usize, usize) -> ControlFlow<()>,
+) -> ScanStatus {
+    let scan_started = Instant::now();
     let mut pos = 0usize;
     while pos <= text.len() {
+        let total = elapsed.saturating_add(scan_started.elapsed());
+        if total >= REDACT_SCAN_TIMEOUT {
+            *elapsed = total;
+            return ScanStatus::TimedOut;
+        }
         let input = Input::new(text.as_bytes()).range(pos..text.len());
         let (raw_start, raw_end) = if let Some(group_index) = matcher.match_group {
             let caps = caps.get_or_insert_with(|| matcher.regex.create_captures());
@@ -262,7 +288,10 @@ pub(super) fn for_each_match(
         };
         let start = text.floor_char_boundary(raw_start);
         let end = text.ceil_char_boundary(raw_end);
-        on_match(start, end);
+        if on_match(start, end).is_break() {
+            *elapsed = elapsed.saturating_add(scan_started.elapsed());
+            return ScanStatus::Stopped;
+        }
         if raw_end > pos {
             pos = raw_end;
         } else if pos < text.len() {
@@ -271,4 +300,6 @@ pub(super) fn for_each_match(
             break;
         }
     }
+    *elapsed = elapsed.saturating_add(scan_started.elapsed());
+    ScanStatus::Completed
 }

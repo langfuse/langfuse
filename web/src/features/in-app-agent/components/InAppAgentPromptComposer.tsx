@@ -8,7 +8,7 @@ import type {
   InAppAgentEntryPoint,
   useInAppAiAgent,
 } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
-import { commitsImeComposition } from "@/src/utils/commitsImeComposition";
+import { commitsImeComposition } from "@/src/utils/commitsImeComposition.pure";
 import {
   IN_APP_AGENT_REQUEST_MAX_LENGTH,
   useNewConversationRequest,

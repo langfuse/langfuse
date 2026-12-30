@@ -9,7 +9,7 @@ import { usePreparedWidgetChart } from "@/src/features/widgets/components/usePre
 
 export type AgentChartSpec = Pick<
   ChartProps,
-  "data" | "config" | "line" | "missingValue" | "metricFormatter"
+  "data" | "config" | "line" | "missingValue" | "metricFormatter" | "yBounds"
 > & {
   chartType: DashboardWidgetChartType;
   label: string;

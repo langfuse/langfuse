@@ -9,7 +9,6 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
-import { Textarea } from "@/src/components/design-system/fields/Textarea/Textarea";
 import { GATEWAY_MCP_SERVER_NAME_MAX_LENGTH } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { buildGatewayMcpEndpointUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpEndpointUrl";
 import {
@@ -316,8 +315,8 @@ function VirtualServerIdentityFields<
   instructionsDisabled: boolean;
 }) {
   return (
-    <div className="flex max-w-3xl flex-col gap-5">
-      <div className="flex flex-col gap-1.5">
+    <div className="grid grid-cols-1 items-start gap-5 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      <div className="flex min-w-0 flex-col gap-1.5">
         <Form.InputField
           control={control}
           name={nameField}
@@ -335,26 +334,21 @@ function VirtualServerIdentityFields<
         </div>
       </div>
 
-      <Form.Field
-        control={control}
-        name={instructionsField}
-        label="Instructions"
-        description={[
-          { type: "text", text: "Sent to clients as the server's " },
-          { type: "code", text: "instructions" },
-          { type: "text", text: " when they connect." },
-        ]}
-      >
-        {(field) => (
-          <Textarea
-            aria-label="Instructions"
-            value={String(field.value ?? "")}
-            placeholder="Optional. e.g. Use these tools to triage support tickets. Never change issue state."
-            disabled={instructionsDisabled}
-            onChange={(e) => field.onChange(e.target.value)}
-          />
-        )}
-      </Form.Field>
+      <div className="min-w-0">
+        <Form.InputField
+          control={control}
+          name={instructionsField}
+          label="Instructions"
+          description={[
+            { type: "text", text: "Sent to clients as the server's " },
+            { type: "code", text: "instructions" },
+            { type: "text", text: " when they connect." },
+          ]}
+          placeholder="Optional. e.g. Use these tools to triage support tickets. Never change issue state."
+          disabled={instructionsDisabled}
+          noCapture
+        />
+      </div>
     </div>
   );
 }

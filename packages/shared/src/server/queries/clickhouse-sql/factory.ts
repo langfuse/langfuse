@@ -7,7 +7,7 @@ import { isValidTableName } from "../../clickhouse/schemaUtils";
 import { logger } from "../../logger";
 import {
   findUiColumnMapping,
-  type ColumnDefinition,
+  type UiColumnDefinition,
   type UiColumnMappings,
 } from "../../../tableDefinitions/types";
 
@@ -43,7 +43,7 @@ class QueryBuilderError extends Error {
 export const createFilterFromFilterState = (
   filter: EventsTableFilterState,
   columnMapping: UiColumnMappings,
-  columnDefinitions?: ColumnDefinition[],
+  columnDefinitions?: UiColumnDefinition[],
 ) => {
   const applicableFilters = filter.filter(
     (frontEndFilter) => frontEndFilter.type !== "positionInTrace",
@@ -186,7 +186,7 @@ export const createFilterFromFilterState = (
 // definition.
 const resolveNullFilterEmptiness = (
   column: UiColumnMappings[number],
-  columnDefinitions?: ColumnDefinition[],
+  columnDefinitions?: UiColumnDefinition[],
 ) => {
   const lowering =
     column.eventsFieldId === undefined
@@ -196,9 +196,11 @@ const resolveNullFilterEmptiness = (
     return {
       emptyEqualsNull:
         column.emptyEqualsNull ||
+        column.nullEmptyEqualsNull ||
         lowering.emptyEqualsNull ||
         lowering.kind === "string",
-      emptyArrayEqualsNull: lowering.kind === "array",
+      emptyArrayEqualsNull:
+        column.emptyArrayEqualsNull || lowering.kind === "array",
     };
   }
   const columnType = (
@@ -208,8 +210,9 @@ const resolveNullFilterEmptiness = (
       : undefined)
   )?.type;
   return {
-    emptyEqualsNull: column.emptyEqualsNull,
-    emptyArrayEqualsNull: columnType === "arrayOptions",
+    emptyEqualsNull: column.emptyEqualsNull || column.nullEmptyEqualsNull,
+    emptyArrayEqualsNull:
+      column.emptyArrayEqualsNull || columnType === "arrayOptions",
   };
 };
 

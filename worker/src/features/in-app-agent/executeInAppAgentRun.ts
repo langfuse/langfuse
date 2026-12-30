@@ -73,6 +73,8 @@ import {
 import { createInAppAgentSandbox } from "./runtime/sandbox/service";
 import { executeAgentRun } from "./executeAgentRun";
 import { getInAppAgentPromptAndSkills } from "./runtime/promptAndSkills";
+import { getInAppAgentToolSearchTool } from "./runtime/model";
+import { isLangfuseMcpToolName } from "./runtime/tools";
 import { resolveLangfuseMcpUrl } from "./resolveLangfuseMcpUrl";
 import type { AgUiRunAgentInput } from "./runtime/types";
 
@@ -387,10 +389,15 @@ export async function executeInAppAgentRun(
     }
 
     const request = parsedRequest.data;
+    const toolSearchToolName = getInAppAgentToolSearchTool(modelConfig)?.name;
     const replayMessages = await getConversationMessagesForReplay({
       prisma,
       projectId,
       conversationId: conversation.id,
+      replay: {
+        isProviderTool: (toolName) => toolName === toolSearchToolName,
+        hidesResultMeta: isLangfuseMcpToolName,
+      },
     });
     const approvalRequest =
       request.kind === "approvalDecision"

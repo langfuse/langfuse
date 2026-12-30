@@ -435,6 +435,130 @@ export const ToolLoopRootCause = meta.story({
   ),
 });
 
+export const LongTextTable = meta.story({
+  render: () => {
+    const blocks = [
+      {
+        id: "intro",
+        schema: "text@1",
+        props: {},
+        content: [
+          {
+            type: "paragraph",
+            content: [
+              {
+                type: "text",
+                text: "Error rates over the 30-day window, with the main cause and a suggested fix. Most errors are schema friction the server could absorb itself.",
+              },
+            ],
+          },
+        ],
+      },
+      {
+        id: "tool-reliability-table",
+        schema: "table@1",
+        props: {
+          columns: ["Tool", "Error rate", "Main cause", "Fix"],
+          rows: [
+            {
+              id: "row-1",
+              cells: [
+                "listObservations",
+                "8.3% (255)",
+                "Name-like columns need 'any of' instead of '=' in advanced filters",
+                "Accept '=' and coerce into single-value array on the server",
+              ],
+            },
+            {
+              id: "row-2",
+              cells: [
+                "queryMetrics",
+                "4.5% (98)",
+                "High-cardinality dimensions need an explicit row limit and sort order",
+                "Auto-fill default row limits and add concrete examples to tool schema",
+              ],
+            },
+            {
+              id: "row-3",
+              cells: [
+                "createScoreConfig",
+                "78% (81/104)",
+                "Wrong categories format passed when creating categorical score configs",
+                "Accept a plain list of labels and assign sequential numeric values",
+              ],
+            },
+            {
+              id: "row-4",
+              cells: [
+                "patchReportDraft",
+                "21%",
+                "Wrong block format when upserting nested row@1 children",
+                "Return the exact accepted block schema in validation error messages",
+              ],
+            },
+          ],
+        },
+      },
+    ] satisfies ReportBlock[];
+
+    return (
+      <ReportReader
+        reportPath="/project/project-1/reports/tool-reliability"
+        share={null}
+        cta={defaultStoryCta}
+        state={{
+          type: "ready",
+          history: [
+            {
+              number: 1,
+              editedAt: new Date("2026-12-18T16:47:00Z"),
+              documentIds: ["tool-reliability"],
+            },
+          ],
+          report: {
+            title: "Tool call reliability",
+            visibility: "PRIVATE",
+            number: 1,
+            layout: {
+              kind: "inbox",
+              documents: ["tool-reliability"],
+              propertyDisplay: [
+                { key: "area", label: "Area" },
+                {
+                  key: "impact",
+                  label: "Impact",
+                  options: [{ value: "High", tone: "danger" }],
+                },
+              ],
+            },
+            documents: [
+              {
+                documentId: "tool-reliability",
+                title: "Tool call reliability",
+                properties: { area: "Tools", impact: "High" },
+              },
+            ],
+          },
+          document: {
+            id: "tool-reliability",
+            title: "Tool call reliability",
+            jsonl: blocks.map((block) => JSON.stringify(block)).join("\n"),
+          },
+        }}
+        deleteAction={{ onDelete: () => {} }}
+        renderBlock={(block) =>
+          block.schema === "table@1" && !("source" in block.props) ? (
+            <ReportBlockView
+              kind="table"
+              state={{ ...block.props, type: "ready" }}
+            />
+          ) : null
+        }
+      />
+    );
+  },
+});
+
 export const SortReplayPrivacy = meta.story({
   name: "(Test) Replay excludes open report sort menu",
   render: () => (
@@ -873,10 +997,39 @@ const longHeadingReport = [
       },
     ],
   },
+  {
+    id: "cta-edit-prompt",
+    schema: "cta@1",
+    props: {
+      title: "Update the checkout prompt to confirm missing order IDs",
+      description:
+        "Draft support/checkout-v2 and add a regression evaluator for retry loops.",
+      action: {
+        kind: "halo",
+        label: "Edit prompt with Halo",
+        prompt:
+          "Update support/checkout-v2 so the assistant asks customers to confirm their order ID when lookup_order returns not_found.",
+      },
+    },
+  },
+  {
+    id: "cta-fix-adapter",
+    schema: "cta@1",
+    props: {
+      title: "Treat not_found as terminal in the lookup_order adapter",
+      description:
+        "Update the retry classifier and add a replay test for missing orders.",
+      action: {
+        kind: "coding_agent",
+        prompt:
+          "In the lookup_order adapter, return not_found as a terminal result instead of a retryable error.",
+      },
+    },
+  },
 ] satisfies ReportBlock[];
 
 export const TableOfContentsNavigation = meta.story({
-  name: "(Test) Table of contents reveals labels on bar hover and scrolls to headings",
+  name: "(Test) Table of contents shows floating preview on bar hover and scrolls to headings and CTAs",
   render: () => {
     const jsonl = longHeadingReport
       .map((block) => JSON.stringify(block))
@@ -921,6 +1074,9 @@ export const TableOfContentsNavigation = meta.story({
     const canaryLink = within(tocNav).getByRole("link", {
       name: "Canary metrics",
     });
+    const ctaLink = within(tocNav).getByRole("link", {
+      name: "Update the checkout prompt to confirm missing order IDs",
+    });
 
     const getBarWidth = (link: HTMLElement) =>
       link
@@ -934,20 +1090,29 @@ export const TableOfContentsNavigation = meta.story({
       getBarWidth(canaryLink),
     );
 
-    const rolloutLink = within(tocNav).getByRole("link", {
-      name: "Rollout checklist",
+    const idleCtaWidth = getBarWidth(ctaLink);
+    await userEvent.hover(canaryLink);
+    await waitFor(() => {
+      expect(canvas.getByRole("tooltip")).toBeVisible();
+    });
+    const canaryTooltipLeft = canvas
+      .getByRole("tooltip")
+      .getBoundingClientRect().left;
+
+    await userEvent.hover(ctaLink);
+    await waitFor(() => {
+      expect(canvas.getByRole("tooltip")).toBeVisible();
+      expect(getBarWidth(ctaLink)).toBeGreaterThan(idleCtaWidth);
     });
     await expect(
-      rolloutLink.querySelector("span")!.getBoundingClientRect().width,
-    ).toBeLessThanOrEqual(1);
-    await userEvent.hover(rolloutLink);
-    await waitFor(() => {
-      expect(
-        rolloutLink.querySelector("span")!.getBoundingClientRect().width,
-      ).toBeGreaterThan(10);
-    });
-    await userEvent.click(rolloutLink);
-    await expect(rolloutLink).toHaveAttribute("aria-current", "location");
+      canvas.getByRole("tooltip").getBoundingClientRect().left,
+    ).toBeCloseTo(canaryTooltipLeft, 1);
+    await expect(canvas.getByRole("tooltip")).toHaveTextContent(
+      "Update the checkout prompt to confirm missing order IDs",
+    );
+
+    await userEvent.click(ctaLink);
+    await expect(ctaLink).toHaveAttribute("aria-current", "location");
     await waitFor(() => {
       expect(article.scrollTop).toBeGreaterThan(0);
     });

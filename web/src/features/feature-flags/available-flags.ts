@@ -18,6 +18,7 @@ export type FeaturePreviewFlag = (typeof featurePreviewFlags)[number];
 
 const internalFeaturePreviewFlags = [
   "reports",
+  "haloAutomations",
   "sessionTranscriptEvals",
 ] as const;
 
@@ -66,6 +67,7 @@ export const filterFeaturePreviewFlags = (
 
 export const featurePreviewLabels = {
   reports: "Reports",
+  haloAutomations: "Halo automations",
   sessionViewV2: "Redesigned Session View",
   sessionViewV2Timeline: "Session Timeline",
   sessionTranscriptEvals: "Session evals",

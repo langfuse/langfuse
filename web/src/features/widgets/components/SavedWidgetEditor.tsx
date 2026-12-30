@@ -281,7 +281,7 @@ export function SavedWidgetEditor({
       <MultiQueryEditor
         initial={definition?.config}
         projectId={projectId}
-        dateRange={dateRange}
+        dateRange={router.query.dateRange ? dateRange : undefined}
         filterState={[]}
         readPath={readPath}
         savePending={mutation.isPending}

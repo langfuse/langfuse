@@ -112,6 +112,10 @@ describe("compileTraceDeletePredicate", () => {
               server?.emptyEqualsNull ?? false,
               `${source} ${identifier} emptyEqualsNull`,
             ).toBe(column.emptyEqualsNull ?? false);
+            expect(
+              server?.nullEmptyEqualsNull ?? false,
+              `${source} ${identifier} nullEmptyEqualsNull`,
+            ).toBe(column.nullEmptyEqualsNull ?? false);
           }
         }
       },
@@ -150,7 +154,7 @@ describe("compileTraceDeletePredicate", () => {
   });
 
   describe("string operators", () => {
-    it("is case-sensitive and treats NULL as no match", () => {
+    it("is case-sensitive and treats a null user id as no string match", () => {
       const row = trace({ name: "Chat-Bot" });
       expect(matcher([str("name", "=", "Chat-Bot")])(row)).toBe(true);
       expect(matcher([str("name", "=", "chat-bot")])(row)).toBe(false);
@@ -182,6 +186,19 @@ describe("compileTraceDeletePredicate", () => {
           false,
         );
       }
+      expect(
+        matcher([str("name", "does not contain", "x")])(trace({ name: "" })),
+      ).toBe(true);
+      expect(
+        matcher([
+          {
+            column: "userId",
+            type: "stringOptions",
+            operator: "none of",
+            value: ["someone"],
+          },
+        ])(trace({ userId: "" })),
+      ).toBe(true);
     });
 
     it("reads a null API value of a non-nullable column as ''", () => {
@@ -305,7 +322,7 @@ describe("compileTraceDeletePredicate", () => {
       expect(matcher([nul("sessionId", "is not null")])(trace())).toBe(false);
       expect(
         matcher([nul("sessionId", "is null")])(trace({ sessionId: "" })),
-      ).toBe(false);
+      ).toBe(true);
       expect(
         matcher(
           [nul("release", "is null")],

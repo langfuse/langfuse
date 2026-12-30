@@ -2,8 +2,8 @@
 
 ## Owner map
 
-- `ConnectedHaloAutomations` chooses overview or detail from the URL; project
-  settings owns internal-feature, assistant-enabled, and `haloAutomations:read` gates.
+- `ConnectedHaloAutomationsPage` owns the `/project/[projectId]/halo/automations` page shell and enforces internal-feature, assistant-enabled, and `haloAutomations:read` gates.
+- `ConnectedHaloAutomations` chooses overview or detail from the URL.
 - `ConnectedHaloAutomationOverview` owns list queries, lifecycle mutations, and
   the `haloAutomations:CUD` gate for create and owner-only row actions. `HaloAutomationTable`
   owns local search and renders the supplied actions and detail links.

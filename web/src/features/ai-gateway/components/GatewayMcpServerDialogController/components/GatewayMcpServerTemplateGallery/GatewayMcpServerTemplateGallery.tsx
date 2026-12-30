@@ -19,10 +19,6 @@ import styles from "./GatewayMcpServerTemplateGallery.module.css";
 
 const REQUEST_MCP_SERVER_URL = buildGatewayFeatureRequestUrl("mcp");
 
-const RECOMMENDED_TEMPLATES = GATEWAY_MCP_SERVER_TEMPLATES.filter(
-  (template) => template.recommended,
-);
-
 const SIDEBAR_ITEMS: readonly SidebarCategoryItem[] = [
   { key: "all", label: "All", count: GATEWAY_MCP_SERVER_TEMPLATES.length },
   ...GATEWAY_MCP_SERVER_TEMPLATE_CATEGORIES.map((category) => ({
@@ -401,20 +397,13 @@ function buildVisibleSections(
     return [{ key: category.id, label: category.label, templates }];
   }
 
-  return [
-    {
-      key: "recommended",
-      label: "Recommended templates",
-      templates: RECOMMENDED_TEMPLATES,
-    },
-    ...GATEWAY_MCP_SERVER_TEMPLATE_CATEGORIES.map((category) => ({
-      key: category.id,
-      label: category.label,
-      templates: GATEWAY_MCP_SERVER_TEMPLATES.filter(
-        (template) => template.category === category.id,
-      ),
-    })),
-  ];
+  return GATEWAY_MCP_SERVER_TEMPLATE_CATEGORIES.map((category) => ({
+    key: category.id,
+    label: category.label,
+    templates: GATEWAY_MCP_SERVER_TEMPLATES.filter(
+      (template) => template.category === category.id,
+    ),
+  }));
 }
 
 type SidebarCategoryItem = {

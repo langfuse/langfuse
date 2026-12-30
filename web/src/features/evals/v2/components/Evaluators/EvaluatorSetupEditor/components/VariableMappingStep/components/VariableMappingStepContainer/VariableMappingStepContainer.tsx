@@ -3,12 +3,15 @@ import { useShallow } from "zustand/react/shallow";
 import { VariableMappingStep } from "@/src/features/evals/v2/components/Evaluators/EvaluatorSetupEditor/components/VariableMappingStep/VariableMappingStep";
 import { VariableMappingEditorContainer } from "@/src/features/evals/v2/components/Evaluators/EvaluatorSetupEditor/components/VariableMappingStep/components/VariableMappingEditorContainer/VariableMappingEditorContainer";
 import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
+import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
 
 export function VariableMappingStepContainer({
   projectId,
+  timeRange,
   onStepOpenChange,
 }: {
   projectId: string;
+  timeRange: AbsoluteTimeRange | null;
   onStepOpenChange: (step: number, open: boolean) => void;
 }) {
   const { open, type } = useEvaluatorSetupStore(
@@ -23,7 +26,12 @@ export function VariableMappingStepContainer({
       open={open}
       variant={type === "DECISION_MODEL" ? "state" : "variables"}
       onOpenChange={(open) => onStepOpenChange(2, open)}
-      mappingEditor={<VariableMappingEditorContainer projectId={projectId} />}
+      mappingEditor={
+        <VariableMappingEditorContainer
+          projectId={projectId}
+          timeRange={timeRange}
+        />
+      }
     />
   );
 }

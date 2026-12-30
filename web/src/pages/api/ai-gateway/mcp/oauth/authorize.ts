@@ -7,8 +7,7 @@ import { z } from "zod/v4";
 import type { GatewayMcpOAuthErrorCode } from "@/src/features/ai-gateway/constants/gatewayMcpOAuthErrors";
 import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
-import { requireGatewayMcpEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
-import { requireGatewayMcpInvoke } from "@/src/features/ai-gateway/server/gatewayAccess";
+import { requireGatewayInvoke } from "@/src/features/ai-gateway/server/gatewayAccess";
 import {
   isForbiddenError,
   isSameOriginJsonPost,
@@ -54,16 +53,20 @@ export default async function handler(
   const returnTab = parsedBody.data.tab ?? GATEWAY_MCP_DETAIL_TABS.connect;
 
   const session = await getServerAuthSession({ req, res });
-  if (!session?.user) {
+  if (!session?.user || !session.principal) {
     res.status(401).json({ error: "Authentication required" });
     return;
   }
 
-  const orgSession = { ...session, user: session.user, orgId };
+  const orgSession = {
+    ...session,
+    user: session.user,
+    principal: session.principal,
+    orgId,
+  };
 
   try {
-    requireGatewayMcpEnabledForOrganization(orgId);
-    requireGatewayMcpInvoke({ session: orgSession, orgId });
+    requireGatewayInvoke({ session: orgSession, orgId });
   } catch (error) {
     if (isForbiddenError(error)) {
       res.status(403).json({ error: error.message });

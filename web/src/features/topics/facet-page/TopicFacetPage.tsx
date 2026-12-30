@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { type TopicFacet } from "@langfuse/shared/topics";
 import { ErrorPage } from "@/src/components/ErrorPage";
@@ -13,10 +13,16 @@ import {
   useHaloComposer,
   visibleHaloComposer,
 } from "@/src/features/in-app-agent/lib/useHaloComposer";
+import { useViewCapture } from "@/src/features/posthog-analytics/useViewCapture";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { api } from "@/src/utils/api";
 import { useCanViewTopics } from "../topicsAccess";
+import {
+  facetBackfillProperties,
+  facetCreationSource,
+} from "../topicsAnalytics";
 import { TopicsErrorMessage } from "../TopicsErrorMessage";
+import { useTopicsCapture } from "../useTopicsCapture";
 import {
   EMPTY_FACET_DRAFT,
   facetDraftChange,
@@ -88,6 +94,7 @@ export default function TopicFacetPage() {
       facets={facets.data}
       source={source}
       ruleId={isNew ? ruleId : null}
+      duplicateRuleId={ruleId}
     />
   );
 }
@@ -111,6 +118,7 @@ function TopicFacetPageContent({
   facets,
   source,
   ruleId,
+  duplicateRuleId,
 }: {
   projectId: string;
   facet: TopicFacet | undefined;
@@ -118,6 +126,8 @@ function TopicFacetPageContent({
   source: TopicFacet | undefined;
   /** The live map the page was opened from; a new facet can join it. */
   ruleId: string | null;
+  /** The live map a duplicate of this facet is opened from. */
+  duplicateRuleId: string | null;
 }) {
   const router = useRouter();
   const utils = api.useUtils();
@@ -128,7 +138,7 @@ function TopicFacetPageContent({
     return source ? copiedDraft(source) : EMPTY_FACET_DRAFT;
   });
   const [draft, setDraft] = useState(initialDraft);
-  const [copiedFrom, setCopiedFrom] = useState(source?.name ?? null);
+  const [copiedFrom, setCopiedFrom] = useState(source);
   const maps = api.topics.maps.useQuery({ projectId });
   const saveFacet = api.topics.saveFacet.useMutation();
   const saveOutputConfig = api.topics.saveFacetOutputConfig.useMutation();
@@ -137,6 +147,29 @@ function TopicFacetPageContent({
   const saveError = (saveFacet.error ?? saveOutputConfig.error)?.message;
 
   const isNew = !facet;
+  const capture = useTopicsCapture();
+  const [entry] = useState(
+    () =>
+      ({
+        startMode: source ? "duplicate" : "scratch",
+        initialSource: facetCreationSource(source),
+      }) as const,
+  );
+  const creation = {
+    ...entry,
+    source: facetCreationSource(copiedFrom),
+  } as const;
+  useViewCapture(isNew && canWrite ? "new" : null, () =>
+    capture("topics:facet_creation_started", creation),
+  );
+  // Keep the submitted source even if the draft changes while saving.
+  const savedCreation = useRef(creation);
+  const captureBackfill = (submit?: TopicFacetSavedSubmit) =>
+    capture("topics:facet_creation_backfill_chosen", {
+      ...savedCreation.current,
+      ...facetBackfillProperties(maps.data?.rules ?? [], submit),
+    });
+
   const builtIn = facet?.isBuiltIn === true;
   const version = Math.max(0, ...(facet?.versions ?? []).map((v) => v.version));
   const change = facetDraftChange(initialDraft, draft);
@@ -213,6 +246,10 @@ function TopicFacetPageContent({
       outputDefinition: facetDraftOutputDefinition(draft),
       outputConfig: facetDraftOutputConfig(draft),
     });
+    if ("versions" in saved) {
+      savedCreation.current = creation;
+      capture("topics:facet_creation_saved", creation);
+    }
     await invalidate();
     if ("versions" in saved) openSaved({ id: saved.id, name: saved.name });
     else setInitialDraft(draft);
@@ -228,6 +265,7 @@ function TopicFacetPageContent({
       ruleIds: submit.ruleIds,
       backfillTraces: submit.backfillTraces,
     });
+    captureBackfill(submit);
     await invalidate();
     await router.push(
       `/project/${projectId}/topics?map=live_${submit.ruleIds[0]}&topicFacet=${saved.id}`,
@@ -253,7 +291,10 @@ function TopicFacetPageContent({
 
   return (
     <DialogController<{ id: string; name: string }>
-      onDismiss={() => backToTopics().catch(() => undefined)}
+      onDismiss={() => {
+        if (!addToMaps.isPending && !addToMaps.isSuccess) captureBackfill();
+        backToTopics().catch(() => undefined);
+      }}
       renderDialog={({ state }) => (
         <TopicFacetSavedDialog
           projectId={projectId}
@@ -292,7 +333,7 @@ function TopicFacetPageContent({
                   disabled={!canWrite}
                   onClick={() =>
                     router.push(
-                      `${topicFacetHref(projectId, NEW_TOPIC_FACET_ID)}?from=${facet.id}`,
+                      `${topicFacetHref(projectId, NEW_TOPIC_FACET_ID)}?from=${facet.id}${duplicateRuleId ? `&rule=${duplicateRuleId}` : ""}`,
                     )
                   }
                 />
@@ -354,12 +395,12 @@ function TopicFacetPageContent({
                     isNew
                       ? {
                           facets: copyFrom,
-                          copiedFrom,
+                          copiedFrom: copiedFrom?.name ?? null,
                           onPick: (id) => {
                             const picked = facets.find(
                               (item) => item.id === id,
                             );
-                            setCopiedFrom(picked?.name ?? null);
+                            setCopiedFrom(picked);
                             setDraft(
                               picked ? copiedDraft(picked) : EMPTY_FACET_DRAFT,
                             );
@@ -376,6 +417,10 @@ function TopicFacetPageContent({
                   outputDefinition={facetDraftOutputDefinition(draft)}
                   outputError={labelTableError(draft)}
                   canRun={canWrite}
+                  onTestStarted={() => {
+                    if (isNew)
+                      capture("topics:facet_creation_test_started", creation);
+                  }}
                 />
               </div>
             </div>

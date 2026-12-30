@@ -4,8 +4,15 @@ import { Card } from "@/src/components/ui/card";
 import { BlobStorageExportMode } from "@langfuse/shared";
 import { type RouterOutputs } from "@/src/utils/api";
 
-type BlobStorageIntegrationConfig = NonNullable<
-  RouterOutputs["blobStorageIntegration"]["get"]["config"]
+// The status fields the section shows.
+type BlobStorageIntegrationConfig = Pick<
+  NonNullable<RouterOutputs["blobStorageIntegration"]["get"]["config"]>,
+  | "lastError"
+  | "lastErrorAt"
+  | "lastSyncAt"
+  | "nextSyncAt"
+  | "exportMode"
+  | "exportStartDate"
 >;
 
 const EXPORT_MODE_LABELS: Record<BlobStorageExportMode, string> = {

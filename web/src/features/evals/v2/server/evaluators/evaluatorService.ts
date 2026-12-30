@@ -42,6 +42,7 @@ import {
 } from "./evaluatorTypes";
 import {
   testEvaluator as executeEvaluatorTest,
+  testEvaluatorOnSession as executeEvaluatorTestOnSession,
   testEvaluatorOnTrace as executeEvaluatorTestOnTrace,
 } from "./testEvaluator";
 import * as repository from "./evaluatorRepository";
@@ -676,6 +677,30 @@ export class EvaluatorService {
       ...executionParams
     } = params;
     return executeEvaluatorTestOnTrace({
+      ...executionParams,
+      ...(await this.resolveTestDefinition({
+        projectId: params.projectId,
+        evaluatorId: requestedEvaluatorId,
+        definition: requestedDefinition,
+      })),
+    });
+  }
+
+  async testEvaluatorOnSession(
+    params: Omit<
+      Parameters<typeof executeEvaluatorTestOnSession>[0],
+      "evaluatorId" | "definition" | "includeEvaluatorLink"
+    > & {
+      evaluatorId?: string;
+      definition?: EvaluatorDefinition;
+    },
+  ) {
+    const {
+      evaluatorId: requestedEvaluatorId,
+      definition: requestedDefinition,
+      ...executionParams
+    } = params;
+    return executeEvaluatorTestOnSession({
       ...executionParams,
       ...(await this.resolveTestDefinition({
         projectId: params.projectId,

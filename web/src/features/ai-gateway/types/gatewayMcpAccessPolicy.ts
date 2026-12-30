@@ -49,7 +49,10 @@ export type GatewayMcpAccessPolicyRow = {
 type GatewayMcpAccessCatalogServer = {
   id: string;
   name: string;
+  /** Names that policies match, so without the `<source>__` prefix for virtual servers. */
   tools: string[];
+  /** Tools by source server; only set for virtual servers. */
+  virtualSources?: { serverName: string; tools: string[] }[];
   /** False when tools were not in the Redis cache yet and should be fetched on demand. */
   toolsLoaded?: boolean;
   toolsUnavailable: boolean;

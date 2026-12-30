@@ -3,7 +3,7 @@ import { useSession } from "next-auth/react";
 
 import { useQueryOrganization } from "@/src/features/organizations/hooks";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
-import { formatLocalIsoDate } from "@/src/utils/dates";
+import { formatLocalIsoDate } from "@/src/fns/formatting/formatLocalIsoDate.pure";
 import { type BillingProvider, type Plan, planLabels } from "@langfuse/shared";
 import { stripeProducts } from "@/src/ee/features/billing/utils/stripeCatalogue";
 import { mapChbPlanCodeToStripeProductId } from "@/src/ee/features/billing/utils/chbCatalogue";

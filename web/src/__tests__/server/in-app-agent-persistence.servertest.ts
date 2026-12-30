@@ -65,6 +65,10 @@ vi.mock("@/src/server/auth", () => ({
 }));
 
 const mockGenerateLLMText = vi.mocked(generateLLMText);
+const replay = {
+  isProviderTool: () => false,
+  hidesResultMeta: () => true,
+};
 
 describe("in-app agent persistence", () => {
   const originalCloudRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
@@ -828,7 +832,7 @@ describe("in-app agent persistence", () => {
     ).resolves.toBe(1);
   });
 
-  it("hydrates visible reasoning without including it in model replay", async () => {
+  it("hydrates visible reasoning and replays its signature only to the model", async () => {
     const { projectId, userId, caller } = await createCaller();
     const conversation = await createConversation({ projectId, userId });
     const run = await createClaimedRunFixture({
@@ -1002,10 +1006,10 @@ describe("in-app agent persistence", () => {
         toolCallId: "tool-call-1",
       },
       {
-        id: "activity-1",
-        role: "activity" as const,
-        activityType: "progress",
-        content: { status: "done" },
+        id: "reasoning-1",
+        role: "reasoning" as const,
+        content: "Checking filters",
+        encryptedValue: "encrypted-reasoning",
       },
     ];
 
@@ -1019,6 +1023,7 @@ describe("in-app agent persistence", () => {
         prisma,
         projectId,
         conversationId: conversation.id,
+        replay,
       }),
     ).resolves.toEqual(expectedReplayMessages);
 
@@ -1049,9 +1054,14 @@ describe("in-app agent persistence", () => {
       { type: EventType.REASONING_START, messageId: "reasoning-1" },
       { type: EventType.REASONING_END, messageId: "reasoning-1" },
     ]);
-    expect(JSON.stringify(persistedEvents)).not.toContain(
-      "encrypted-reasoning",
-    );
+    expect(
+      JSON.stringify(
+        await caller.getConversation({
+          projectId,
+          conversationId: conversation.id,
+        }),
+      ),
+    ).not.toContain("encrypted-reasoning");
 
     await prisma.inAppAgentEvent.create({
       data: {
@@ -1077,6 +1087,7 @@ describe("in-app agent persistence", () => {
         prisma,
         projectId,
         conversationId: conversation.id,
+        replay,
       }),
     ).resolves.toEqual(expectedReplayMessages);
   });
@@ -1420,6 +1431,7 @@ describe("in-app agent persistence", () => {
         prisma,
         projectId,
         conversationId: conversation.id,
+        replay,
       }),
     ).resolves.toEqual([
       { id: "user-1", role: "user", content: "first" },
@@ -1509,6 +1521,7 @@ describe("in-app agent persistence", () => {
         prisma,
         projectId,
         conversationId: conversation.id,
+        replay,
       }),
     ).resolves.toEqual([
       { id: "user-1", role: "user", content: "search" },
@@ -1588,6 +1601,7 @@ describe("in-app agent persistence", () => {
         prisma,
         projectId,
         conversationId: conversation.id,
+        replay,
       }),
     ).resolves.toContainEqual({
       id: "tool-result-1",
@@ -1824,6 +1838,7 @@ describe("in-app agent persistence", () => {
         prisma,
         projectId,
         conversationId: conversation.id,
+        replay,
       }),
     ).resolves.toEqual(expectedReplayMessages);
 
@@ -1908,6 +1923,7 @@ describe("in-app agent persistence", () => {
         prisma,
         projectId,
         conversationId: conversation.id,
+        replay,
       }),
     ).resolves.toEqual([{ id: "user-1", role: "user", content: "search" }]);
   });
@@ -1985,6 +2001,7 @@ describe("in-app agent persistence", () => {
         prisma,
         projectId,
         conversationId: conversation.id,
+        replay,
       }),
     ).resolves.toEqual([
       { id: "user-1", role: "user", content: "search" },
@@ -2042,6 +2059,7 @@ describe("in-app agent persistence", () => {
         prisma,
         projectId,
         conversationId: conversation.id,
+        replay,
       }),
     ).resolves.toEqual([
       { id: "user-1", role: "user", content: "failed before output" },

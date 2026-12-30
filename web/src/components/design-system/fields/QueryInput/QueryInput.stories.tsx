@@ -7,7 +7,7 @@ import {
   useQueryInputController,
   type QueryCompletionPlan,
 } from "./QueryInput";
-import { WORD_JOINER } from "../../QueryTokens/QueryTokens.constants";
+import { WORD_JOINER } from "../../QueryTokens/QueryTokens.constants.pure";
 import { Dialog } from "../../Dialog/Dialog";
 import { DialogController } from "../../DialogController/DialogController";
 import { Button } from "../../Button/Button";
@@ -405,6 +405,16 @@ export const TestScrollableSuggestions = meta.story({
   },
 });
 
+async function openQueryDialog(canvasElement: HTMLElement) {
+  const body = within(canvasElement.ownerDocument.body);
+  await userEvent.click(
+    within(canvasElement).getByRole("button", { name: "Open dialog" }),
+  );
+  const dialog = await body.findByRole("dialog", { name: "Query dialog" });
+  await waitFor(() => expect(dialog).toBeVisible());
+  return { body, dialog, input: within(dialog).getByRole("combobox") };
+}
+
 export const TestControlledSelection = meta.story({
   name: "(Test) Selection and Escape control suggestions inside a dialog",
   decorators: [
@@ -425,12 +435,7 @@ export const TestControlledSelection = meta.story({
     ),
   ],
   play: async ({ canvasElement }) => {
-    const body = within(canvasElement.ownerDocument.body);
-    await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "Open dialog" }),
-    );
-    const dialog = await body.findByRole("dialog", { name: "Query dialog" });
-    const input = within(dialog).getByRole("combobox");
+    const { body, dialog, input } = await openQueryDialog(canvasElement);
     await userEvent.click(input);
     await userEvent.type(input, "status");
     await body.findByRole("listbox");
@@ -636,12 +641,7 @@ export const TestPreviewEscapeInDialog = TestControlledSelection.extend({
     })),
   },
   play: async ({ canvasElement }) => {
-    const body = within(canvasElement.ownerDocument.body);
-    await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "Open dialog" }),
-    );
-    const dialog = await body.findByRole("dialog", { name: "Query dialog" });
-    const input = within(dialog).getByRole("combobox");
+    const { body, dialog, input } = await openQueryDialog(canvasElement);
     await userEvent.click(input);
     await userEvent.keyboard("{Escape}");
     await userEvent.hover(within(dialog).getByTestId("search-bar-token"));

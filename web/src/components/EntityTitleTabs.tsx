@@ -1,9 +1,7 @@
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import {
-  renderFilterIcon,
-  type LangfuseItemType,
-} from "@/src/components/ItemBadge";
+import { renderFilterIcon } from "@/src/components/ItemBadge";
+import { type LangfuseItemType } from "@/src/components/design-system/LangfuseEntityTypeIcon/LangfuseEntityTypeIcon.pure";
 
 export type EntityTitleTabsProps = {
   label: string;

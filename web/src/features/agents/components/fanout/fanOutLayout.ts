@@ -6,6 +6,8 @@ export type FanOutNode = {
   /** 0 is the entry node, then one column per call depth. */
   column: number;
   value: number;
+  /** Size to draw the bar at when it differs from its value; its bands taper to match. */
+  drawnValue?: number;
   sampleCount?: number;
   columnCount?: number;
 };
@@ -64,6 +66,11 @@ const TEXT_CLEARANCE = 12;
 
 const round = (value: number) => Math.round(value * 100) / 100;
 
+const drawnOf = (node: FanOutNode) => node.drawnValue ?? node.value;
+/** How much of a link's value a bar shows. */
+const shareDrawn = (node: FanOutNode) =>
+  node.value > 0 ? drawnOf(node) / node.value : 1;
+
 /**
  * Bars in fixed columns, centred vertically, in the order given. A band leaves its source stacked by
  * where its target sits and meets its target stacked by where its source sits, so bands cross as little
@@ -97,8 +104,11 @@ export function layoutFanOut({
   const sums = byColumn.map((column) =>
     column.reduce((sum, node) => sum + node.value, 0),
   );
-  let unit = (ENTRY_HEIGHT * target) / HEIGHT / Math.max(1, ...sums);
-  const heightOf = (node: FanOutNode) => Math.max(1, node.value * unit);
+  const drawnSums = byColumn.map((column) =>
+    column.reduce((sum, node) => sum + drawnOf(node), 0),
+  );
+  let unit = (ENTRY_HEIGHT * target) / HEIGHT / Math.max(1, ...drawnSums);
+  const heightOf = (node: FanOutNode) => Math.max(1, drawnOf(node) * unit);
   // Thin bars sit further apart, so their labels keep clear of each other.
   const gapAfter = (column: FanOutNode[], index: number) =>
     Math.max(
@@ -197,7 +207,7 @@ export function layoutFanOut({
     for (const link of ordered) {
       const at = used.get(link[side].id) ?? 0;
       offsets.set(link.source.id + ">" + link.target.id, at);
-      used.set(link[side].id, at + link.value * unit);
+      used.set(link[side].id, at + link.value * unit * shareDrawn(link[side]));
     }
     return offsets;
   };
@@ -206,14 +216,13 @@ export function layoutFanOut({
 
   const bands = drawn.map(({ source, target, value }) => {
     const key = source.id + ">" + target.id;
-    const thickness = value * unit;
     const x0 = source.x + FAN_OUT_BAR;
     const x1 = target.x;
     const middle = round((x0 + x1) / 2);
     const s0 = round(source.y + (leaves.get(key) ?? 0));
-    const s1 = round(s0 + thickness);
+    const s1 = round(s0 + value * unit * shareDrawn(source));
     const t0 = round(target.y + (arrives.get(key) ?? 0));
-    const t1 = round(t0 + thickness);
+    const t1 = round(t0 + value * unit * shareDrawn(target));
     return {
       key,
       source,

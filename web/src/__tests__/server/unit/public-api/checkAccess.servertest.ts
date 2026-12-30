@@ -44,6 +44,8 @@ const authContext = (policies: Policy[]): AuthorizationContext => ({
         plan: "oss",
         rateLimitOverrides: [],
         isIngestionSuspended: false,
+        accessAuditLogEnabled: false,
+        supportAccess: false,
       },
     ],
     boundResource: { orgId: ORG, projectId: PRJ },

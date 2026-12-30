@@ -6,6 +6,11 @@
 //   orExpr    := andExpr (OR andExpr)*
 //   andExpr   := unary ((AND)? unary)*            -- implicit AND on adjacency
 //   unary     := NOT unary | '-'term | '(' expr ')' | term
+//
+// AND / OR / NOT match in any case. An `and` that is not the exact word
+// `AND` stays in a phrase between plain words (`terms and conditions`,
+// `Terms And Conditions`); it is an operator inside `key:(...)` and next to
+// a field filter. Canonical text still writes the operators in uppercase.
 //   term      := (target '.')? key ':' valueExpr | freeText
 //   target    := quotedName | hostKeyword        -- registry capability only
 //   valueExpr := ('>'|'<'|'>='|'<=') scalar | '=' scalar | globValue | '(' value (OR value)* ')'
@@ -213,11 +218,62 @@ export function indexOfOutsideQuotes(s: string, ch: string): number {
 
 // ---- term classification ----
 
-function isKeyword(raw: string): "and" | "or" | "not" | null {
-  if (raw === "AND") return "and";
-  if (raw === "OR") return "or";
-  if (raw === "NOT") return "not";
-  return null;
+function booleanKeyword(raw: string): "and" | "or" | "not" | null {
+  switch (raw.toLowerCase()) {
+    case "and":
+      return "and";
+    case "or":
+      return "or";
+    case "not":
+      return "not";
+    default:
+      return null;
+  }
+}
+
+function isStructuredFilterTerm(raw: string): boolean {
+  const body = raw.startsWith("-") ? raw.slice(1) : raw;
+  return indexOfOutsideQuotes(body, ":") !== -1;
+}
+
+/**
+ * True when this neighbor means a non-uppercase `and` is joining filters
+ * rather than sitting inside a phrase. A parenthesis, a `field:value` term,
+ * or another operator (`or` / `not` / exact `AND`) counts; a plain word does
+ * not.
+ */
+function andJoinsFilters(token: LexToken | null): boolean {
+  if (token === null) return false;
+  if (token.type !== "term") return true;
+  if (isStructuredFilterTerm(token.raw)) return true;
+  const word = booleanKeyword(token.raw);
+  if (word === "or" || word === "not") return true;
+  return word === "and" && token.raw === "AND";
+}
+
+/**
+ * `and` / `or` / `not` in any case, except an `and` that is not the exact
+ * word `AND` and sits between plain words. That word is part of the phrase
+ * (`terms and conditions`, `Terms And Conditions`) and must not be dropped.
+ * Exact `AND` stays an operator. Inside `key:(...)` the caller uses
+ * {@link groupedValueSeparator} instead, where `and` is always a separator.
+ */
+export function isBooleanOperatorToken(
+  raw: string,
+  neighbors: { prev: LexToken | null; next: LexToken | null },
+): "and" | "or" | "not" | null {
+  const word = booleanKeyword(raw);
+  if (word === null) return null;
+  if (word !== "and" || raw === "AND") return word;
+  if (!andJoinsFilters(neighbors.prev) && !andJoinsFilters(neighbors.next)) {
+    return null;
+  }
+  return word;
+}
+
+export function groupedValueSeparator(raw: string): "or" | "and" | null {
+  const word = booleanKeyword(raw);
+  return word === "or" || word === "and" ? word : null;
 }
 
 // Operator prefixes between ':' and the value. Longest first so '>=' wins
@@ -257,20 +313,11 @@ export function parseGlob(
   return { op, core };
 }
 
-// Operator-looking tokens we don't support yet. Rather than silently treat
-// them as free text (lowercase `not`/`or`/`and`) or as a cryptic "unknown
-// field" (`!foo:bar`), surface an explicit "not supported yet" error. Quoting
-// (`"or"`) escapes the word back into free text.
+// A leading "!" would otherwise look like negation. Say so, instead of
+// parsing it as an unknown field. Quote a word (`"or"`) to search for it.
 function reservedTokenIssue(raw: string): string | null {
   if (raw.startsWith("!")) {
     return '"!" is not supported yet — use -field:value to exclude (e.g. -env:dev)';
-  }
-  const lower = raw.toLowerCase();
-  if (lower === "not") {
-    return '"not" is not supported yet — use -field:value to exclude (e.g. -env:dev)';
-  }
-  if (lower === "or" || lower === "and") {
-    return `"${raw}" between filters is not supported yet — combine one field's values with field:(A OR B), or quote "${raw}" to search text`;
   }
   return null;
 }
@@ -587,8 +634,8 @@ function parseGroupedValues(
       continue;
     }
 
-    if (token.raw === "OR" || token.raw === "AND") {
-      const sep = token.raw === "OR" ? "or" : "and";
+    const separator = groupedValueSeparator(token.raw);
+    if (separator !== null) {
       if (expectValue) {
         diagnostics.push({
           from: span.from,
@@ -597,7 +644,7 @@ function parseGroupedValues(
           message: `${token.raw} is missing a left-hand value`,
         });
       }
-      if (sawSeparator !== null && sawSeparator !== sep) {
+      if (sawSeparator !== null && sawSeparator !== separator) {
         diagnostics.push({
           from: span.from,
           to: span.to,
@@ -605,8 +652,8 @@ function parseGroupedValues(
           message: "Cannot mix AND and OR inside one value group",
         });
       }
-      sawSeparator = sep;
-      valueOp = sep;
+      sawSeparator = separator;
+      valueOp = separator;
       expectValue = true;
       lastSeparator = { span, raw: token.raw };
       continue;
@@ -617,8 +664,7 @@ function parseGroupedValues(
         from: span.from,
         to: span.to,
         severity: "error",
-        message:
-          "Expected uppercase OR (any of) or AND (all of) between grouped values",
+        message: "Expected OR (any of) or AND (all of) between grouped values",
       });
     }
 
@@ -635,7 +681,7 @@ function parseGroupedValues(
     } else {
       // A bare comma inside a group (`tags:(a,b)`) lexes as one token, so it
       // would otherwise become the literal value "a,b" with no diagnostic.
-      // Grouped values separate with uppercase OR/AND — flag it, but still push
+      // Grouped values separate with OR/AND — flag a comma, but still push
       // the value so parseTermNode doesn't stack a misleading "missing grouped
       // value" on top of the comma error.
       if (indexOfOutsideQuotes(token.raw, ",") !== -1) {
@@ -643,8 +689,7 @@ function parseGroupedValues(
           from: span.from,
           to: span.to,
           severity: "error",
-          message:
-            "Separate grouped values with uppercase OR or AND, not commas",
+          message: "Separate grouped values with OR or AND, not commas",
         });
       }
       if (quoted) anyQuoted = true;
@@ -698,12 +743,20 @@ export function parse(
 
   const peek = (): Token | null => tokens[pos] ?? null;
   const next = (): Token | null => tokens[pos++] ?? null;
+  const keywordAt = (index: number): "and" | "or" | "not" | null => {
+    const token = tokens[index];
+    if (token?.type !== "term") return null;
+    return isBooleanOperatorToken(token.raw, {
+      prev: tokens[index - 1] ?? null,
+      next: tokens[index + 1] ?? null,
+    });
+  };
 
   function parseOr(depth = 0): ASTNode | null {
     let left = parseAnd(depth);
     while (true) {
       const t = peek();
-      if (t?.type === "term" && isKeyword(t.raw) === "or") {
+      if (keywordAt(pos) === "or" && t !== null) {
         next();
         const right = parseAnd(depth);
         if (right === null) {
@@ -742,7 +795,7 @@ export function parse(
       const t = peek();
       if (t === null || t.type === "rparen") break;
       if (t.type === "term") {
-        const kw = isKeyword(t.raw);
+        const kw = keywordAt(pos);
         if (kw === "or") break;
         if (kw === "and") {
           next();
@@ -760,7 +813,7 @@ export function parse(
           const ends =
             upcoming === null ||
             upcoming.type === "rparen" ||
-            (upcoming.type === "term" && isKeyword(upcoming.raw) === "or");
+            keywordAt(pos) === "or";
           // Only the "missing left-hand" message fires for a bare `AND`; the
           // dangling-AND message is for an AND that HAD a left operand but no
           // right, so gate it on children so one typo gets one diagnostic.
@@ -879,8 +932,7 @@ export function parse(
     }
 
     // term
-    const kw = isKeyword(t.raw);
-    if (kw === "not") {
+    if (keywordAt(pos) === "not") {
       next();
       const child = parseUnary(depth + 1);
       if (child === null) {
@@ -1022,10 +1074,10 @@ const LEADING_OPERATOR = /^[-=><]/;
 // glob anchor (`*v`/`v*`), so it must be quoted to stay literal.
 const STAR_ANCHOR = /^\*|\*$/;
 
-// Tokens reservedTokenIssue rejects as bare free text — they must round-trip
-// quoted or the bar lands invalid on the next derive. Mirror that set exactly:
-// AND/OR/NOT in any case lex as boolean operators, and a leading "!" is
-// reserved for future negation (and not covered by LEADING_OPERATOR).
+// A bare free-text term that would lex as an operator, or a value that would
+// lex as a group separator (`name:(a OR and)`), must round-trip quoted. A
+// leading "!" is reserved and is not covered by LEADING_OPERATOR. Lowercase
+// `and` inside a phrase is emitted unquoted by the AND serializer.
 const RESERVED_BARE_TOKEN = /^(?:and|or|not)$/i;
 
 export function serializeValue(value: string): string {
@@ -1196,9 +1248,25 @@ export function serialize(
           // force-quote a field-name word inside it (see serializeText).
           if (c.kind === "text") {
             const children = ast.children;
+            const prev = children[i - 1];
+            const next = children[i + 1];
             const phraseInternal =
-              children[i - 1]?.kind === "text" ||
-              children[i + 1]?.kind === "text";
+              prev?.kind === "text" || next?.kind === "text";
+            // Keep a phrase's non-uppercase "and" bare, in the case the user
+            // typed, so `terms and conditions` round-trips as that phrase.
+            // A group, negation, or filter beside it must stay quoted, or the
+            // next parse reads it as the operator and drops it. Exact `AND`
+            // is an operator and never reaches this text node.
+            const besideText = (node: ASTNode | undefined) =>
+              node === undefined || node.kind === "text";
+            if (
+              c.value.toLowerCase() === "and" &&
+              c.value !== "AND" &&
+              besideText(prev) &&
+              besideText(next)
+            ) {
+              return c.value;
+            }
             return serializeText(c, phraseInternal, registry);
           }
           return serialize(c, registry);

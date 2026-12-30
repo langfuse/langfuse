@@ -5,7 +5,7 @@ import { ConnectedHaloAutomationOverview } from "./components/HaloAutomationOver
 
 export function ConnectedHaloAutomations({ projectId }: { projectId: string }) {
   const { query } = useRouter();
-  const overviewHref = `/project/${projectId}/settings/halo-automations`;
+  const overviewHref = `/project/${encodeURIComponent(projectId)}/halo/automations`;
   const automationId = query.automationId;
 
   if (typeof automationId === "string" && automationId) {

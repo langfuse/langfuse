@@ -37,7 +37,9 @@ const providerMocks = vi.hoisted(() => {
     ) => activityQuery,
   );
 
+  const routerPush = vi.fn(() => Promise.resolve(true));
   return {
+    routerPush,
     capture: vi.fn(),
     startRun,
     cancelRun,
@@ -114,7 +116,7 @@ vi.mock("next/router", () => ({
     asPath: "/project/project-1/traces",
     pathname: "/project/[projectId]/traces",
     query: { projectId: "project-1" },
-    push: () => Promise.resolve(true),
+    push: providerMocks.routerPush,
     replace: () => Promise.resolve(true),
     back: () => undefined,
   }),
@@ -137,6 +139,7 @@ vi.mock("next-auth/react", () => ({
 }));
 
 vi.mock("@/src/features/entitlements/hooks", () => ({
+  useEntitlements: () => ["in-app-agent"],
   useHasEntitlement: () => true,
 }));
 
@@ -156,6 +159,10 @@ vi.mock("@/src/features/projects/hooks", () => ({
 
 vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
   usePostHogClientCapture: () => providerMocks.capture,
+}));
+
+vi.mock("@/src/features/in-app-agent/lib/useHomeSearchResults", () => ({
+  useHomeSearchResults: () => [],
 }));
 
 vi.mock("@/src/utils/api", () => ({
@@ -1278,7 +1285,7 @@ describe("in-app agent concurrent conversations", () => {
     );
 
     fireEvent.change(
-      screen.getByRole("textbox", { name: "Question for Langfuse" }),
+      screen.getByRole("combobox", { name: "Question for Langfuse" }),
       { target: { value: "New question" } },
     );
     fireEvent.click(screen.getByRole("button", { name: /Ask Halo/ }));
@@ -1286,6 +1293,7 @@ describe("in-app agent concurrent conversations", () => {
     await waitFor(() => {
       expect(providerMocks.startRun).toHaveBeenCalled();
     });
+    expect(providerMocks.routerPush).not.toHaveBeenCalled();
     await act(async () => undefined);
     expect(screen.getByTestId("messages")).toHaveTextContent(
       JSON.stringify(["New question"]),

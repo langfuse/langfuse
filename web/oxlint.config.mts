@@ -430,6 +430,7 @@ export default defineConfig({
       rules: {
         "@repo/storybook-play-requires-test-name": "warn",
         "@repo/storybook-play-no-implementation-detail-assertions": "warn",
+        "@repo/storybook-play-wait-for-overlay-visibility": "warn",
       },
     },
     {

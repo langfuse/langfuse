@@ -37,6 +37,7 @@ import {
 import { getReportAppOrigin } from "./reportEntityLinksService";
 import { readRevisionDocuments } from "./reportDocuments";
 import { buildReadableReportWhere } from "../fns/buildReadableReportWhere";
+import { validateTableColumnLengths } from "../fns/validateTableColumnLengths";
 
 type Draft = z.output<typeof ReportDraftSchema>;
 type ReportOwner = { projectId: string; ownerId: string };
@@ -184,6 +185,7 @@ async function validateRevision(
     origin: getReportAppOrigin(),
     basePath: env.NEXT_PUBLIC_BASE_PATH,
   };
+  const warnings: string[] = [];
   for (const { documentId, blocks } of revision.documents) {
     if (!Array.isArray(blocks)) throw new InternalServerError();
     const validatedBlocks = await validateDocument(blocks, projectId);
@@ -197,7 +199,11 @@ async function validateRevision(
         );
       }
     }
+    warnings.push(
+      ...validateTableColumnLengths({ documentId, blocks: validatedBlocks }),
+    );
   }
+  return warnings;
 }
 
 function validateDocumentProperties(
@@ -553,8 +559,10 @@ export async function validateReport(ref: {
     access: "readable",
     viewerId: ref.viewerId,
   });
-  await validateRevision(revision, ref.projectId);
-  return { revision: revision.version };
+  const warnings = await validateRevision(revision, ref.projectId);
+  return warnings.length > 0
+    ? { revision: revision.version, warnings }
+    : { revision: revision.version };
 }
 
 export async function readLatestDraft(ref: DraftReadRef) {

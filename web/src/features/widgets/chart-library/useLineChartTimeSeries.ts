@@ -77,7 +77,9 @@ export function useLineChartTimeSeries({
   connectNulls = false,
   hideXAxisLabels = false,
   compactYAxis = false,
-}: ChartProps) {
+  yBounds,
+  yScale = "linear",
+}: ChartProps & { yScale?: "linear" | "symlog" }) {
   const allDimensions = useMemo(() => getUniqueDimensions(data), [data]);
   const groupedData = useMemo(
     () =>
@@ -207,8 +209,12 @@ export function useLineChartTimeSeries({
     connectNulls,
     thresholds: chartThresholds,
     sync,
+    onTimeRangeSelect: sync?.onTimeRangeSelect,
+    timeRangeSync: sync?.timeRangeSync,
     legend: chartLegend,
     compactYAxis,
+    yBounds,
+    yScale,
   };
   return {
     visualization: {

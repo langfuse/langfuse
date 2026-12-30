@@ -2,40 +2,48 @@ import { Plus } from "@langfuse/icons";
 
 import { Button } from "@/src/components/design-system/Button/Button";
 import { GatewayPlaceholder } from "@/src/features/ai-gateway/components/GatewayPlaceholder/GatewayPlaceholder";
+import { GatewayFanOutDiagram } from "@/src/features/ai-gateway/components/GatewayFanOutDiagram/GatewayFanOutDiagram";
 import diagramStyles from "@/src/features/ai-gateway/components/GatewayFanOutDiagram/gatewayFanOutDiagram.module.css";
 import { GATEWAY_SETUP_DOCS_URL } from "@/src/features/ai-gateway/constants/gatewayDocsUrls";
+import { GATEWAY_TRAFFIC_SOURCES } from "@/src/features/ai-gateway/constants/gatewayTrafficSources";
+import { buildGatewayMcpDiagramPills } from "@/src/features/ai-gateway/fns/buildGatewayMcpDiagramPills";
 import { formatVirtualMcpToolName } from "@/src/features/ai-gateway/fns/formatVirtualMcpToolName";
 import { cn } from "@/src/utils/tailwind";
 
-const SAMPLE_SOURCES = ["Claude Code", "Your agents"] as const;
-
 const SAMPLE_VIRTUAL_TOOLS = [
+  formatVirtualMcpToolName("github", "search_issues"),
   formatVirtualMcpToolName("linear", "list_issues"),
-  formatVirtualMcpToolName("linear", "get_issue"),
+  formatVirtualMcpToolName("notion", "search"),
   formatVirtualMcpToolName("sentry", "search_issues"),
-  formatVirtualMcpToolName("internal-docs", "search_docs"),
 ] as const;
 
-const SAMPLE_TARGETS = [
-  {
-    id: "linear",
-    initials: "LI",
-    label: "linear",
-    badgeClassName: "bg-light-violet text-dark-violet",
-  },
-  {
-    id: "sentry",
-    initials: "SE",
-    label: "sentry",
-    badgeClassName: "bg-light-yellow text-dark-yellow",
-  },
-  {
-    id: "internal-docs",
-    initials: "ID",
-    label: "internal-docs",
-    badgeClassName: "bg-light-blue text-dark-blue",
-  },
-] as const;
+/** Upstream MCP servers the sample tools come from, drawn as brand pills like the MCP traffic diagram. */
+const SAMPLE_TARGETS = buildGatewayMcpDiagramPills([
+  "github",
+  "linear",
+  "notion",
+  "sentry",
+]);
+
+const TARGETS_FOOTER_LABEL = "and any remote MCP server";
+
+/** Same canvas and hub height as the MCP traffic diagram, so the client chips line up with it. */
+const CANVAS = { width: 1000, height: 320, hubY: 160 };
+
+const CARD = { x: 440, width: 220, height: 180, paddingX: 20 };
+
+/** The dashed fan-out to the upstream servers starts at the card's right edge, level with its center. */
+const FAN_OUT = { x: CARD.x + CARD.width, y: CANVAS.hubY, rowSpacing: 56 };
+
+const TARGET_PILL = {
+  x: 760,
+  width: 156,
+  height: 36,
+  rx: 6,
+  paddingX: 12,
+  iconPx: 20,
+  iconGap: 10,
+};
 
 export type GatewayMcpVirtualServersEmptyStateProps =
   | {
@@ -83,147 +91,136 @@ export function GatewayMcpVirtualServersEmptyState(
 }
 
 function VirtualServersEmptyDiagram() {
+  const cardY = CANVAS.hubY - CARD.height / 2;
+  const textX = CARD.x + CARD.paddingX;
+
   return (
-    <div
-      className="mx-auto flex w-full max-w-3xl items-center justify-center py-4"
+    <svg
+      viewBox={`0 0 ${CANVAS.width} ${CANVAS.height}`}
+      fill="none"
       aria-hidden="true"
+      className="text-foreground block h-auto w-full overflow-visible"
     >
-      <svg
-        viewBox="0 0 820 260"
-        fill="none"
-        className="text-foreground block h-auto w-full overflow-visible"
+      {/* Client chips curving into the virtual server card */}
+      <GatewayFanOutDiagram.SourceChips
+        sources={GATEWAY_TRAFFIC_SOURCES}
+        fanInX={CARD.x}
+      />
+
+      {/* Outgoing dashed curves from the virtual server card to upstream servers */}
+      {SAMPLE_TARGETS.map((target, index) => {
+        const y = targetRowY(index);
+        return (
+          <path
+            key={target.id}
+            d={fanOutPath(y, TARGET_PILL.x)}
+            strokeWidth={1.25}
+            strokeDasharray="3 4"
+            className="stroke-foreground-tertiary opacity-70"
+          />
+        );
+      })}
+      <path
+        d={fanOutPath(targetRowY(SAMPLE_TARGETS.length), TARGET_PILL.x - 6)}
+        strokeWidth={1.25}
+        strokeDasharray="3 4"
+        className="stroke-foreground-tertiary opacity-40"
+      />
+
+      {/* Center virtual server card */}
+      <rect
+        x={CARD.x}
+        y={cardY}
+        width={CARD.width}
+        height={CARD.height}
+        rx={10}
+        className={cn("fill-popover", diagramStyles.chip)}
+      />
+      <text
+        x={textX}
+        y={cardY + 24}
+        fontSize={11}
+        className="fill-muted-foreground font-sans"
       >
-        {/* Incoming solid curves from clients into the virtual server card */}
-        <path
-          d="M206 94C254 94 256 122 294 122"
-          strokeWidth={1.25}
-          className="stroke-foreground-tertiary"
-        />
-        <path
-          d="M206 166C254 166 256 138 294 138"
-          strokeWidth={1.25}
-          className="stroke-foreground-tertiary"
-        />
-
-        {/* Outgoing dashed curves from the virtual server card to upstream servers */}
-        <path
-          d="M524 130C562 130 568 58 608 58"
-          strokeWidth={1.25}
-          strokeDasharray="3 4"
-          className="stroke-foreground-tertiary opacity-70"
-        />
-        <path
-          d="M524 130H608"
-          strokeWidth={1.25}
-          strokeDasharray="3 4"
-          className="stroke-foreground-tertiary opacity-70"
-        />
-        <path
-          d="M524 130C562 130 568 202 608 202"
-          strokeWidth={1.25}
-          strokeDasharray="3 4"
-          className="stroke-foreground-tertiary opacity-70"
-        />
-
-        {/* Left source chips */}
-        {SAMPLE_SOURCES.map((source, index) => {
-          const y = index === 0 ? 94 : 166;
-          return (
-            <g key={source}>
-              <rect
-                x={62}
-                y={y - 18}
-                width={144}
-                height={36}
-                rx={7}
-                className={cn("fill-popover", diagramStyles.chip)}
-              />
-              <text
-                x={76}
-                y={y}
-                dominantBaseline="central"
-                fontSize={13}
-                className="fill-foreground-secondary font-sans"
-              >
-                {source}
-              </text>
-            </g>
-          );
-        })}
-
-        {/* Center virtual server card */}
-        <rect
-          x={294}
-          y={40}
-          width={230}
-          height={180}
-          rx={10}
-          className={cn("fill-popover", diagramStyles.chip)}
-        />
+        Virtual server
+      </text>
+      <text
+        x={textX}
+        y={cardY + 48}
+        fontSize={14}
+        className="fill-foreground font-sans font-bold"
+      >
+        support-tools
+      </text>
+      {SAMPLE_VIRTUAL_TOOLS.map((tool, index) => (
         <text
-          x={314}
-          y={64}
-          fontSize={11}
-          className="fill-muted-foreground font-sans"
+          key={tool}
+          x={textX}
+          y={cardY + 76 + index * 24}
+          fontSize={11.5}
+          className="fill-foreground-secondary font-mono"
         >
-          Virtual server
+          {tool}
         </text>
-        <text
-          x={314}
-          y={88}
-          fontSize={14}
-          className="fill-foreground font-sans font-bold"
-        >
-          support-tools
-        </text>
-        {SAMPLE_VIRTUAL_TOOLS.map((tool, index) => (
-          <text
-            key={tool}
-            x={314}
-            y={116 + index * 24}
-            fontSize={11.5}
-            className="fill-foreground-secondary font-mono"
-          >
-            {tool}
-          </text>
-        ))}
+      ))}
 
-        {/* Right target MCP server pills */}
-        {SAMPLE_TARGETS.map((target, index) => {
-          const y = 58 + index * 72;
-          return (
-            <g key={target.id}>
-              <rect
-                x={608}
-                y={y - 19}
-                width={168}
-                height={38}
-                rx={7}
-                className={cn("fill-popover", diagramStyles.chip)}
+      {/* Right target MCP server pills */}
+      {SAMPLE_TARGETS.map((target, index) => {
+        const y = targetRowY(index);
+        const Logo = target.icon;
+        return (
+          <g key={target.id}>
+            <rect
+              x={TARGET_PILL.x}
+              y={y - TARGET_PILL.height / 2}
+              width={TARGET_PILL.width}
+              height={TARGET_PILL.height}
+              rx={TARGET_PILL.rx}
+              className={cn("fill-popover", diagramStyles.chip)}
+            />
+            <g className={target.iconClassName}>
+              <Logo
+                size="lg"
+                x={TARGET_PILL.x + TARGET_PILL.paddingX}
+                y={y - TARGET_PILL.iconPx / 2}
               />
-              <foreignObject x={618} y={y - 11} width={22} height={22}>
-                <div
-                  className={cn(
-                    "flex size-5.5 items-center justify-center rounded font-mono text-[10px] font-bold",
-                    target.badgeClassName,
-                  )}
-                >
-                  {target.initials}
-                </div>
-              </foreignObject>
-              <text
-                x={648}
-                y={y}
-                dominantBaseline="central"
-                fontSize={13}
-                className="fill-foreground-secondary font-mono"
-              >
-                {target.label}
-              </text>
             </g>
-          );
-        })}
-      </svg>
-    </div>
+            <text
+              x={
+                TARGET_PILL.x +
+                TARGET_PILL.paddingX +
+                TARGET_PILL.iconPx +
+                TARGET_PILL.iconGap
+              }
+              y={y}
+              dominantBaseline="central"
+              fontSize={13}
+              className="fill-foreground-secondary font-mono"
+            >
+              {target.label}
+            </text>
+          </g>
+        );
+      })}
+      <text
+        x={TARGET_PILL.x}
+        y={targetRowY(SAMPLE_TARGETS.length)}
+        dominantBaseline="central"
+        fontSize={13}
+        className="fill-foreground-secondary font-mono"
+      >
+        {TARGETS_FOOTER_LABEL}
+      </text>
+    </svg>
   );
+}
+
+/** Vertical center of a right-hand row; the footer label is the row after the last pill. */
+function targetRowY(index: number) {
+  const rowCount = SAMPLE_TARGETS.length + 1;
+  return FAN_OUT.y + (index - (rowCount - 1) / 2) * FAN_OUT.rowSpacing;
+}
+
+function fanOutPath(y: number, endX: number) {
+  return `M${FAN_OUT.x} ${FAN_OUT.y}C${FAN_OUT.x + 50} ${FAN_OUT.y} ${FAN_OUT.x + 60} ${y} ${endX} ${y}`;
 }

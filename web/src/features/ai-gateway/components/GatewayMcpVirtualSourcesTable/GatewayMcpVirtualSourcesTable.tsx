@@ -90,6 +90,12 @@ function getAddDisabledReason(
   return null;
 }
 
+const EMPTY_STATE_SERVER_BADGES = [
+  { icon: getGatewayMcpServerIcon("github"), tone: "blue" },
+  { icon: getGatewayMcpServerIcon("linear"), tone: "violet" },
+  { icon: getGatewayMcpServerIcon("notion"), tone: "yellow" },
+] as const;
+
 const COLUMNS = [
   createTextTableColumn<GatewayMcpVirtualSourceTableRow>({
     id: "server",
@@ -149,56 +155,113 @@ export function GatewayMcpVirtualSourcesTable({
   );
   const canAddMore = canEdit && !isUpdating && addDisabledReason === null;
 
-  const serverPicker = (
-    <DropdownMenu
-      ariaLabel="Add server"
-      noCapture
-      placement="bottom-end"
-      width="wide"
-      maxHeight="18rem"
-      disabled={!canAddMore}
-      items={
-        isLoadingServers
-          ? [{ id: "loading", type: "loading" as const }]
-          : availableServers.map((server) => ({
-              type: "item" as const,
-              id: server.id,
-              title: server.name,
-              icon: getGatewayMcpServerIcon(server.name),
-              description: getAuthLabel(
-                getVirtualServerSourceAuthState(server),
-              ),
-              onClick: () => onSelectServerToAdd(server),
-            }))
-      }
-      search={
-        totalSelectableCount > GATEWAY_MCP_VIRTUAL_PICKER_SEARCH_THRESHOLD
-          ? { placeholder: "Search servers" }
-          : undefined
-      }
-      emptyText="No matching MCP servers."
-    >
-      {({ getTriggerProps }) => (
-        <Button
-          text="Add server"
-          icon={Plus}
-          variant={addButtonVariant}
-          size={showSearch ? "default" : "sm"}
-          disabled={!canAddMore}
-          {...getTriggerProps()}
-        />
-      )}
-    </DropdownMenu>
-  );
+  const isEmpty = sources.length === 0;
+  const showToolbarAddControl = canEdit && !isEmpty;
 
-  const emptyMessage = (() => {
-    if (showSearch && normalizedQuery) {
-      return "No servers or tools match your search.";
+  const buildServerPickerMenu = (placement: "bottom" | "bottom-end") => ({
+    ariaLabel: "Add server",
+    noCapture: true,
+    placement,
+    width: "wide" as const,
+    maxHeight: "18rem",
+    items: isLoadingServers
+      ? [{ id: "loading", type: "loading" as const }]
+      : availableServers.map((server) => ({
+          type: "item" as const,
+          id: server.id,
+          title: server.name,
+          icon: getGatewayMcpServerIcon(server.name),
+          description: getAuthLabel(getVirtualServerSourceAuthState(server)),
+          onClick: () => onSelectServerToAdd(server),
+        })),
+    search:
+      totalSelectableCount > GATEWAY_MCP_VIRTUAL_PICKER_SEARCH_THRESHOLD
+        ? { placeholder: "Search servers" }
+        : undefined,
+    emptyText: "No matching MCP servers.",
+  });
+
+  const renderServerPicker = (
+    variant: "primary" | "secondary",
+    size: "default" | "sm",
+    placement: "bottom" | "bottom-end",
+  ) => {
+    const picker = (
+      <DropdownMenu
+        {...buildServerPickerMenu(placement)}
+        disabled={!canAddMore}
+      >
+        {({ getTriggerProps }) => (
+          <Button
+            text="Add server"
+            icon={Plus}
+            variant={variant}
+            size={size}
+            disabled={!canAddMore}
+            {...getTriggerProps()}
+          />
+        )}
+      </DropdownMenu>
+    );
+
+    if (serversError) {
+      return (
+        <InlineErrorState
+          message="Couldn't load MCP servers"
+          onRetry={serversError.onRetry}
+          isRetrying={serversError.isRetrying}
+        />
+      );
     }
-    return canEdit
-      ? "No servers yet. Use Add server to pick one and choose its tools."
-      : "No servers configured yet.";
+    if (addDisabledReason) {
+      return (
+        <DisabledActionTooltip label={addDisabledReason}>
+          {picker}
+        </DisabledActionTooltip>
+      );
+    }
+    return picker;
+  };
+
+  const emptySearchMessage = "No servers or tools match your search.";
+
+  const emptyState = (() => {
+    if (!isEmpty) return undefined;
+    if (canEdit && serversError) {
+      return {
+        status: "error" as const,
+        error: {
+          message: "Couldn't load MCP servers",
+          onRetry: serversError.onRetry,
+          isRetrying: serversError.isRetrying,
+        },
+      };
+    }
+    return {
+      status: "empty" as const,
+      icons: EMPTY_STATE_SERVER_BADGES,
+      title: canEdit ? "Add your first server" : "No servers yet",
+      description: canEdit
+        ? "Pick a server, then choose which of its tools this virtual server exposes."
+        : "This virtual server doesn't include any MCP servers yet.",
+      action: canEdit
+        ? {
+            text: "Add server",
+            icon: Plus,
+            variant: "primary" as const,
+            disabled: !canAddMore,
+            disabledReason: addDisabledReason ?? undefined,
+            menu: buildServerPickerMenu("bottom"),
+          }
+        : undefined,
+    };
   })();
+
+  const showToolbar =
+    showSearch ||
+    Boolean(description) ||
+    Boolean(limitAccessHref) ||
+    showToolbarAddControl;
 
   return (
     <div
@@ -208,7 +271,7 @@ export function GatewayMcpVirtualSourcesTable({
           : "flex flex-col gap-2"
       }
     >
-      {showSearch || description || canEdit || limitAccessHref ? (
+      {showToolbar ? (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
           {showSearch ? (
             <div className="w-full max-w-sm">
@@ -226,32 +289,26 @@ export function GatewayMcpVirtualSourcesTable({
             <p className="text-muted-foreground text-sm">{description}</p>
           ) : null}
 
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            {limitAccessHref ? (
-              <Button
-                variant="outline"
-                size={showSearch ? "default" : "sm"}
-                icon={ArrowUpRight}
-                text="Limit access"
-                href={limitAccessHref}
-              />
-            ) : null}
-            {canEdit && serversError ? (
-              <InlineErrorState
-                message="Couldn't load MCP servers"
-                onRetry={serversError.onRetry}
-                isRetrying={serversError.isRetrying}
-              />
-            ) : null}
-            {canEdit && !serversError && addDisabledReason ? (
-              <DisabledActionTooltip label={addDisabledReason}>
-                {serverPicker}
-              </DisabledActionTooltip>
-            ) : null}
-            {canEdit && !serversError && !addDisabledReason
-              ? serverPicker
-              : null}
-          </div>
+          {limitAccessHref || showToolbarAddControl ? (
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              {limitAccessHref ? (
+                <Button
+                  variant="outline"
+                  size={showSearch ? "default" : "sm"}
+                  icon={ArrowUpRight}
+                  text="Limit access"
+                  href={limitAccessHref}
+                />
+              ) : null}
+              {showToolbarAddControl
+                ? renderServerPicker(
+                    addButtonVariant,
+                    showSearch ? "default" : "sm",
+                    "bottom-end",
+                  )
+                : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
 
@@ -298,7 +355,8 @@ export function GatewayMcpVirtualSourcesTable({
                   ]
                 : undefined
             }
-            noResultsMessage={emptyMessage}
+            emptyState={emptyState}
+            noResultsMessage={emptySearchMessage}
           />
         </TableCardContainer>
       </div>

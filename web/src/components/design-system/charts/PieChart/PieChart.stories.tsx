@@ -98,7 +98,7 @@ export const CenterTextFits = meta.story({
         await expect(label).toBeVisible();
         const centerX = chart.x + chart.width / 2;
         const centerY = chart.y + chart.height / 2;
-        const radius = Math.min(chart.width, chart.height) * (2 / 7);
+        const radius = Math.min(chart.width, chart.height) * (23 / 70);
 
         const fits = [total, label].every((element) => {
           const rect = element.getBoundingClientRect();

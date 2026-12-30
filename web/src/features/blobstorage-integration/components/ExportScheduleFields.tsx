@@ -2,10 +2,10 @@ import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
 import {
-  type BlobStorageFieldChange,
-  type BlobStorageFieldErrors,
+  type BlobStorageSharedFieldChange,
+  type BlobStorageSharedFieldErrors,
   fieldControlProps,
-  type BlobStorageFormValues,
+  type BlobStorageSharedFormValues,
 } from "@/src/features/blobstorage-integration/components/formValues";
 
 const FILE_TYPE_SUBLABEL = "The file format for exported data.";
@@ -21,9 +21,9 @@ const FILE_TYPE_OPTIONS = [
 ];
 
 type ExportScheduleFieldsProps = {
-  values: BlobStorageFormValues;
-  errors: BlobStorageFieldErrors;
-  onFieldChange: BlobStorageFieldChange;
+  values: BlobStorageSharedFormValues;
+  errors: BlobStorageSharedFieldErrors;
+  onFieldChange: BlobStorageSharedFieldChange;
 };
 
 function todayInputValue(): string {
@@ -34,7 +34,7 @@ function todayInputValue(): string {
 }
 
 function dateInputValue(
-  value: BlobStorageFormValues["exportStartDate"],
+  value: BlobStorageSharedFormValues["exportStartDate"],
 ): string {
   if (value instanceof Date) return value.toISOString().split("T")[0] ?? "";
   return "";
@@ -62,7 +62,7 @@ export const ExportScheduleFields = ({
             onValueChange={(value) =>
               onFieldChange(
                 "exportFrequency",
-                value as BlobStorageFormValues["exportFrequency"],
+                value as BlobStorageSharedFormValues["exportFrequency"],
               )
             }
             placeholder="Select frequency"
@@ -91,7 +91,7 @@ export const ExportScheduleFields = ({
             onValueChange={(value) =>
               onFieldChange(
                 "fileType",
-                value as NonNullable<BlobStorageFormValues["fileType"]>,
+                value as NonNullable<BlobStorageSharedFormValues["fileType"]>,
               )
             }
             placeholder="Select file type"
@@ -115,7 +115,7 @@ export const ExportScheduleFields = ({
             onValueChange={(value) =>
               onFieldChange(
                 "exportMode",
-                value as NonNullable<BlobStorageFormValues["exportMode"]>,
+                value as NonNullable<BlobStorageSharedFormValues["exportMode"]>,
               )
             }
             placeholder="Select export mode"

@@ -167,7 +167,9 @@ describe("useSmoothStreamingMessages", () => {
   });
 
   afterEach(() => {
-    vi.runOnlyPendingTimers();
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });

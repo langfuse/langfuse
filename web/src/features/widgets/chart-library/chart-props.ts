@@ -99,6 +99,16 @@ export type MetricFormatterFunction = (
   options: FormatMetricOptions,
 ) => FormattedMetric;
 
+/** What a clicked dashboard bar stands for. Dimension text is the chart label. */
+export type WidgetBarSelection = {
+  /** Categorical bar. Absent when that bar is the chart's empty bucket. */
+  dimension?: string;
+  /** Time-series bucket key, the chart's `time_dimension`. */
+  time?: string;
+  /** Time-series breakdown label. `"n/a"` is the empty bucket. */
+  seriesId?: string;
+};
+
 export interface ChartProps {
   data: DataPoint[];
   config?: {
@@ -130,6 +140,14 @@ export interface ChartProps {
   sync?: {
     activeKey: string | undefined;
     onActiveKeyChange: (key: string | undefined) => void;
+    /** Commits a drag on a time-series plot. Charts without it do not select. */
+    onTimeRangeSelect?: (range: { from: Date; to: Date }) => void;
+    /** In-progress window shared by every chart that receives this object. */
+    timeRangeSync?: {
+      getSelection: () => { from: Date; to: Date } | null;
+      subscribe: (listener: () => void) => () => void;
+      onSelectionChange: (selection: { from: Date; to: Date } | null) => void;
+    };
   };
   showValueLabels?: boolean;
   showDataPointDots?: boolean;
@@ -151,8 +169,19 @@ export interface ChartProps {
    * affects a categorical axis — a temporal axis keeps its timestamp labels.
    */
   hideXAxisLabels?: boolean;
+  /** Time labels read in UTC instead of the browser's time zone. Consumed by BAR_TIME_SERIES. */
+  utcLabels?: boolean;
   /** compactYAxis shrinks the y-axis gutter to fit short tick labels. Consumed by LINE_TIME_SERIES. */
   compactYAxis?: boolean;
+  /** yBounds keeps the value axis inside these limits, so the padding around a flat series stops at them. Consumed by LINE_TIME_SERIES. */
+  yBounds?: { min?: number; max?: number };
+  /**
+   * Bar charts call this instead of copying the label. Line, area, pie, and
+   * histogram ignore it.
+   */
+  onBarSelect?: (selection: WidgetBarSelection) => void;
+  /** Bars this rejects keep copy-on-click even when `onBarSelect` is set. */
+  onBarCanSelect?: (selection: WidgetBarSelection) => boolean;
   /**
    * Give each bar of a categorical (entity) axis its own palette colour, plus a
    * legend below the plot that names it. Off by default: a dashboard bar chart

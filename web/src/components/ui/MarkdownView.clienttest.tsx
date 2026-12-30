@@ -7,6 +7,8 @@ import {
 } from "./MarkdownViewContent";
 import { MarkdownJsonView } from "@/src/components/ui/MarkdownJsonView";
 import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
+import { CodeHighlightingProvider } from "@/src/context/CodeHighlightingContext/CodeHighlightingProvider";
+import { type PropsWithChildren } from "react";
 import { MarkdownViewController } from "./MarkdownViewController";
 import { IOSection } from "./IOSection";
 import { copyTextToClipboard } from "@/src/utils/clipboard";
@@ -52,8 +54,18 @@ vi.mock(
   () => ({ useHasExternalMediaStorageAccess: () => true }),
 );
 
+function MarkdownTestProviders({ children }: PropsWithChildren) {
+  return (
+    <ClipboardProvider>
+      <CodeHighlightingProvider>{children}</CodeHighlightingProvider>
+    </ClipboardProvider>
+  );
+}
+
 const renderMarkdown = (markdown: string) =>
-  render(<MarkdownView markdown={markdown} />, { wrapper: ClipboardProvider });
+  render(<MarkdownView markdown={markdown} />, {
+    wrapper: MarkdownTestProviders,
+  });
 
 describe("MarkdownView composition", () => {
   it("renders content without a section header", () => {
@@ -340,7 +352,7 @@ describe("MarkdownView code blocks", () => {
     const markdown = "```js\nconst x = 1;\n```";
     const { container, rerender } = render(
       <MarkdownView markdown={markdown} />,
-      { wrapper: ClipboardProvider },
+      { wrapper: MarkdownTestProviders },
     );
 
     const codeblock = container.querySelector(".codeblock");

@@ -16,7 +16,7 @@ import { useState, useMemo, useCallback } from "react";
 import { Button } from "@/src/components/ui/button";
 import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { ActionButtonCountBadge } from "@/src/components/ui/ActionButtonCountBadge";
-import { ItemBadge } from "@/src/components/ItemBadge";
+import { LangfuseEntityBadge } from "@/src/components/design-system/LangfuseEntityBadge/LangfuseEntityBadge.pure";
 import { CopyIdsPopover } from "@/src/features/traces/components/CopyIdsPopover";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Separator } from "@/src/components/ui/separator";
@@ -163,7 +163,7 @@ export const SessionAnnotationProcessor: React.FC<
         <div className="mt-3 grid w-full grid-cols-[auto_auto] items-start justify-between gap-2 px-4">
           <div className="flex w-full flex-row items-start gap-1">
             <div className="mt-1.5">
-              <ItemBadge type="SESSION" isSmall />
+              <LangfuseEntityBadge type="SESSION" isSmall />
             </div>
             <Link
               href={`/project/${projectId}/sessions/${encodeURIComponent(item.objectId)}`}
