@@ -7,7 +7,7 @@ import {
 } from "@langfuse/shared/rbac";
 import { type SystemRole } from "@langfuse/shared/src/db";
 
-import { getPoliciesForUsers } from "@/src/features/auth/policy/contextResolver";
+import { getPoliciesForUser } from "@/src/features/auth/policy/contextResolver";
 import { type ServerContext } from "@/src/features/context/server";
 import { authorize } from "@/src/features/rbac/authorize";
 import { type Policy } from "@/src/features/rbac/types";
@@ -36,6 +36,20 @@ export async function withEffectiveActions<T extends OwnedApiKey>({
     ...apiKey,
     effectiveActions: effectiveActionsOf(apiKey, holder),
   }));
+}
+
+/** getPoliciesForUsers loads each distinct user's policies, keyed by user id */
+async function getPoliciesForUsers(
+  ctx: ServerContext,
+  userIds: string[],
+): Promise<Map<string, Policy[]>> {
+  const entries = await Promise.all(
+    [...new Set(userIds)].map(
+      async (userId) =>
+        [userId, await getPoliciesForUser(ctx.prisma, userId)] as const,
+    ),
+  );
+  return new Map(entries);
 }
 
 /** getProjectsForOrg lists the ids of the org's live projects */
