@@ -151,7 +151,7 @@ export default async function handler(
         req.headers,
         req.socket.remoteAddress,
       ),
-      auth: ctx,
+      auth: recordedAs(ctx, credentialContext.apiKeyId),
     };
 
     logger.debug("MCP request authenticated", {
@@ -224,6 +224,18 @@ function authenticationChallenges(oauthTokenRejected: boolean): string[] {
     `Bearer ${error}resource_metadata="${getMcpResourceMetadataUrl()}", scope="${MCP_SCOPES.join(" ")}"`,
     basic,
   ];
+}
+
+/** recordedAs names the key a caller's changes are audited under: a Halo automation run is recorded as its automation, not its temporary key. */
+function recordedAs(
+  auth: AuthorizationContext,
+  apiKeyId: string,
+): AuthorizationContext {
+  const { principal } = auth;
+  if (principal.kind !== "apiKey" || principal.apiKeyId === apiKeyId) {
+    return auth;
+  }
+  return { ...auth, principal: { ...principal, auditApiKeyId: apiKeyId } };
 }
 
 /** McpCredential is what an MCP connection acts as, and the project its API key is bound to, if any. */

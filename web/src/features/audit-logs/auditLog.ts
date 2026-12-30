@@ -387,7 +387,11 @@ export function toAuditLogActor(
     case "admin":
       return { apiKeyId: "ADMIN_API_KEY", orgId, projectId };
     case "apiKey":
-      return { apiKeyId: principal.apiKeyId, orgId, projectId };
+      return {
+        apiKeyId: principal.auditApiKeyId ?? principal.apiKeyId,
+        orgId,
+        projectId,
+      };
     case "user":
       return {
         userId: principal.user.id,

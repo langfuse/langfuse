@@ -47,6 +47,8 @@ export type Principal =
   | {
       kind: "apiKey";
       apiKeyId: string;
+      /** The key id audit records name this caller by, when it differs: a Halo automation run is recorded as its automation, not its temporary key. */
+      auditApiKeyId?: string;
       userId: string | null;
       isInAppAgentKey: boolean;
       publicKey: string;

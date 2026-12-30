@@ -63,8 +63,8 @@ function apiKeyScope(
 
 /**
  * oauthScope maps an OAuth access token's principal onto the ApiAccessScope.
- * The legacy scope names an api key, so the grant and client stand in for it,
- * e.g. as the actor of audit log entries.
+ * The legacy scope names an api key, so the grant and client stand in for it
+ * where code still reads one, such as span attributes; audit records name the user.
  */
 function oauthScope(
   principal: Extract<Principal, { kind: "ephemeral" }>,
