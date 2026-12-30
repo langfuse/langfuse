@@ -162,6 +162,31 @@ describe("OAuth consent page", () => {
     ]);
   });
 
+  it("sets every section at once with the access picker, and still lets one section differ", async () => {
+    const decisions = answer();
+    renderConsent();
+    await authorizeButton();
+
+    const readWrite = screen.getByRole("button", { name: "Read and write" });
+    fireEvent.click(readWrite);
+    expect(readWrite).toHaveAttribute("aria-pressed", "true");
+    pickLevel(
+      screen.getByRole("tablist", { name: "Observability access" }),
+      "None",
+    );
+    expect(readWrite).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(await authorizeButton());
+
+    await waitFor(() => expect(decisions).toHaveLength(1));
+    expect(decisions.map(sortScopes)).toEqual([
+      {
+        approve: true,
+        organizationId: "org-1",
+        scopes: ["prompts:read", "prompts:write"],
+      },
+    ]);
+  });
+
   it("answers once when the user clicks Authorize twice", async () => {
     const decisions = answer();
     renderConsent();

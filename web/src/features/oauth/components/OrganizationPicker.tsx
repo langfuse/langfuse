@@ -41,14 +41,25 @@ export function OrganizationPicker({
     );
   }
   const [only] = organizations;
-  return (
-    <Form.CompositeField label="Organization" description={description}>
-      {only ? (
-        <p className="ph-no-capture text-sm">{only.label}</p>
-      ) : (
+  if (!only) {
+    return (
+      <Form.CompositeField label="Organization" description={description}>
         <NoOrganization canCreateOrganizations={canCreateOrganizations} />
-      )}
-    </Form.CompositeField>
+      </Form.CompositeField>
+    );
+  }
+  return (
+    <div role="group" aria-label="Organization" className="flex flex-col gap-1">
+      <div className="flex items-center justify-between gap-3 text-sm">
+        <span className="font-bold">Organization</span>
+        <span className="ph-no-capture truncate" title={only.label}>
+          {only.label}
+        </span>
+      </div>
+      {description ? (
+        <p className="text-muted-foreground text-xs">{description}</p>
+      ) : null}
+    </div>
   );
 }
 
