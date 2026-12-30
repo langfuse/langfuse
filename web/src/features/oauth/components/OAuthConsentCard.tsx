@@ -91,7 +91,7 @@ function Header({
 /** Panel is the card below the header; its permission list scrolls when the window is short. */
 function Panel({ children }: { children: ReactNode }) {
   return (
-    <div className="bg-card flex max-h-[calc(100vh-17rem)] flex-col overflow-hidden rounded-lg border shadow-sm">
+    <div className="bg-card flex max-h-[calc(100dvh-17rem)] flex-col overflow-hidden rounded-lg border shadow-sm">
       {children}
     </div>
   );
@@ -121,7 +121,7 @@ function RedirectNotice({ redirectTarget }: { redirectTarget: string }) {
   );
 }
 
-/** Actions answers the request; both buttons stay disabled while an answer is being sent. */
+/** Actions answers the request: full-width buttons, stacked on phones; both stay disabled while an answer is being sent. */
 function Actions({
   clientName,
   pending,
@@ -140,27 +140,27 @@ function Actions({
   const busy = pending !== null;
   return (
     // The Authorize button names the client.
-    <div className="ph-no-capture flex items-center justify-end gap-2">
+    <div className="ph-no-capture flex flex-col gap-2">
       {blockedReason ? (
-        <span className="text-muted-foreground mr-auto text-xs">
-          {blockedReason}
-        </span>
+        <span className="text-muted-foreground text-xs">{blockedReason}</span>
       ) : null}
-      <Button
-        text="Cancel"
-        variant="secondary"
-        size="sm"
-        onClick={onCancel}
-        loading={pending === "deny"}
-        disabled={busy}
-      />
-      <Button
-        text={`Authorize ${clientName}`}
-        size="sm"
-        onClick={onAuthorize}
-        loading={pending === "approve"}
-        disabled={busy || blockedReason !== null}
-      />
+      <div className="flex flex-col-reverse gap-2 sm:grid sm:grid-cols-2">
+        <Button
+          text="Cancel"
+          variant="secondary"
+          shouldFill
+          onClick={onCancel}
+          loading={pending === "deny"}
+          disabled={busy}
+        />
+        <Button
+          text={`Authorize ${clientName}`}
+          shouldFill
+          onClick={onAuthorize}
+          loading={pending === "approve"}
+          disabled={busy || blockedReason !== null}
+        />
+      </div>
     </div>
   );
 }
