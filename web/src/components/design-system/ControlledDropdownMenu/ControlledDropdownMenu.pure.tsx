@@ -990,6 +990,7 @@ function DropdownMenuNode({
                 width,
                 className: clsx(
                   description && "w-80",
+                  search && "scroll-pt-9",
                   noCapture && "ph-no-capture",
                 ),
               })}
