@@ -50,16 +50,15 @@ const TagManager = ({
     setSelectedTags,
   } = useTagManager({ initialTags: tags, allTags });
   const capture = usePostHogClientCapture();
-  const filteredTags = availableTags.filter(
-    (value) =>
-      value.toLowerCase().includes(inputValue.trim().toLowerCase()) &&
-      !selectedTags.includes(value),
+  const tagName = inputValue.trim();
+  const query = tagName.toLowerCase();
+  const filteredTags = availableTags.filter((value) =>
+    value.toLowerCase().includes(query),
   );
   const canCreateTag =
-    inputValue !== "" &&
-    !filteredTags.some(
-      (value) => value.toLowerCase() === inputValue.toLowerCase(),
-    );
+    tagName !== "" &&
+    !selectedTags.includes(tagName) &&
+    !filteredTags.some((value) => value.toLowerCase() === query);
 
   const handlePopoverChange = (open: boolean) => {
     if (open) {
@@ -165,12 +164,12 @@ const TagManager = ({
             </CommandGroup>
             {canCreateTag && (
               <CommandItem
-                key={inputValue}
-                value={inputValue.trim()}
+                key={tagName}
+                value={tagName}
                 className="text-muted-foreground hover:bg-secondary/80 flex min-h-8 cursor-pointer items-center rounded-sm px-3 py-1 text-sm"
                 onSelect={handleItemCreate}
               >
-                Create new tag: &quot;{inputValue.trim()}&quot;
+                Create new tag: &quot;{tagName}&quot;
               </CommandItem>
             )}
           </CommandList>
