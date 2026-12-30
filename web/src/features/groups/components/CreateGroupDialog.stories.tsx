@@ -72,7 +72,10 @@ export const TestCreatesInOneStep = meta.story({
     await userEvent.click(dialog.getByLabelText("Role in the organization"));
     await userEvent.click(await body.findByRole("option", { name: /^Viewer/ }));
     await userEvent.click(dialog.getByLabelText("Members"));
+    const search = await body.findByPlaceholderText("Search members");
+    await userEvent.type(search, "grace@example.com");
     await userEvent.click(await body.findByText("Grace Hopper"));
+    await userEvent.clear(search);
     await userEvent.click(await body.findByText("Alan Turing"));
     await userEvent.keyboard("{Escape}");
     await expect(dialog.getByText("2 members selected")).toBeVisible();

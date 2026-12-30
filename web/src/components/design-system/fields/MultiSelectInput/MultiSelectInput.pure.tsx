@@ -26,7 +26,7 @@ export function MultiSelectInput<V extends string>({
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const query = search.trim();
-  const availableOptions = getAdditionalOption
+  const availableOptions: typeof options = getAdditionalOption
     ? [
         ...options,
         ...value
@@ -48,6 +48,7 @@ export function MultiSelectInput<V extends string>({
           option,
           rank: defaultFilter!(option.value.trim(), query, [
             option.label.trim(),
+            ...(option.secondaryLabel ? [option.secondaryLabel.trim()] : []),
           ]),
         }))
         .filter(({ rank }) => rank > 0)
