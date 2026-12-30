@@ -233,9 +233,11 @@ function revertToRaw(view: EditorView, tip: ActiveTip): void {
   const docLength = view.state.doc.length;
   const from = Math.min(tip.from, docLength);
   const to = Math.min(tip.to, docLength);
+  // CodeMirror counts a CRLF line break as one document position.
+  const raw = view.state.toText(tip.raw);
   view.dispatch({
-    changes: { from, to, insert: tip.raw },
-    selection: { anchor: from + tip.raw.length },
+    changes: { from, to, insert: raw },
+    selection: { anchor: from + raw.length },
     effects: setMagicPasteTip.of(null),
     userEvent: "input.paste",
   });
