@@ -121,22 +121,12 @@ export async function createApiKey({
 
 /** assertRoleOfferedForScope throws a 400 for a role an api key of the input's scope cannot hold */
 function assertRoleOfferedForScope(input: CreateApiKeyInput) {
-  if (rolesForScope(input.scope).includes(input.role)) return;
+  const owner = input.scope.toLowerCase() as Lowercase<typeof input.scope>;
+  const roles = getSystemRoles({ owner, principal: "apiKey" });
+  if (roles.includes(input.role)) return;
   throw new InvalidRequestError(
-    `Role ${input.role} cannot be assigned to a ${input.scope.toLowerCase()} API key`,
+    `Role ${input.role} cannot be assigned to a ${owner} API key`,
   );
-}
-
-/** rolesForScope lists the roles an api key of a scope can be created with */
-function rolesForScope(scope: CreateApiKeyInput["scope"]): SystemRole[] {
-  switch (scope) {
-    case "PROJECT":
-      return getSystemRoles({ owner: "project", principal: "apiKey" });
-    case "ORGANIZATION":
-      return getSystemRoles({ owner: "organization", principal: "apiKey" });
-    case "USER":
-      return getSystemRoles({ owner: "user", principal: "apiKey" });
-  }
 }
 
 /** assertCreateAccess throws a 401 or 403 unless the caller may create the key */
