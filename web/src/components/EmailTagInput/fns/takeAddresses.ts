@@ -3,14 +3,18 @@ import { isEmail } from "@/src/utils/isEmail";
 /** Commas and semicolons, and the line and cell breaks of a pasted column or row. */
 const EXPLICIT_SEPARATOR = /[,;\r\n\t]/;
 const WHITESPACE = /\s+/;
-/** Quoted text: a display name that may hold a separator (`"Ross, Bob" <bob@acme.example>`), or a CSV cell. */
-const QUOTED = /"([^"]*)"/g;
 /** An email client's `Name <address>` form; splitting on it puts the addresses at the odd indexes. */
 const BRACKETED_ADDRESS = /<\s*([^<>\s]*@[^<>\s]*)\s*>/;
+/** Spaces can join a quoted display name to its address. Tabs and newlines separate CSV cells. */
+const QUOTED = new RegExp(
+  String.raw`"([^"]*)"(\p{Zs}*${BRACKETED_ADDRESS.source})?`,
+  "gu",
+);
 
-/** Drops a quoted display name so its separators don't split it; quoted text with an `@` stays. */
-const unquote = (_match: string, inner: string) =>
-  inner.includes("@") ? ` ${inner} ` : " ";
+const unquote = (_match: string, inner: string, recipient?: string) => {
+  if (recipient) return recipient;
+  return inner.includes("@") ? ` ${inner} ` : " ";
+};
 
 const wordsOf = (text: string) =>
   text.split(WHITESPACE).filter((word) => word.length > 0);
