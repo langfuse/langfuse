@@ -1,11 +1,14 @@
 /** @vitest-environment node */
 import { request as httpRequest } from "node:http";
 import { type AddressInfo, createServer as createNetServer } from "node:net";
+import { inspect } from "node:util";
 
 import { Role } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
+import { logger } from "@langfuse/shared/src/server";
 
 import {
+  advanceClock,
   answerDocumentWith,
   approve,
   authorizationUrl,
@@ -69,7 +72,55 @@ function overlapConsumes(table: {
   onTestFinished(() => spy.mockRestore());
 }
 
+/** captureLogs records everything logged through Langfuse's logger or the console until the test ends. */
+function captureLogs(): string[] {
+  const lines: string[] = [];
+  const spies = [
+    ...(["error", "warn", "info", "debug"] as const).map((level) =>
+      vi.spyOn(logger, level).mockImplementation((...args: unknown[]) => {
+        lines.push(inspect(args, { depth: null }));
+        return logger;
+      }),
+    ),
+    ...(["error", "warn", "info", "log", "debug"] as const).map((level) =>
+      vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
+        lines.push(inspect(args, { depth: null }));
+      }),
+    ),
+  ];
+  onTestFinished(() => spies.forEach((spy) => spy.mockRestore()));
+  return lines;
+}
+
 describe("attacks on the authorization server", () => {
+  it("keeps tokens, codes and the PKCE verifier out of the logs, also when requests fail", async () => {
+    const logs = captureLogs();
+    const { orgId } = await newMember();
+    const consent = await openConsent(documentClient(), TRACES);
+    const callback = await approve(consent, { organizationId: orgId });
+    const tokens = await (await redeem(consent, callback)).json();
+    const { refresh, revoke } = tokenClient(consent.client);
+    const rotated = await (await refresh(tokens.refresh_token)).json();
+
+    advanceClock(60 * 1000);
+    expect((await refresh(tokens.refresh_token)).status).toBe(400);
+    expect(await mcpAccepts(rotated.access_token)).toBe(false);
+    expect((await redeem(consent, callback)).status).toBe(400);
+    await revoke(rotated.refresh_token);
+
+    expect(logs.join("\n")).toContain("OAuth grant refused");
+    for (const secret of [
+      callback.searchParams.get("code")!,
+      consent.verifier,
+      tokens.access_token,
+      tokens.refresh_token,
+      rotated.access_token,
+      rotated.refresh_token,
+    ]) {
+      expect(logs.join("\n")).not.toContain(secret);
+    }
+  });
+
   describe("replay and races", () => {
     it("redeems an authorization code once, even when the client races itself, and ends the grant on reuse", async () => {
       const { orgId } = await newMember();
