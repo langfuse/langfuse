@@ -133,6 +133,7 @@ export function ProjectNotificationChannels({
                   </p>
                 </div>
                 <Switch
+                  aria-label={event.title}
                   checked={isEventEnabled(event.value)}
                   onCheckedChange={(checked) =>
                     actions.setEventEnabled(event.value, checked)
