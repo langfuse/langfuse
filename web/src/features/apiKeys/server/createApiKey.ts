@@ -92,7 +92,8 @@ export async function createApiKey({
 }) {
   assertRoleOfferedForScope(input);
   assertCreateAccess(ctx, input);
-  assertCanGrantOwnership(ctx, input);
+  if (hasManageOwner(input.role))
+    assertAccess({ ctx, action: orgOwnershipAction, orgId: input.orgId });
   return withTransaction(ctx, async (txCtx, tx) => {
     const created = await apiKeyRepository.createApiKey(tx, {
       tenant: OrganizationId(input.orgId),
@@ -160,14 +161,8 @@ function assertCreateAccess(ctx: ServerContext, input: CreateApiKeyInput) {
   }
 }
 
-/** assertCanGrantOwnership requires organization:manageOwnership before granting a role that holds it */
-function assertCanGrantOwnership(ctx: ServerContext, input: CreateApiKeyInput) {
-  if (!grantsOrgOwnership(input.role)) return;
-  assertAccess({ ctx, action: orgOwnershipAction, orgId: input.orgId });
-}
-
-/** grantsOrgOwnership reports whether a role's catalog policies allow organization:manageOwnership */
-function grantsOrgOwnership(role: SystemRole): boolean {
+/** hasManageOwner reports whether a role's catalog policies allow organization:manageOwnership */
+function hasManageOwner(role: SystemRole): boolean {
   return systemRoleAccessRights[role].policies.some(
     (policy) =>
       policy.resourceKind === "organization" &&
