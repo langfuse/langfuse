@@ -300,12 +300,12 @@ describe("apiKeys.list", () => {
       orgId: org.id,
       scopes: ["USER"],
     });
-    const ownerActions = apiKeys.find(
+    const effectiveActions = apiKeys.find(
       (key) => key.id === adminKey,
-    )?.ownerActions;
+    )?.effectiveActions;
 
-    expect(ownerActions).toContain("organizationSettings:read");
-    expect(ownerActions).not.toContain("organizationMembers:CUD");
+    expect(effectiveActions).toContain("organizationSettings:read");
+    expect(effectiveActions).not.toContain("organizationMembers:CUD");
   });
 
   it("counts project actions the owner holds through one project's role", async () => {
@@ -331,12 +331,12 @@ describe("apiKeys.list", () => {
       orgId: org.id,
       scopes: ["USER"],
     });
-    const ownerActions = apiKeys.find(
+    const effectiveActions = apiKeys.find(
       (key) => key.id === adminKey,
-    )?.ownerActions;
+    )?.effectiveActions;
 
-    expect(ownerActions).toContain("apiKeys:CUD");
-    expect(ownerActions).not.toContain("organizationMembers:CUD");
+    expect(effectiveActions).toContain("apiKeys:CUD");
+    expect(effectiveActions).not.toContain("organizationMembers:CUD");
   });
 
   it("caps a user key to nothing once its owner has left and leaves service keys uncapped", async () => {
@@ -349,11 +349,11 @@ describe("apiKeys.list", () => {
     });
 
     expect(
-      apiKeys.find((key) => key.id === org.keys.bob)?.ownerActions,
+      apiKeys.find((key) => key.id === org.keys.bob)?.effectiveActions,
     ).toEqual([]);
-    expect(apiKeys.find((key) => key.id === org.keys.org)?.ownerActions).toBe(
-      null,
-    );
+    expect(
+      apiKeys.find((key) => key.id === org.keys.org)?.effectiveActions,
+    ).toBe(null);
   });
 
   it("rejects a secret key in the search text or a filter value", async () => {
