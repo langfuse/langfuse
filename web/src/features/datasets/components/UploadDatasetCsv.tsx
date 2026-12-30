@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
+import { useState } from "react";
 import {
   Card,
   CardContent,
@@ -11,6 +12,7 @@ import { z } from "zod";
 import { parseCsvClient } from "@/src/features/datasets/lib/csv/helpers";
 import { DialogBody } from "@/src/components/ui/dialog";
 import { Dropzone } from "@/src/components/design-system/Dropzone/Dropzone";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import type { CsvPreviewResult } from "@/src/features/datasets/lib/csv/types";
 
 export const MAX_FILE_SIZE_BYTES = 1024 * 1024 * 1 * 10; // 10MB
@@ -28,7 +30,10 @@ export const UploadDatasetCsv = ({
   setPreview: (preview: CsvPreviewResult | null) => void;
   setCsvFile: (file: File | null) => void;
 }) => {
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
   const handleFiles = async (files: File[]) => {
+    setUploadError(null);
     const file = files[0];
     if (!file) return;
 
@@ -52,13 +57,12 @@ export const UploadDatasetCsv = ({
     }
 
     try {
-      setCsvFile(file);
       const preview = await parseCsvClient(file, {
         isPreview: true,
         collectSamples: true,
       });
 
-      if (!Boolean(preview.columns.length > 0)) {
+      if (preview.columns.length === 0) {
         showErrorToast("Invalid CSV", "CSV must have at least 1 column", {
           operation: "dataset_items.import",
           errorOrigin: "frontend",
@@ -67,6 +71,12 @@ export const UploadDatasetCsv = ({
         return;
       }
 
+      if (preview.previewRows.length === 0) {
+        setUploadError("Add at least one data row below the header.");
+        return;
+      }
+
+      setCsvFile(file);
       setPreview(preview);
     } catch (error) {
       showErrorToast(
@@ -99,10 +109,11 @@ export const UploadDatasetCsv = ({
             maxFiles={1}
             maxSize={MAX_FILE_SIZE_BYTES}
             minSize={undefined}
-            onError={undefined}
+            onError={(error) => setUploadError(error.message)}
             src={undefined}
             variant="panel"
           />
+          <FormError message={uploadError} announce />
         </CardContent>
       </Card>
     </DialogBody>
