@@ -1,4 +1,4 @@
-import { Button } from "@/src/components/design-system/Button/Button";
+import { RadioCardGroup } from "@/src/components/design-system/RadioCardGroup/RadioCardGroup";
 import {
   type Levels,
   matchingPreset,
@@ -12,7 +12,7 @@ const PRESETS: { value: Preset; label: string }[] = [
   { value: "write", label: "Read and write" },
 ];
 
-/** AccessPicker sets every section to read-only or read-write at once; neither is pressed once a section differs. */
+/** AccessPicker sets every section to read-only or read-write at once; neither is picked once a section differs. */
 export function AccessPicker({
   sections,
   levels,
@@ -24,22 +24,16 @@ export function AccessPicker({
   onLevelsChange: (levels: Levels) => void;
   disabled: boolean;
 }) {
-  const preset = matchingPreset(sections, levels);
   return (
-    <div className="flex items-center justify-between gap-3">
+    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
       <span className="text-sm font-bold">Access</span>
-      <div role="group" aria-label="Access" className="flex gap-2">
-        {PRESETS.map(({ value, label }) => (
-          <Button
-            key={value}
-            text={label}
-            size="sm"
-            variant={preset === value ? "secondary" : "outline"}
-            aria-pressed={preset === value}
-            disabled={disabled}
-            onClick={() => onLevelsChange(presetLevels(sections, value))}
-          />
-        ))}
+      <div className="sm:w-72">
+        <RadioCardGroup
+          aria-label="Access"
+          options={PRESETS.map((option) => ({ ...option, disabled }))}
+          value={matchingPreset(sections, levels)}
+          onValueChange={(next) => onLevelsChange(presetLevels(sections, next))}
+        />
       </div>
     </div>
   );
