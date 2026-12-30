@@ -1,11 +1,17 @@
 import { v4 } from "uuid";
 
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+import { Authenticator } from "@/src/features/apiKey/authenticator";
+import { AuthenticatorCache } from "@/src/features/apiKey/authenticatorCache";
+import { parseAuthorizationHeader } from "@/src/features/apiKey/helpers/parseAuthorizationHeader";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import { env as sharedEnv } from "@langfuse/shared/src/env";
 import { prisma } from "@langfuse/shared/src/db";
-import { incrementIngestionLimits } from "@langfuse/shared/src/server";
+import {
+  createOrgProjectAndApiKey,
+  incrementIngestionLimits,
+} from "@langfuse/shared/src/server";
 
 const orgIds: string[] = [];
 
@@ -221,6 +227,45 @@ describe("ingestion limits trpc", () => {
     await expect(
       caller.blockingLimit({ projectId: otherProjectId }),
     ).resolves.toMatchObject({ scope: "organization", canManage: false });
+  });
+
+  it("does not let a request that read the old limits cache them again", async () => {
+    const { orgId, projectId, auth } = await createOrgProjectAndApiKey();
+    orgIds.push(orgId);
+    const caller = appRouter.createCaller({
+      ...createInnerTRPCContext({
+        session: createSession({
+          organizations: [
+            {
+              id: orgId,
+              role: "OWNER",
+              projects: [{ id: projectId, role: "OWNER", name: "project" }],
+            },
+          ],
+        }),
+        headers: {},
+      }),
+      prisma,
+    }).ingestionLimits;
+    const authenticate = () =>
+      new Authenticator().authenticate({ headers: { authorization: auth } });
+
+    const beforeChange = await authenticate();
+    const { id } = await caller.upsertProjectLimit({
+      projectId,
+      interval: "DAILY",
+      limitValue: 100,
+    });
+    await new AuthenticatorCache().set(
+      parseAuthorizationHeader(auth),
+      beforeChange,
+    );
+
+    await expect(authenticate()).resolves.toMatchObject({
+      context: {
+        principal: { organizations: [{ ingestionLimits: [{ id }] }] },
+      },
+    });
   });
 
   it("moves project-set limits and drops organization-set limits on transfer", async () => {

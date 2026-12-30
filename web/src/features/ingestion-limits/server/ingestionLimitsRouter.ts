@@ -7,10 +7,11 @@ import {
 import {
   checkIngestionLimits,
   getIngestionLimitsUsage,
-  invalidateCachedOrgApiKeys,
+  invalidateCachedApiKeys,
   isIngestionLimitsEnabled,
   type ActiveIngestionLimit,
 } from "@langfuse/shared/src/server";
+import { type PrismaClient } from "@langfuse/shared/src/db";
 import {
   createTRPCRouter,
   protectedOrganizationProcedure,
@@ -76,6 +77,19 @@ async function enrichWithUsage<T extends PrismaIngestionLimitRow>(rows: T[]) {
       updatedAt: row.updatedAt,
     };
   });
+}
+
+/**
+ * Limits are cached with each API key's auth context. Marking the entries
+ * invalidated, unlike deleting them, also stops a request that read the old
+ * limits just before the change from caching them again.
+ */
+async function invalidateCachedLimits(prisma: PrismaClient, orgId: string) {
+  const apiKeys = await prisma.apiKey.findMany({
+    where: { OR: [{ orgId }, { project: { orgId } }] },
+    select: { fastHashedSecretKey: true, publicKey: true },
+  });
+  await invalidateCachedApiKeys(apiKeys);
 }
 
 function throwIfIngestionLimitsDisabled(orgId: string) {
@@ -210,6 +224,8 @@ export const ingestionLimitsRouter = createTRPCRouter({
             },
           });
 
+      await invalidateCachedLimits(ctx.prisma, input.orgId);
+
       await auditLog({
         session: ctx.session,
         orgId: input.orgId,
@@ -222,8 +238,6 @@ export const ingestionLimitsRouter = createTRPCRouter({
           : undefined,
         after: { ...saved, limitValue: Number(saved.limitValue) },
       });
-
-      await invalidateCachedOrgApiKeys(input.orgId);
 
       return toActiveLimit(saved);
     }),
@@ -257,6 +271,8 @@ export const ingestionLimitsRouter = createTRPCRouter({
 
       await ctx.prisma.ingestionLimit.delete({ where: { id: existing.id } });
 
+      await invalidateCachedLimits(ctx.prisma, input.orgId);
+
       await auditLog({
         session: ctx.session,
         orgId: input.orgId,
@@ -266,8 +282,6 @@ export const ingestionLimitsRouter = createTRPCRouter({
         action: "delete",
         before: { ...existing, limitValue: Number(existing.limitValue) },
       });
-
-      await invalidateCachedOrgApiKeys(input.orgId);
 
       return { deleted: true };
     }),
@@ -399,6 +413,8 @@ export const ingestionLimitsRouter = createTRPCRouter({
             },
           });
 
+      await invalidateCachedLimits(ctx.prisma, orgId);
+
       await auditLog({
         session: ctx.session,
         orgId,
@@ -411,8 +427,6 @@ export const ingestionLimitsRouter = createTRPCRouter({
           : undefined,
         after: { ...saved, limitValue: Number(saved.limitValue) },
       });
-
-      await invalidateCachedOrgApiKeys(orgId);
 
       return toActiveLimit(saved);
     }),
@@ -451,6 +465,8 @@ export const ingestionLimitsRouter = createTRPCRouter({
 
       await ctx.prisma.ingestionLimit.delete({ where: { id: existing.id } });
 
+      await invalidateCachedLimits(ctx.prisma, orgId);
+
       await auditLog({
         session: ctx.session,
         orgId,
@@ -460,8 +476,6 @@ export const ingestionLimitsRouter = createTRPCRouter({
         action: "delete",
         before: { ...existing, limitValue: Number(existing.limitValue) },
       });
-
-      await invalidateCachedOrgApiKeys(orgId);
 
       return { deleted: true };
     }),

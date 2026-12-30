@@ -99,9 +99,9 @@ export async function checkIngestionLimits(
   }
 
   const now = options?.now ?? new Date();
-  const entries = resolveEntries(limits, now);
 
   try {
+    const entries = resolveEntries(limits, now);
     const counts = await readCurrentCounts(entries, redisClient);
 
     const breached = entries
@@ -161,7 +161,6 @@ export async function incrementIngestionLimits(
   if (!redisClient) return;
 
   const now = options?.now ?? new Date();
-  const entries = resolveEntries(limits, now);
   // Billing counts a trace once per project, so organization counters must keep
   // the same trace ID in two projects apart.
   const traceMembers = delta.traceIds.map(
@@ -169,6 +168,7 @@ export async function incrementIngestionLimits(
   );
 
   try {
+    const entries = resolveEntries(limits, now);
     const pipeline = redisClient.pipeline();
     for (const entry of entries) {
       if (delta.units > 0) {
