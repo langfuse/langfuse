@@ -1,4 +1,4 @@
-import { createShaHash } from "@langfuse/shared/src/server/auth/apiKeys";
+import { hash } from "crypto";
 
 import { env } from "@/src/env.mjs";
 import { getProductBaseUrl } from "@/src/utils/base-url";
@@ -10,12 +10,11 @@ const MCP_RESOURCE_PATH = "/api/public/mcp";
 const GATEWAY_RESOURCE_PATH = "/ai-gateway";
 
 /**
- * hashOAuthCredential is how tokens and codes are stored: the salted SHA-256
- * API keys use, which the AI gateway also derives. They are 256 random bits,
- * so a fast hash cannot be brute-forced.
+ * hashOAuthCredential is how tokens and codes are stored. They are 256 random
+ * bits, so a plain SHA-256 needs neither a salt nor a slow hash.
  */
 export function hashOAuthCredential(value: string): string {
-  return createShaHash(value, env.SALT);
+  return hash("sha256", value);
 }
 
 export function isOAuthServerEnabled(): boolean {
