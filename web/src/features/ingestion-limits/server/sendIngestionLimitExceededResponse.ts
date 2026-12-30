@@ -27,7 +27,6 @@ export async function sendIngestionLimitExceededResponse(
     details: {
       scope,
       interval: breached.breachedLimit.interval,
-      metric: breached.breachedLimit.metric,
       limit: breached.breachedLimit.limitValue,
       current: breached.currentUnits,
       retryAfterSeconds: breached.retryAfterSeconds,

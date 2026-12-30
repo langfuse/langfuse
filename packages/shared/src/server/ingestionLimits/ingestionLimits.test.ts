@@ -4,13 +4,11 @@ import { env } from "../../env";
 import { buildIngestionLimitKeys, getIngestionLimitWindow } from "./windows";
 import {
   checkIngestionLimits,
-  countBillableEvents,
   getIngestionLimitsUsage,
   incrementIngestionLimits,
 } from "./service";
 import { notifyIngestionLimitsReached } from "./notifications";
 import type { ActiveIngestionLimit } from "./types";
-import type { IngestionEventType } from "../ingestion/types";
 
 const originalAllowlist =
   env.LANGFUSE_INGESTION_LIMITS_ORGANIZATION_ID_ALLOWLIST;
@@ -115,26 +113,24 @@ describe("ingestionLimits windows and keys", () => {
     const orgKeys = buildIngestionLimitKeys({
       orgId: "org_1",
       projectId: null,
-      metric: "BILLABLE_UNITS",
       interval: "MONTHLY",
       windowKey: "2026-12",
     });
     expect(orgKeys.unitsKey).toBe(
-      "ingestion-limit:{org_1}:org:billable_units:monthly:2026-12:units",
+      "ingestion-limit:{org_1}:org:monthly:2026-12:units",
     );
     expect(orgKeys.tracesKey).toBe(
-      "ingestion-limit:{org_1}:org:billable_units:monthly:2026-12:traces",
+      "ingestion-limit:{org_1}:org:monthly:2026-12:traces",
     );
 
     const projKeys = buildIngestionLimitKeys({
       orgId: "org_1",
       projectId: "proj_a",
-      metric: "BILLABLE_UNITS",
       interval: "DAILY",
       windowKey: "2026-12-28",
     });
     expect(projKeys.unitsKey).toBe(
-      "ingestion-limit:{org_1}:project:proj_a:billable_units:daily:2026-12-28:units",
+      "ingestion-limit:{org_1}:project:proj_a:daily:2026-12-28:units",
     );
   });
 });
@@ -145,7 +141,6 @@ describe("ingestionLimits Redis enforcement", () => {
     id: "lim_org",
     orgId: "org_1",
     projectId: null,
-    metric: "BILLABLE_UNITS",
     interval: "MONTHLY",
     limitValue: 10,
     enforcedByOrg: false,
@@ -154,7 +149,6 @@ describe("ingestionLimits Redis enforcement", () => {
     id: "lim_proj",
     orgId: "org_1",
     projectId: "proj_a",
-    metric: "BILLABLE_UNITS",
     interval: "DAILY",
     limitValue: 5,
     enforcedByOrg: true,
@@ -285,7 +279,6 @@ describe("notifyIngestionLimitsReached", () => {
     id: "limit",
     orgId: "org",
     projectId: "project",
-    metric: "BILLABLE_UNITS",
     interval: "DAILY",
     limitValue: 100,
     enforcedByOrg: false,
@@ -319,25 +312,5 @@ describe("notifyIngestionLimitsReached", () => {
     await notify({ ...breached, limit: { ...limit, limitValue: 200 } });
     await notify({ ...breached, windowKey: "2026-12-30" });
     expect(add).toHaveBeenCalledTimes(4);
-  });
-});
-
-describe("countBillableEvents", () => {
-  const event = (type: string, body: Record<string, unknown>) =>
-    ({ id: "event", timestamp: "", type, body }) as IngestionEventType;
-
-  it("counts created entities and distinct traces, not updates or logs", () => {
-    expect(
-      countBillableEvents([
-        event("trace-create", { id: "trace_1" }),
-        event("trace-create", { id: "trace_1" }),
-        event("generation-create", { id: "gen", traceId: "trace_1" }),
-        event("generation-update", { id: "gen", traceId: "trace_1" }),
-        event("span-create", { id: "span", traceId: "trace_2" }),
-        event("score-create", { id: "score", traceId: "scored_trace" }),
-        event("dataset-run-item-create", { id: "run", traceId: "run_trace" }),
-        event("sdk-log", { log: "message" }),
-      ]),
-    ).toEqual({ units: 3, traceIds: ["trace_1", "trace_2"] });
   });
 });

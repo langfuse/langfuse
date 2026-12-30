@@ -1,8 +1,4 @@
-import type {
-  IngestionLimitIntervalType,
-  IngestionLimitMetricType,
-  IngestionLimitWindow,
-} from "./types";
+import type { IngestionLimitIntervalType, IngestionLimitWindow } from "./types";
 
 const ONE_DAY_SECONDS = 86_400;
 
@@ -83,14 +79,12 @@ export function getIngestionLimitWindow(
 export function buildIngestionLimitKeys(params: {
   orgId: string;
   projectId: string | null;
-  metric: IngestionLimitMetricType;
   interval: IngestionLimitIntervalType;
   windowKey: string;
 }): { unitsKey: string; tracesKey: string } {
   const scope = params.projectId ? `project:${params.projectId}` : "org";
-  const metric = params.metric.toLowerCase();
   const interval = params.interval.toLowerCase();
-  const base = `ingestion-limit:{${params.orgId}}:${scope}:${metric}:${interval}:${params.windowKey}`;
+  const base = `ingestion-limit:{${params.orgId}}:${scope}:${interval}:${params.windowKey}`;
 
   return {
     unitsKey: `${base}:units`,

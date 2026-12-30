@@ -27,7 +27,6 @@ import {
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 
 const IngestionLimitIntervalSchema = z.enum(["DAILY", "WEEKLY", "MONTHLY"]);
-const IngestionLimitMetricSchema = z.enum(["BILLABLE_UNITS"]);
 
 const LimitValueSchema = z
   .number()
@@ -39,7 +38,6 @@ type PrismaIngestionLimitRow = {
   id: string;
   orgId: string;
   projectId: string | null;
-  metric: "BILLABLE_UNITS";
   interval: "DAILY" | "WEEKLY" | "MONTHLY";
   limitValue: bigint;
   enforcedByOrg: boolean;
@@ -52,7 +50,6 @@ function toActiveLimit(row: PrismaIngestionLimitRow): ActiveIngestionLimit {
     id: row.id,
     orgId: row.orgId,
     projectId: row.projectId,
-    metric: row.metric,
     interval: row.interval,
     limitValue: Number(row.limitValue),
     enforcedByOrg: row.enforcedByOrg,
@@ -70,7 +67,6 @@ async function enrichWithUsage<T extends PrismaIngestionLimitRow>(rows: T[]) {
       id: row.id,
       orgId: row.orgId,
       projectId: row.projectId,
-      metric: row.metric,
       interval: row.interval,
       limitValue: Number(row.limitValue),
       enforcedByOrg: row.enforcedByOrg,
@@ -105,6 +101,10 @@ const projectLimitsProcedure = protectedProjectProcedure.use(
 );
 
 export const ingestionLimitsRouter = createTRPCRouter({
+  isEnabled: protectedOrganizationProcedure
+    .input(z.object({ orgId: z.string() }))
+    .query(({ input }) => isIngestionLimitsEnabled(input.orgId)),
+
   listByOrg: organizationLimitsProcedure
     .input(z.object({ orgId: z.string() }))
     .query(async ({ input, ctx }) => {
@@ -151,7 +151,6 @@ export const ingestionLimitsRouter = createTRPCRouter({
       z.object({
         orgId: z.string(),
         projectId: z.string().nullable().default(null),
-        metric: IngestionLimitMetricSchema.default("BILLABLE_UNITS"),
         interval: IngestionLimitIntervalSchema,
         limitValue: LimitValueSchema,
       }),
@@ -183,7 +182,6 @@ export const ingestionLimitsRouter = createTRPCRouter({
         where: {
           orgId: input.orgId,
           projectId: input.projectId,
-          metric: input.metric,
           interval: input.interval,
         },
       });
@@ -206,11 +204,9 @@ export const ingestionLimitsRouter = createTRPCRouter({
             data: {
               orgId: input.orgId,
               projectId: input.projectId,
-              metric: input.metric,
               interval: input.interval,
               limitValue: BigInt(input.limitValue),
               enforcedByOrg: input.projectId !== null,
-              createdByUserId: ctx.session.user.id,
             },
           });
 
@@ -362,7 +358,6 @@ export const ingestionLimitsRouter = createTRPCRouter({
     .input(
       z.object({
         projectId: z.string(),
-        metric: IngestionLimitMetricSchema.default("BILLABLE_UNITS"),
         interval: IngestionLimitIntervalSchema,
         limitValue: LimitValueSchema,
       }),
@@ -379,7 +374,6 @@ export const ingestionLimitsRouter = createTRPCRouter({
         where: {
           orgId,
           projectId: input.projectId,
-          metric: input.metric,
           interval: input.interval,
         },
       });
@@ -399,11 +393,9 @@ export const ingestionLimitsRouter = createTRPCRouter({
             data: {
               orgId,
               projectId: input.projectId,
-              metric: input.metric,
               interval: input.interval,
               limitValue: BigInt(input.limitValue),
               enforcedByOrg: false,
-              createdByUserId: ctx.session.user.id,
             },
           });
 

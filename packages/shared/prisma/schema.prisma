@@ -524,28 +524,20 @@ enum IngestionLimitInterval {
   @@map("ingestion_limit_interval")
 }
 
-enum IngestionLimitMetric {
-  BILLABLE_UNITS
-
-  @@map("ingestion_limit_metric")
-}
-
 model IngestionLimit {
   id              String                 @id @default(cuid())
   orgId           String                 @map("org_id")
   projectId       String?                @map("project_id")
-  metric          IngestionLimitMetric   @default(BILLABLE_UNITS)
   interval        IngestionLimitInterval
   limitValue      BigInt                 @map("limit_value")
   enforcedByOrg   Boolean                @default(false) @map("enforced_by_org")
-  createdByUserId String?                @map("created_by_user_id")
   createdAt       DateTime               @default(now()) @map("created_at")
   updatedAt       DateTime               @default(now()) @updatedAt @map("updated_at")
 
   organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   project      Project?     @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
-  @@unique([orgId, projectId, metric, interval])
+  @@unique([orgId, projectId, interval])
   @@index([orgId])
   @@index([projectId])
   @@map("ingestion_limits")

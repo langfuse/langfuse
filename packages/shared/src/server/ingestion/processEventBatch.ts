@@ -42,10 +42,7 @@ import {
   isS3SlowDownError,
   markProjectS3Slowdown,
 } from "../redis/s3SlowdownTracking";
-import {
-  countBillableEvents,
-  incrementIngestionLimits,
-} from "../ingestionLimits/service";
+import { incrementIngestionLimits } from "../ingestionLimits/service";
 import { markProjectIngestFailure } from "../redis/ingestionFailureTracking";
 import { maxJsonStringLength } from "../utils/stringifyWithSizeHint";
 
@@ -341,7 +338,7 @@ export const processEventBatch = async (
   const projectIdsToSkipS3List =
     env.LANGFUSE_SKIP_S3_LIST_FOR_OBSERVATIONS_PROJECT_IDS?.split(",") ?? [];
 
-  const queuedEvents: IngestionEventType[] = [];
+  let queuedScoreCount = 0;
   await Promise.all(
     Object.keys(sortedBatchByEventBodyId).map(async (id) => {
       const eventData = sortedBatchByEventBodyId[id];
@@ -379,7 +376,9 @@ export const processEventBatch = async (
           sampling_decision: "in",
         });
       }
-      queuedEvents.push(...eventData.data);
+      if (eventData.entityType === "score") {
+        queuedScoreCount += eventData.data.length;
+      }
 
       return queue
         ? queue.add(
@@ -414,13 +413,13 @@ export const processEventBatch = async (
     }),
   );
 
-  // OTel exports are counted when the API accepts them.
-  if (source === "api" && authCheck.scope.ingestionLimits !== undefined) {
-    await incrementIngestionLimits(authCheck.scope.ingestionLimits, {
-      projectId: authCheck.scope.projectId,
-      ...countBillableEvents(queuedEvents),
-    });
-  }
+  // Every public score write ends up here. The OTel route counts its own
+  // exports, and legacy trace and observation writes are not counted.
+  await incrementIngestionLimits(authCheck.scope.ingestionLimits, {
+    projectId: authCheck.scope.projectId,
+    units: queuedScoreCount,
+    traceIds: [],
+  });
 
   return aggregateBatchResult(
     validationErrors,

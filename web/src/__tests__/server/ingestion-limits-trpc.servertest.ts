@@ -45,6 +45,7 @@ describe("ingestion limits trpc", () => {
     }).ingestionLimits;
     const limit = { interval: "DAILY" as const, limitValue: 100 };
 
+    await expect(caller.isEnabled({ orgId })).resolves.toBe(false);
     const results = await Promise.allSettled([
       caller.listByOrg({ orgId }),
       caller.upsertOrgLimit({ orgId, ...limit }),
@@ -93,6 +94,7 @@ describe("ingestion limits trpc", () => {
     }).ingestionLimits;
     const limit = { projectId, interval: "DAILY" as const };
 
+    await expect(caller.isEnabled({ orgId })).resolves.toBe(true);
     const { id: limitId } = await caller.upsertOrgLimit({
       orgId,
       ...limit,
@@ -194,7 +196,6 @@ describe("ingestion limits trpc", () => {
         data: {
           orgId,
           projectId: limitProjectId,
-          metric: "BILLABLE_UNITS",
           interval: "DAILY",
           limitValue: 5n,
           enforcedByOrg: false,
@@ -239,7 +240,6 @@ describe("ingestion limits trpc", () => {
         ...limit,
         orgId: sourceOrgId,
         projectId,
-        metric: "BILLABLE_UNITS" as const,
         limitValue: 10n,
       })),
     });

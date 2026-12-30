@@ -209,7 +209,6 @@ export async function verifyGatewayIngestionAuthorization(
           id: l.id,
           orgId: l.orgId,
           projectId: l.projectId,
-          metric: l.metric,
           interval: l.interval,
           limitValue: Number(l.limitValue),
           enforcedByOrg: l.enforcedByOrg,

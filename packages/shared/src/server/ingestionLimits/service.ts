@@ -2,7 +2,6 @@ import type { Cluster, Redis } from "ioredis";
 import { redis as defaultRedis } from "../redis/redis";
 import { env } from "../../env";
 import { logger } from "../logger";
-import { eventTypes, type IngestionEventType } from "../ingestion/types";
 import type {
   ActiveIngestionLimit,
   IngestionLimitCheckResult,
@@ -36,7 +35,6 @@ function resolveEntries(
     const { unitsKey, tracesKey } = buildIngestionLimitKeys({
       orgId: limit.orgId,
       projectId: limit.projectId,
-      metric: limit.metric,
       interval: limit.interval,
       windowKey: window.windowKey,
     });
@@ -139,39 +137,6 @@ export async function checkIngestionLimits(
     });
     return { allowed: true };
   }
-}
-
-const UNCOUNTED_EVENT_TYPES: ReadonlySet<IngestionEventType["type"]> = new Set([
-  eventTypes.TRACE_CREATE, // counted through its trace ID
-  eventTypes.DATASET_RUN_ITEM_CREATE,
-  eventTypes.SDK_LOG,
-  // Updates change an observation that its create event already counted.
-  eventTypes.SPAN_UPDATE,
-  eventTypes.GENERATION_UPDATE,
-  eventTypes.OBSERVATION_UPDATE,
-]);
-
-/** Billable units created by a batch of legacy ingestion events. */
-export function countBillableEvents(events: IngestionEventType[]): {
-  units: number;
-  traceIds: string[];
-} {
-  const units = events.filter(
-    (event) => !UNCOUNTED_EVENT_TYPES.has(event.type),
-  ).length;
-  const traceIds = events.flatMap((event) => {
-    if (event.type === eventTypes.TRACE_CREATE) return event.body.id ?? [];
-    if (
-      event.type === eventTypes.SCORE_CREATE ||
-      event.type === eventTypes.DATASET_RUN_ITEM_CREATE ||
-      event.type === eventTypes.SDK_LOG
-    ) {
-      return [];
-    }
-    return event.body.traceId ?? [];
-  });
-
-  return { units, traceIds: [...new Set(traceIds)] };
 }
 
 /**

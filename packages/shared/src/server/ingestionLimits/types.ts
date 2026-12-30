@@ -1,11 +1,9 @@
 export type IngestionLimitIntervalType = "DAILY" | "WEEKLY" | "MONTHLY";
-export type IngestionLimitMetricType = "BILLABLE_UNITS";
 
 export type ActiveIngestionLimit = {
   id: string;
   orgId: string;
   projectId: string | null;
-  metric: IngestionLimitMetricType;
   interval: IngestionLimitIntervalType;
   limitValue: number;
   enforcedByOrg: boolean;

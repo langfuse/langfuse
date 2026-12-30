@@ -8,9 +8,9 @@ import {
   UNKNOWN_INGESTION_SDK_VALUE,
 } from "../../../packages/shared/src/server/ingestion/ingestionAttribution";
 
-const { getQueueInstanceMock, pfaddMock, queueAddMock, uploadJsonMock } =
+const { getQueueInstanceMock, incrbyMock, queueAddMock, uploadJsonMock } =
   vi.hoisted(() => ({
-    pfaddMock: vi.fn(),
+    incrbyMock: vi.fn(),
     getQueueInstanceMock: vi.fn(),
     queueAddMock: vi.fn(),
     uploadJsonMock: vi.fn(),
@@ -18,7 +18,7 @@ const { getQueueInstanceMock, pfaddMock, queueAddMock, uploadJsonMock } =
 
 vi.mock("../../../packages/shared/src/server/redis/redis", () => ({
   redis: {
-    pipeline: () => ({ pfadd: pfaddMock, expireat: vi.fn(), exec: vi.fn() }),
+    pipeline: () => ({ incrby: incrbyMock, expireat: vi.fn(), exec: vi.fn() }),
   },
 }));
 
@@ -134,7 +134,7 @@ describe("processEventBatch", () => {
     });
   });
 
-  it("counts events towards ingestion limits only when they are queued", async () => {
+  it("counts only queued scores towards ingestion limits", async () => {
     for (const projectId of ["sampled-out", "project-id"]) {
       const authCheck = {
         validKey: true as const,
@@ -145,7 +145,6 @@ describe("processEventBatch", () => {
               id: "limit-id",
               orgId: "org-id",
               projectId: null,
-              metric: "BILLABLE_UNITS" as const,
               interval: "DAILY" as const,
               limitValue: 10,
               enforcedByOrg: false,
@@ -153,14 +152,24 @@ describe("processEventBatch", () => {
           ],
         },
       };
-      await processEventBatch([createTraceCreateEvent()], authCheck, {
+      const score = {
+        id: "score-event-id",
+        timestamp: "2024-10-12T12:13:14.123Z",
+        type: eventTypes.SCORE_CREATE,
+        body: {
+          id: "score-id",
+          traceId: "trace-id",
+          name: "accuracy",
+          value: 1,
+          environment: "default",
+        },
+      };
+      await processEventBatch([createTraceCreateEvent(), score], authCheck, {
         attribution: createUnknownSdkIngestionAttribution({ authCheck }),
       });
     }
 
-    expect(pfaddMock.mock.calls.map(([, ...members]) => members)).toEqual([
-      ["project-id:trace-id"],
-    ]);
+    expect(incrbyMock.mock.calls.map(([, units]) => units)).toEqual([1]);
   });
 
   it("enqueues scores without delay while other api events keep it", async () => {
