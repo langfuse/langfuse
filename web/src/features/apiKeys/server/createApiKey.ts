@@ -4,6 +4,7 @@ import {
   ForbiddenError,
   hasEntitlementBasedOnPlan,
   InvalidRequestError,
+  LangfuseNotFoundError,
   StringNoHTML,
 } from "@langfuse/shared";
 import { type ApiKeyScope, type SystemRole } from "@langfuse/shared/src/db";
@@ -35,11 +36,7 @@ const orgOwnershipAction: OrganizationAction = "organization:manageOwnership";
 /** CreateApiKeyInputSchema names the project, organization, or user a new api key belongs to, its role, and its settings */
 export const CreateApiKeyInputSchema = z
   .discriminatedUnion("scope", [
-    z.object({
-      scope: z.literal("PROJECT"),
-      orgId: z.string(),
-      projectId: z.string(),
-    }),
+    z.object({ scope: z.literal("PROJECT"), projectId: z.string() }),
     z.object({ scope: z.literal("ORGANIZATION"), orgId: z.string() }),
     z.object({
       scope: z.literal("USER"),
@@ -74,11 +71,12 @@ export async function createApiKey({
 }) {
   assertRoleOfferedForScope(input);
   assertCreateAccess(ctx, input);
-  if (hasManageOwner(input.role))
-    assertAccess({ ctx, action: orgOwnershipAction, orgId: input.orgId });
   return withTransaction(ctx, async (txCtx, tx) => {
+    const orgId = await getOrgId(txCtx, input);
+    if (hasManageOwner(input.role))
+      assertAccess({ ctx: txCtx, action: orgOwnershipAction, orgId });
     const created = await apiKeyRepository.createApiKey(tx, {
-      tenant: OrganizationId(input.orgId),
+      tenant: OrganizationId(orgId),
       scope: toScopeId(input),
       role: SystemRoleId(input.role),
       createdBy: toCreatorId(txCtx.principal),
@@ -93,7 +91,7 @@ export async function createApiKey({
         resourceId: created.id,
         action: "create",
         after: { role: input.role, expiresAt: input.expiresAt ?? null },
-        orgId: input.orgId,
+        orgId,
         projectId: projectIdOf(input),
       },
     });
@@ -125,7 +123,6 @@ function assertCreateAccess(ctx: ServerContext, input: CreateApiKeyInput) {
         ctx,
         action: "apiKeys:CUD",
         projectId: input.projectId,
-        orgId: input.orgId,
       });
     case "ORGANIZATION":
       assertAccess({
@@ -137,6 +134,20 @@ function assertCreateAccess(ctx: ServerContext, input: CreateApiKeyInput) {
     case "USER":
       return assertOwnUserKey(ctx, input);
   }
+}
+
+/** getOrgId is the organization a new key belongs to, read from the project row for a project key */
+async function getOrgId(
+  ctx: ServerContext,
+  input: CreateApiKeyInput,
+): Promise<string> {
+  if (input.scope !== "PROJECT") return input.orgId;
+  const project = await ctx.prisma.project.findFirst({
+    where: { id: input.projectId, deletedAt: null },
+    select: { orgId: true },
+  });
+  if (!project) throw new LangfuseNotFoundError("Project not found");
+  return project.orgId;
 }
 
 /** hasManageOwner reports whether a role's catalog policies allow organization:manageOwnership */

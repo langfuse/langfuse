@@ -67,7 +67,7 @@ export function useSetupKeys(projectId: string): {
       createTrigger: trigger,
     });
     create
-      .mutateAsync({ scope: "PROJECT", orgId, ...input, expiresAt: null })
+      .mutateAsync({ scope: "PROJECT", ...input, expiresAt: null })
       .catch((error: unknown) => {
         reportNonTrpcError(error, "setup");
         showToast({
