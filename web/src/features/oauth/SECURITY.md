@@ -81,8 +81,9 @@ So that changes are not more conservative than needed:
   labels them unverified and local, and the user decides.
 - Any member can connect a client to their organization, within their own
   role. Admin approval per client does not exist yet.
-- Within 30 s of a rotation, a reused refresh token is not treated as theft,
-  so clients that refresh in parallel stay connected.
+- Within 30 s of a rotation, a refresh token can be reused any number of
+  times without being treated as theft, so clients that refresh in parallel
+  stay connected; each reuse starts another token chain.
 - A signed-in Langfuse session can approve a client, as it can create an API
   key.
 - Denial of service beyond per-IP edge limits; callers behind one address
