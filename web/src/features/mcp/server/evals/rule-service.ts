@@ -24,12 +24,14 @@ export function createMcpRuleService(context: ServerContext) {
     prisma,
     ({ action, ruleId }) =>
       auditLog({
-        action,
-        resourceType: JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE,
-        resourceId: ruleId,
-        projectId: context.projectId,
-        orgId: context.orgId,
-        apiKeyId: context.apiKeyId,
+        ctx: context.auth,
+        input: {
+          action,
+          resourceType: JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE,
+          resourceId: ruleId,
+          projectId: context.projectId,
+          orgId: context.orgId,
+        },
       }),
     PUBLIC_API_RULE_VISIBILITY,
   );

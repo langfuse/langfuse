@@ -1,5 +1,3 @@
-import { AsyncLocalStorage } from "node:async_hooks";
-
 import {
   prisma as _prisma,
   type Role,
@@ -121,20 +119,16 @@ export type AuditLogActor =
       projectId?: string;
     };
 
-/** Caller is who a request acts as: the key id its changes are logged with, and the principal the route resolved. */
-type Caller = { apiKeyId: string; auth: AuthorizationContext };
-
-const requestCaller = new AsyncLocalStorage<Caller>();
-
 /**
- * auditAsCaller runs fn as caller. The shared public API services log changes
- * with an API key id only; when a principal that acts for a user, such as an
- * OAuth access token, makes a change with caller's key id, the change is
- * logged as that user instead.
+ * AuditScope is where a public API or MCP request changes something, and the
+ * caller the route authorized, whose principal names the actor: an API key, or
+ * the user an OAuth access token acts for.
  */
-export function auditAsCaller<T>(caller: Caller, fn: () => T): T {
-  return requestCaller.run(caller, fn);
-}
+export type AuditScope = {
+  orgId: string;
+  projectId?: string;
+  auth: AuthorizationContext;
+};
 
 export type AuditLog = {
   resourceType: AuditableResource;
@@ -210,16 +204,6 @@ export async function auditLog(
   if ("input" in log) {
     const actor = toAuditLogActor(log.ctx, log.input);
     return auditLog({ ...log.input, ...actor }, log.ctx.prisma ?? prisma);
-  }
-  if ("apiKeyId" in log) {
-    const caller = requestCaller.getStore();
-    if (
-      caller?.apiKeyId === log.apiKeyId &&
-      caller.auth.principal.kind === "ephemeral"
-    ) {
-      const { apiKeyId: _key, ...input } = log;
-      return auditLog({ ctx: caller.auth, input }, prisma);
-    }
   }
   // Audit log records are an enterprise feature, so they are only persisted
   // when the instance is licensed for them. logAuditEvent below is deliberately
@@ -394,7 +378,7 @@ export async function auditLog(
 }
 
 /** toAuditLogActor names the principal ctx authorizes in the org and project of a change */
-function toAuditLogActor(
+export function toAuditLogActor(
   ctx: AuthorizationContext,
   { orgId, projectId }: Pick<AuditLogParams, "orgId" | "projectId">,
 ): AuditLogActor {

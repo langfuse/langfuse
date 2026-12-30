@@ -1,3 +1,4 @@
+import { actingUserId } from "@/src/features/topics/server/publicActor";
 import {
   InvalidRequestError,
   isoDateTime,
@@ -54,10 +55,17 @@ const test = {
   annotations: { readOnlyHint: false, destructiveHint: false },
 } as const;
 
-type TopicContext = AuthorizedServerContext & { haloUserId?: string };
+type TopicContext = AuthorizedServerContext & { actingUserId?: string };
 
-function actor({ projectId, orgId, apiKeyId, plan, haloUserId }: TopicContext) {
-  return { projectId, orgId, apiKeyId, plan, haloUserId };
+function actor({
+  projectId,
+  orgId,
+  apiKeyId,
+  plan,
+  auth,
+  actingUserId,
+}: TopicContext) {
+  return { projectId, orgId, apiKeyId, plan, auth, userId: actingUserId };
 }
 
 function topicTool<const Name extends string, Input>(options: {
@@ -94,7 +102,14 @@ function topicTool<const Name extends string, Input>(options: {
                     ...access.additionalActions,
                   ])
                 : undefined;
-            return run({ ...context, haloUserId }, input, request);
+            return run(
+              {
+                ...context,
+                actingUserId: haloUserId ?? actingUserId(context.auth),
+              },
+              input,
+              request,
+            );
           },
         });
       } catch (error) {

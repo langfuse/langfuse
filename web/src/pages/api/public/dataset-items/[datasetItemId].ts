@@ -30,12 +30,12 @@ export default withMiddlewares({
     querySchema: DeleteDatasetItemV1Query,
     responseSchema: DeleteDatasetItemV1Response,
     rateLimitResource: "datasets",
-    fn: async ({ query, auth }) =>
+    fn: async ({ query, auth, ctx }) =>
       await deleteDatasetItemForApi({
         datasetItemId: query.datasetItemId,
         projectId: auth.scope.projectId,
         orgId: auth.scope.orgId,
-        apiKeyId: auth.scope.apiKeyId,
+        auth: ctx,
       }),
   }),
 });

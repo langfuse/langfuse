@@ -14,6 +14,7 @@ export function mockAuthContext(params: {
   projectId?: string;
   actions: ProjectAction[];
   organizations?: FixtureOrg[];
+  apiKeyId?: string;
 }): AuthorizationContext {
   const { orgId, projectId, actions } = params;
   const organizations =
@@ -21,7 +22,7 @@ export function mockAuthContext(params: {
   return {
     principal: {
       kind: "apiKey",
-      apiKeyId: "key_1",
+      apiKeyId: params.apiKeyId ?? "key_1",
       userId: null,
       isInAppAgentKey: false,
       publicKey: "pk-lf-1",

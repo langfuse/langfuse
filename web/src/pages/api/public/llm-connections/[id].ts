@@ -1,3 +1,4 @@
+import { toAuditLogActor } from "@/src/features/audit-logs/auditLog";
 import { withMiddlewares } from "@/src/features/public-api/server/withMiddlewares";
 import { createAuthedProjectAPIRoute } from "@/src/features/public-api/server/createAuthedProjectAPIRoute";
 import { LlmConnectionService } from "@/src/features/llm-api-key/server/llmConnectionService";
@@ -13,7 +14,7 @@ export default withMiddlewares({
     querySchema: DeleteLlmConnectionV1Query,
     responseSchema: DeleteLlmConnectionV1Response,
     isAdminApiKeyAuthAllowed: true,
-    fn: async ({ query, auth }) => {
+    fn: async ({ query, auth, ctx }) => {
       await new LlmConnectionService().delete({
         owner: {
           type: "project",
@@ -21,11 +22,10 @@ export default withMiddlewares({
           organizationId: auth.scope.orgId,
         },
         id: query.id,
-        actor: {
-          projectId: auth.scope.projectId,
+        actor: toAuditLogActor(ctx, {
           orgId: auth.scope.orgId,
-          apiKeyId: auth.scope.apiKeyId,
-        },
+          projectId: auth.scope.projectId,
+        }),
       });
 
       return {

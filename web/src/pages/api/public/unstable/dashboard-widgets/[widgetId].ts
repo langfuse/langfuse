@@ -33,12 +33,12 @@ export default withUnstablePublicApiMiddlewares({
     querySchema: DashboardWidgetIdQuery,
     bodySchema: PatchUnstableDashboardWidgetBody,
     responseSchema: PatchUnstableDashboardWidgetResponse,
-    fn: ({ query, body, auth }) =>
+    fn: ({ query, body, auth, ctx }) =>
       updatePublicDashboardWidget({
         projectId: auth.scope.projectId,
         widgetId: query.widgetId,
         input: body,
-        auditScope: auth.scope,
+        auditScope: { ...auth.scope, auth: ctx },
       }),
   }),
   DELETE: createUnstablePublicApiRoute({
@@ -46,11 +46,11 @@ export default withUnstablePublicApiMiddlewares({
     action: "dashboards:CUD",
     querySchema: DashboardWidgetIdQuery,
     responseSchema: DeleteUnstableDashboardWidgetResponse,
-    fn: async ({ query, auth }) => {
+    fn: async ({ query, auth, ctx }) => {
       await deletePublicDashboardWidget({
         projectId: auth.scope.projectId,
         widgetId: query.widgetId,
-        auditScope: auth.scope,
+        auditScope: { ...auth.scope, auth: ctx },
       });
       return { message: "Dashboard widget successfully deleted" as const };
     },

@@ -1,4 +1,4 @@
-import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { auditLog, type AuditScope } from "@/src/features/audit-logs/auditLog";
 import { assertValidPricingTierPatterns } from "@/src/features/models/server/assertValidPricingTierPatterns";
 import { isValidPostgresRegex } from "@/src/features/models/server/isValidPostgresRegex";
 import {
@@ -41,11 +41,7 @@ const modelPricingInclude = {
   },
 };
 
-type ModelAuditScope = {
-  projectId: string;
-  orgId: string;
-  apiKeyId: string;
-};
+type ModelAuditScope = { projectId: string } & AuditScope;
 
 type ListModelsInput = z.infer<typeof GetModelsV1Query> & {
   projectId: string;
@@ -273,13 +269,15 @@ export const createModelForApi = async ({
     await createModelPricing({ tx, model: createdModel, input });
 
     await auditLog({
-      action: "create",
-      resourceType: "model",
-      resourceId: createdModel.id,
-      projectId: auditScope.projectId,
-      orgId: auditScope.orgId,
-      apiKeyId: auditScope.apiKeyId,
-      after: createdModel,
+      ctx: auditScope.auth,
+      input: {
+        action: "create",
+        resourceType: "model",
+        resourceId: createdModel.id,
+        projectId: auditScope.projectId,
+        orgId: auditScope.orgId,
+        after: createdModel,
+      },
     });
 
     return createdModel;
@@ -378,14 +376,16 @@ export const upsertModelForApi = async ({
     }
 
     await auditLog({
-      action: existingModel ? "update" : "create",
-      resourceType: "model",
-      resourceId: upsertedModel.id,
-      projectId: auditScope.projectId,
-      orgId: auditScope.orgId,
-      apiKeyId: auditScope.apiKeyId,
-      before: existingModel ?? undefined,
-      after: upsertedModelWithTiers,
+      ctx: auditScope.auth,
+      input: {
+        action: existingModel ? "update" : "create",
+        resourceType: "model",
+        resourceId: upsertedModel.id,
+        projectId: auditScope.projectId,
+        orgId: auditScope.orgId,
+        before: existingModel ?? undefined,
+        after: upsertedModelWithTiers,
+      },
     });
 
     return upsertedModelWithTiers;
@@ -399,7 +399,7 @@ export const upsertModelForApi = async ({
 export const deleteModelForApi = async ({
   projectId,
   orgId,
-  apiKeyId,
+  auth,
   modelId,
 }: DeleteModelInput) => {
   const model = await prisma.model.findFirst({
@@ -424,13 +424,15 @@ export const deleteModelForApi = async ({
   });
 
   await auditLog({
-    action: "delete",
-    resourceType: "model",
-    resourceId: modelId,
-    projectId,
-    orgId,
-    apiKeyId,
-    before: model,
+    ctx: auth,
+    input: {
+      action: "delete",
+      resourceType: "model",
+      resourceId: modelId,
+      projectId,
+      orgId,
+      before: model,
+    },
   });
 
   // Clear model cache for the project after successful deletion

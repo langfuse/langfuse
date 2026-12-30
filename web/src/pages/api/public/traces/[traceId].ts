@@ -44,7 +44,7 @@ export default withMiddlewares(
       responseSchema: GetTraceV1Response,
       rateLimitUpgradePath: legacyPublicApiRateLimitUpgradePaths.traceGet,
       rejectInEventsOnlyMode: true,
-      fn: async ({ query, auth, req }) => {
+      fn: async ({ query, auth, ctx, req }) => {
         const { traceId } = query;
 
         let effectiveFields: readonly TraceFieldGroup[] =
@@ -183,7 +183,7 @@ export default withMiddlewares(
         })();
 
         await recordPublicApiAccess(
-          { scope: auth.scope, req },
+          { scope: auth.scope, req, auth: ctx },
           {
             route: "GET /api/public/traces/{traceId}",
             resourceType: "trace",
@@ -242,16 +242,18 @@ export default withMiddlewares(
       querySchema: DeleteTraceV1Query,
       responseSchema: DeleteTraceV1Response,
       rateLimitResource: "trace-delete",
-      fn: async ({ query, auth }) => {
+      fn: async ({ query, auth, ctx }) => {
         const { traceId } = query;
 
         await auditLog({
-          resourceType: "trace",
-          resourceId: traceId,
-          action: "delete",
-          projectId: auth.scope.projectId,
-          apiKeyId: auth.scope.apiKeyId,
-          orgId: auth.scope.orgId,
+          ctx,
+          input: {
+            resourceType: "trace",
+            resourceId: traceId,
+            action: "delete",
+            projectId: auth.scope.projectId,
+            orgId: auth.scope.orgId,
+          },
         });
 
         await traceDeletionProcessor(auth.scope.projectId, [traceId], {

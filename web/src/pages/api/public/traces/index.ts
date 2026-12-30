@@ -257,17 +257,19 @@ export default withMiddlewares(
       bodySchema: DeleteTracesV1Body,
       responseSchema: DeleteTracesV1Response,
       rateLimitResource: "trace-delete",
-      fn: async ({ body, auth }) => {
+      fn: async ({ body, auth, ctx }) => {
         const { traceIds } = body;
 
         await auditLog({
-          resourceType: "project",
-          resourceId: auth.scope.projectId,
-          action: "deleteTraces",
-          before: { traceIds },
-          projectId: auth.scope.projectId,
-          apiKeyId: auth.scope.apiKeyId,
-          orgId: auth.scope.orgId,
+          ctx,
+          input: {
+            resourceType: "project",
+            resourceId: auth.scope.projectId,
+            action: "deleteTraces",
+            before: { traceIds },
+            projectId: auth.scope.projectId,
+            orgId: auth.scope.orgId,
+          },
         });
 
         await traceDeletionProcessor(auth.scope.projectId, traceIds, {

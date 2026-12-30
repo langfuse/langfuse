@@ -25,7 +25,7 @@ export const [deleteDatasetRunTool, handleDeleteDatasetRun] = defineTool({
         const result = await deleteDatasetRunByIdForApi({
           projectId: context.projectId,
           orgId: context.orgId,
-          apiKeyId: context.apiKeyId,
+          auth: context.auth,
           datasetId: input.datasetId,
           datasetRunId: input.datasetRunId,
         });

@@ -8,7 +8,7 @@ import {
   validateDbScoreConfigSafe,
 } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
-import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { auditLog, type AuditScope } from "@/src/features/audit-logs/auditLog";
 import {
   type PostScoreConfigBody,
   type PutScoreConfigBody,
@@ -16,11 +16,7 @@ import {
 
 export { listScoreConfigs, getScoreConfig } from "@langfuse/shared/src/server";
 
-type ApiKeyProjectContext = {
-  projectId: string;
-  orgId: string;
-  apiKeyId: string;
-};
+type ApiKeyProjectContext = { projectId: string } & AuditScope;
 
 const inflateConfigBody = (body: z.infer<typeof PostScoreConfigBody>) => {
   if (isBooleanDataType(body.dataType)) {
@@ -55,13 +51,15 @@ export const createScoreConfig = async ({
   });
 
   await auditLog({
-    action: "create",
-    resourceType: "scoreConfig",
-    resourceId: config.id,
-    projectId: context.projectId,
-    orgId: context.orgId,
-    apiKeyId: context.apiKeyId,
-    after: config,
+    ctx: context.auth,
+    input: {
+      action: "create",
+      resourceType: "scoreConfig",
+      resourceId: config.id,
+      projectId: context.projectId,
+      orgId: context.orgId,
+      after: config,
+    },
   });
 
   return validateDbScoreConfig(config);
@@ -108,14 +106,16 @@ export const updateScoreConfig = async ({
   });
 
   await auditLog({
-    action: "update",
-    resourceType: "scoreConfig",
-    resourceId: config.id,
-    projectId: context.projectId,
-    orgId: context.orgId,
-    apiKeyId: context.apiKeyId,
-    before: existingConfig,
-    after: config,
+    ctx: context.auth,
+    input: {
+      action: "update",
+      resourceType: "scoreConfig",
+      resourceId: config.id,
+      projectId: context.projectId,
+      orgId: context.orgId,
+      before: existingConfig,
+      after: config,
+    },
   });
 
   return validateDbScoreConfig(config);

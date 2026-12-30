@@ -20,11 +20,11 @@ export const evaluationRuleApiHandler = withStablePublicApiMiddlewares({
     action: "evaluationRule:read",
     querySchema: EvaluationRuleIdQuery,
     responseSchema: EvaluationRule,
-    fn: ({ query, auth }) =>
+    fn: ({ query, auth, ctx }) =>
       getEvaluationRuleForPublicApi({
         projectId: auth.scope.projectId,
         evaluationRuleId: query.evaluationRuleId,
-        auditScope: auth.scope,
+        auditScope: { ...auth.scope, auth: ctx },
       }),
   }),
   PATCH: createStablePublicApiRoute({
@@ -33,12 +33,12 @@ export const evaluationRuleApiHandler = withStablePublicApiMiddlewares({
     querySchema: EvaluationRuleIdQuery,
     bodySchema: UpdateEvaluationRuleBody,
     responseSchema: EvaluationRule,
-    fn: ({ query, body, auth }) =>
+    fn: ({ query, body, auth, ctx }) =>
       updateEvaluationRuleForPublicApi({
         projectId: auth.scope.projectId,
         evaluationRuleId: query.evaluationRuleId,
         input: body,
-        auditScope: auth.scope,
+        auditScope: { ...auth.scope, auth: ctx },
       }),
   }),
   DELETE: createStablePublicApiRoute({
@@ -46,11 +46,11 @@ export const evaluationRuleApiHandler = withStablePublicApiMiddlewares({
     action: "evaluationRule:CUD",
     querySchema: EvaluationRuleIdQuery,
     responseSchema: DeleteEvaluationRuleResponse,
-    fn: ({ query, auth }) =>
+    fn: ({ query, auth, ctx }) =>
       deleteEvaluationRuleForPublicApi({
         projectId: auth.scope.projectId,
         evaluationRuleId: query.evaluationRuleId,
-        auditScope: auth.scope,
+        auditScope: { ...auth.scope, auth: ctx },
       }),
   }),
 });

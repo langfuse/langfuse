@@ -19,12 +19,12 @@ export const evaluatorsApiHandler = withStablePublicApiMiddlewares({
     action: "evaluator:read",
     querySchema: ListEvaluatorsQuery,
     responseSchema: ListEvaluatorsResponse,
-    fn: ({ query, auth }) =>
+    fn: ({ query, auth, ctx }) =>
       listEvaluatorsForPublicApi({
         projectId: auth.scope.projectId,
         limit: query.limit,
         cursor: query.cursor,
-        auditScope: auth.scope,
+        auditScope: { ...auth.scope, auth: ctx },
       }),
   }),
   POST: createStablePublicApiRoute({
@@ -33,11 +33,11 @@ export const evaluatorsApiHandler = withStablePublicApiMiddlewares({
     bodySchema: CreateEvaluatorBody,
     responseSchema: Evaluator,
     successStatusCode: 201,
-    fn: ({ body, auth }) =>
+    fn: ({ body, auth, ctx }) =>
       createEvaluatorForPublicApi({
         projectId: auth.scope.projectId,
         input: body,
-        auditScope: auth.scope,
+        auditScope: { ...auth.scope, auth: ctx },
       }),
   }),
 });

@@ -20,12 +20,12 @@ export default withUnstablePublicApiMiddlewares({
     querySchema: DashboardPlacementQuery,
     bodySchema: PatchDashboardPlacementBody,
     responseSchema: PatchDashboardPlacementResponse,
-    fn: ({ query, body, auth }) =>
+    fn: ({ query, body, auth, ctx }) =>
       updatePublicDashboardPlacement({
         projectId: auth.scope.projectId,
         ...query,
         placement: body,
-        auditScope: auth.scope,
+        auditScope: { ...auth.scope, auth: ctx },
       }),
   }),
   DELETE: createUnstablePublicApiRoute({
@@ -33,11 +33,11 @@ export default withUnstablePublicApiMiddlewares({
     action: "dashboards:CUD",
     querySchema: DashboardPlacementQuery,
     responseSchema: DeleteDashboardPlacementResponse,
-    fn: ({ query, auth }) =>
+    fn: ({ query, auth, ctx }) =>
       deletePublicDashboardPlacement({
         projectId: auth.scope.projectId,
         ...query,
-        auditScope: auth.scope,
+        auditScope: { ...auth.scope, auth: ctx },
       }),
   }),
 });

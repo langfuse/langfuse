@@ -49,7 +49,7 @@ export default withMiddlewares({
     responseSchema: DeleteScoreResponseV1,
     rateLimitResource: "score-delete",
     successStatusCode: 202,
-    fn: async ({ query, auth }) => {
+    fn: async ({ query, auth, ctx }) => {
       const { scoreId } = query;
 
       const scoresApiService = new ScoresApiService("v1");
@@ -57,7 +57,7 @@ export default withMiddlewares({
         scoreId,
         projectId: auth.scope.projectId,
         orgId: auth.scope.orgId,
-        apiKeyId: auth.scope.apiKeyId,
+        auth: ctx,
       });
     },
   }),

@@ -1,3 +1,4 @@
+import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import { type z } from "zod";
 import {
   InvalidRequestError,
@@ -62,6 +63,7 @@ type Actor = TopicRequestActor & {
   projectId: string;
   orgId: string;
   plan: Plan | null;
+  auth: AuthorizationContext;
 };
 type MapRef = { mapId: string };
 type FacetRef = { facetId: string };
@@ -190,10 +192,14 @@ export async function createTopicFacet(
     async () => {
       const facet = await insertFacet({ ...input, projectId });
       await auditLog({
-        ...actor,
-        resourceType: "evalTemplate",
-        resourceId: facet.id,
-        action: "create",
+        ctx: actor.auth,
+        input: {
+          orgId: actor.orgId,
+          projectId: actor.projectId,
+          resourceType: "evalTemplate",
+          resourceId: facet.id,
+          action: "create",
+        },
       });
       return getTopicFacet(actor, { facetId: facet.id });
     },
@@ -235,10 +241,14 @@ export async function updateTopicFacet(
     });
   }
   await auditLog({
-    ...actor,
-    resourceType: "evalTemplate",
-    resourceId: facetId,
-    action: "update",
+    ctx: actor.auth,
+    input: {
+      orgId: actor.orgId,
+      projectId: actor.projectId,
+      resourceType: "evalTemplate",
+      resourceId: facetId,
+      action: "update",
+    },
   });
   return getTopicFacet(actor, { facetId });
 }
@@ -289,28 +299,36 @@ export async function createTopicMap(
           },
           {
             apiKeyId: actor.apiKeyId,
-            haloUserId: actor.haloUserId,
+            userId: actor.userId,
             requestId: input.requestId,
           },
         );
         await auditLog({
-          ...actor,
-          resourceType: "batchAction",
-          resourceId: id,
-          action: "create",
+          ctx: actor.auth,
+          input: {
+            orgId: actor.orgId,
+            projectId: actor.projectId,
+            resourceType: "batchAction",
+            resourceId: id,
+            action: "create",
+          },
         });
         return getTopicMap(actor, { mapId: `snapshot_${id}` });
       }
       const { id } = await saveTopicRule({
         ...input,
         projectId,
-        userId: actor.haloUserId,
+        userId: actor.userId,
       });
       await auditLog({
-        ...actor,
-        resourceType: "job",
-        resourceId: id,
-        action: "create",
+        ctx: actor.auth,
+        input: {
+          orgId: actor.orgId,
+          projectId: actor.projectId,
+          resourceType: "job",
+          resourceId: id,
+          action: "create",
+        },
       });
       return getTopicMap(actor, { mapId: `live_${id}` });
     },
@@ -333,10 +351,14 @@ export async function updateTopicMap(
     facetIds: input.facetIds ?? before.facetIds,
   });
   await auditLog({
-    ...actor,
-    resourceType: "job",
-    resourceId: id,
-    action: "update",
+    ctx: actor.auth,
+    input: {
+      orgId: actor.orgId,
+      projectId: actor.projectId,
+      resourceType: "job",
+      resourceId: id,
+      action: "update",
+    },
   });
   return getTopicMap(actor, input);
 }
@@ -369,10 +391,14 @@ export async function deleteTopicMap(
     await deleteTopicAnalysis(projectId, rawId, input.ifRevision);
   }
   await auditLog({
-    ...actor,
-    resourceType: kind === "live" ? "job" : "batchAction",
-    resourceId: rawId,
-    action: "delete",
+    ctx: actor.auth,
+    input: {
+      orgId: actor.orgId,
+      projectId: actor.projectId,
+      resourceType: kind === "live" ? "job" : "batchAction",
+      resourceId: rawId,
+      action: "delete",
+    },
   });
   return { id: input.mapId };
 }
@@ -403,10 +429,14 @@ export async function refreshTopicMap(
         },
       );
       await auditLog({
-        ...actor,
-        resourceType: "job",
-        resourceId: ruleId,
-        action: "refresh",
+        ctx: actor.auth,
+        input: {
+          orgId: actor.orgId,
+          projectId: actor.projectId,
+          resourceType: "job",
+          resourceId: ruleId,
+          action: "refresh",
+        },
       });
       return {
         mapId: request.mapId,
