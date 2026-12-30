@@ -7,7 +7,7 @@ import {
 } from "@langfuse/shared/rbac";
 import { type SystemRole } from "@langfuse/shared/src/db";
 
-import { getPoliciesForUser } from "@/src/features/auth/policy/contextResolver";
+import { getPoliciesForUsers } from "@/src/features/auth/policy/contextResolver";
 import { type ServerContext } from "@/src/features/context/server";
 import { authorize } from "@/src/features/rbac/authorize";
 import { type Policy } from "@/src/features/rbac/types";
@@ -22,12 +22,14 @@ export async function withEffectiveActions<T extends OwnedApiKey>({
   orgId: string;
   apiKeys: T[];
 }): Promise<(T & { effectiveActions: Action[] | null })[]> {
-  const ownerIds = userKeyOwnerIds(apiKeys);
-  if (ownerIds.length === 0)
+  const userIds = apiKeys
+    .filter((apiKey) => apiKey.scope === "USER")
+    .flatMap((apiKey) => apiKey.user?.id ?? []);
+  if (userIds.length === 0)
     return apiKeys.map((apiKey) => ({ ...apiKey, effectiveActions: null }));
 
   const [policiesByOwner, projectIds] = await Promise.all([
-    ownerPolicies(ctx, ownerIds),
+    getPoliciesForUsers(ctx.prisma, userIds),
     orgProjectIds(ctx, orgId),
   ]);
   const holder = { orgId, projectIds, policiesByOwner };
@@ -35,28 +37,6 @@ export async function withEffectiveActions<T extends OwnedApiKey>({
     ...apiKey,
     effectiveActions: effectiveActionsOf(apiKey, holder),
   }));
-}
-
-/** userKeyOwnerIds are the distinct users that own the listed user keys */
-function userKeyOwnerIds(apiKeys: OwnedApiKey[]): string[] {
-  const ids = apiKeys
-    .filter((apiKey) => apiKey.scope === "USER")
-    .map((apiKey) => apiKey.user?.id)
-    .filter((id): id is string => id !== undefined);
-  return [...new Set(ids)];
-}
-
-/** ownerPolicies loads each owner's own and group policies */
-async function ownerPolicies(
-  ctx: ServerContext,
-  ownerIds: string[],
-): Promise<Map<string, Policy[]>> {
-  const entries = await Promise.all(
-    ownerIds.map(
-      async (id) => [id, await getPoliciesForUser(ctx.prisma, id)] as const,
-    ),
-  );
-  return new Map(entries);
 }
 
 /** orgProjectIds lists the org's live projects */
