@@ -655,6 +655,7 @@ function QueryInputEditor({
   completions,
   onEditToken,
   tokenEditor,
+  transformPaste,
   size = "default",
 }: {
   inputId?: string;
@@ -687,6 +688,8 @@ function QueryInputEditor({
     valueToToggle?: string,
   ) => void;
   tokenEditor?: { from: number; popupId: string };
+  /** Rewrites pasted text before it is inserted, so the original never enters the value. */
+  transformPaste?: (text: string) => string | Promise<PastedText>;
 }) {
   const id = React.useId();
   const listboxId = `${id}-suggestions`;
@@ -764,6 +767,7 @@ function QueryInputEditor({
   // pushed onto the undo stack, so a first Cmd+Z can't revert to the
   // pre-hydration empty draft and (via blur-commit) wipe the applied filters.
   const hasInteractedRef = React.useRef(false);
+  const latestPasteRef = React.useRef(0);
 
   const setDraftWithSelection = React.useCallback(
     (
@@ -920,15 +924,18 @@ function QueryInputEditor({
     openAutocompleteAfterEdit();
   }, [draftRef, openAutocompleteAfterEdit, setDraftWithSelection]);
 
-  const applyTextInsert = React.useCallback(
-    (insert: string) => {
-      const root = rootRef.current;
-      if (root === null) return;
-      const offsets = selectionOffsets(root);
-      const { from, to } = expandRangeAcrossAtoms(root, {
-        from: offsets.start,
-        to: offsets.end,
-      });
+  const selectedRange = React.useCallback(() => {
+    const root = rootRef.current;
+    if (root === null) return null;
+    const offsets = selectionOffsets(root);
+    return expandRangeAcrossAtoms(root, {
+      from: offsets.start,
+      to: offsets.end,
+    });
+  }, []);
+
+  const applyRangeInsert = React.useCallback(
+    ({ from, to }: { from: number; to: number }, insert: string) => {
       const current = draftRef.current;
       const next = replaceRange(current, from, to, insert);
       // Plain single-character typing at a collapsed caret coalesces into one
@@ -943,6 +950,14 @@ function QueryInputEditor({
       openAutocompleteAfterEdit();
     },
     [draftRef, openAutocompleteAfterEdit, setDraftWithSelection],
+  );
+
+  const applyTextInsert = React.useCallback(
+    (insert: string) => {
+      const range = selectedRange();
+      if (range !== null) applyRangeInsert(range, insert);
+    },
+    [applyRangeInsert, selectedRange],
   );
 
   const applyTextDeletion = React.useCallback(
@@ -1550,7 +1565,28 @@ function QueryInputEditor({
     const clean = event.clipboardData
       .getData("text/plain")
       .replace(/[\n\r\t]+/g, " ");
-    applyTextInsert(clean);
+    if (!transformPaste) {
+      applyTextInsert(clean);
+      return;
+    }
+    const transformed = transformPaste(clean);
+    if (typeof transformed === "string") {
+      applyTextInsert(transformed);
+      return;
+    }
+    // Insert where the paste happened, and only if nothing changed meanwhile.
+    const range = selectedRange();
+    const draftAtPaste = draftRef.current;
+    const pasteId = ++latestPasteRef.current;
+    transformed
+      .then((pasted) => {
+        if (range === null) return;
+        if (pasteId !== latestPasteRef.current) return;
+        if (draftRef.current !== draftAtPaste) return;
+        applyRangeInsert(range, pasted.text);
+        pasted.onInserted?.();
+      })
+      .catch(() => undefined);
   };
 
   const onFocus = (event: React.FocusEvent<HTMLElement>) => {
@@ -2371,3 +2407,6 @@ function RemoveTokenButton({
     </button>
   );
 }
+
+/** PastedText is an async paste result, with a callback that runs only once the text is inserted */
+export type PastedText = { text: string; onInserted?: () => void };

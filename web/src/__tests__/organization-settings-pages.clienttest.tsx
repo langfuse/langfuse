@@ -91,8 +91,8 @@ vi.mock("@/src/features/projects/hooks", () => ({
   useQueryProjectOrOrganization: vi.fn(),
 }));
 
-vi.mock("@/src/features/public-api/components/ApiKeyList", () => ({
-  ApiKeyList: () => null,
+vi.mock("@/src/features/apiKeys/components/ApiKeysSettings", () => ({
+  ApiKeysSettings: () => null,
 }));
 
 vi.mock("@/src/features/organizations/components/AIFeatureSwitch", () => ({

@@ -55,11 +55,19 @@ export function useCreateApiKey({
   };
 
   const mutCreateProjectApiKey = api.projectApiKeys.create.useMutation({
-    onSuccess: () => utils.projectApiKeys.invalidate(),
+    onSuccess: () =>
+      Promise.all([
+        utils.projectApiKeys.invalidate(),
+        utils.apiKeys.invalidate(),
+      ]),
     onError: handleMutationError,
   });
   const mutCreateOrgApiKey = api.organizationApiKeys.create.useMutation({
-    onSuccess: () => utils.organizationApiKeys.invalidate(),
+    onSuccess: () =>
+      Promise.all([
+        utils.organizationApiKeys.invalidate(),
+        utils.apiKeys.invalidate(),
+      ]),
     onError: handleMutationError,
   });
 
