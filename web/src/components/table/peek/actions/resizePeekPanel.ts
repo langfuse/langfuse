@@ -50,8 +50,10 @@ export function beginPeekResize(
   // Only primary-button drags; the keyboard path handles the rest.
   if (event.button !== 0) return () => {};
   event.preventDefault();
+  const { pointerId } = event;
 
   const onPointerMove = (move: PointerEvent) => {
+    if (move.pointerId !== pointerId) return;
     const fraction = widthFractionFromClientX(move.clientX, rightInsetPx);
     const { actions } = store.getState();
     // At/past the sidebar edge (incl. the pointer leaving the window) →
@@ -71,7 +73,8 @@ export function beginPeekResize(
     document.body.style.removeProperty("cursor");
   };
 
-  const onPointerUp = () => {
+  const onPointerUp = (up: PointerEvent) => {
+    if (up.pointerId !== pointerId) return;
     teardown();
     const { draftExpanded, draftFraction, actions } = store.getState();
     if (draftExpanded) {
@@ -92,7 +95,8 @@ export function beginPeekResize(
   // rejection, accessibility tooling, pointer-capture transfer, OS interrupt).
   // Tear down and drop the in-flight draft WITHOUT committing — a cancelled
   // gesture must not overwrite the persisted width or flip the expanded flag.
-  const onPointerCancel = () => {
+  const onPointerCancel = (cancel: PointerEvent) => {
+    if (cancel.pointerId !== pointerId) return;
     teardown();
     store.getState().actions.cancelResize();
   };
