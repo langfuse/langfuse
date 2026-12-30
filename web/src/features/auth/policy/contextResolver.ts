@@ -37,6 +37,7 @@ import {
   type GetOrganizationResult,
   type OrganizationWithProjects,
 } from "./organizationRepository";
+import { type PrismaContext } from "@/src/features/context/prisma";
 import { authorize } from "@/src/features/rbac/authorize";
 import { type Policy, type Role } from "@/src/features/rbac/types";
 import { infrastructureError } from "./infrastructureError";
@@ -228,12 +229,13 @@ export async function getPoliciesForApiKey(
 
 /** getPoliciesForUsers loads each distinct user's policy set, keyed by user id. */
 export async function getPoliciesForUsers(
-  tx: Prisma.TransactionClient,
+  ctx: PrismaContext,
   userIds: string[],
 ): Promise<Map<string, Policy[]>> {
   const entries = await Promise.all(
     [...new Set(userIds)].map(
-      async (userId) => [userId, await getPoliciesForUser(tx, userId)] as const,
+      async (userId) =>
+        [userId, await getPoliciesForUser(ctx.prisma, userId)] as const,
     ),
   );
   return new Map(entries);
