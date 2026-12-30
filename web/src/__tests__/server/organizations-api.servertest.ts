@@ -1836,7 +1836,10 @@ describe("Public Organizations API", () => {
             role: "LEGACY_ORGANIZATION_API_KEY",
           }),
           expect.objectContaining({ name: "Second test key", role: "VIEWER" }),
-          expect.objectContaining({ name: "Multiple roles key", role: null }),
+          expect.objectContaining({
+            name: "Multiple roles key",
+            role: "INGEST",
+          }),
         ]),
       );
       const notes = apiKeys.map((key) => key.note);
