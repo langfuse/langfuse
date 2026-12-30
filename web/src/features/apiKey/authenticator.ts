@@ -15,7 +15,10 @@ import {
 } from "@/src/features/apiKey/helpers/parseAuthorizationHeader";
 import { AuthenticatorCache } from "@/src/features/apiKey/authenticatorCache";
 import { Verifier, invalidCredentials } from "@/src/features/apiKey/verifier";
-import { isOAuthAccessToken } from "@/src/features/oauth/server/utils";
+import {
+  isOAuthAccessToken,
+  isOAuthServerEnabled,
+} from "@/src/features/oauth/server/utils";
 import { authenticateOAuthAccessToken } from "@/src/features/oauth/server/accessTokens";
 import {
   forbiddenError,
@@ -43,6 +46,7 @@ export class Authenticator {
     }
     if (
       params.oauthResource &&
+      isOAuthServerEnabled() &&
       credential.kind === "bearer" &&
       isOAuthAccessToken(credential.token)
     ) {

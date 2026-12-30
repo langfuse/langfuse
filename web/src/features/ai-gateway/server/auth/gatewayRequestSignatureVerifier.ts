@@ -6,6 +6,7 @@ import { z } from "zod/v4";
 
 import { env } from "@/src/env.mjs";
 import { verifyHmacSha256 } from "@/src/server/utils/hmac";
+import { prisma } from "@langfuse/shared/src/db";
 import { createShaHash } from "@langfuse/shared/src/server/auth/apiKeys";
 
 import {
@@ -139,14 +140,14 @@ type GatewayMcpResolveHandler = (
     z.infer<typeof mcpResolveBodySchema>,
 ) => Promise<unknown>;
 
-function verifyGatewayRequestSignatureAndHashApiKey(input: {
+async function verifyGatewayRequestSignatureAndHashApiKey(input: {
   virtualSecretKey: string;
   gatewayAuthorization: string | string[] | undefined;
   method: string;
   routePath: string;
   requestUrl: string | undefined;
   rawBody: Buffer;
-}): string {
+}): Promise<string> {
   if (!env.LANGFUSE_AI_GATEWAY_SERVICE_KEY) {
     throw new GatewayControlPlaneError(
       "Gateway service is not configured",
@@ -181,9 +182,23 @@ function verifyGatewayRequestSignatureAndHashApiKey(input: {
     );
   }
 
-  return isOAuthAccessToken(input.virtualSecretKey)
-    ? hashOAuthCredential(input.virtualSecretKey)
-    : createShaHash(input.virtualSecretKey, env.SALT);
+  return credentialHash(input.virtualSecretKey);
+}
+
+/**
+ * credentialHash is how the caller's secret is stored: an API key's salted
+ * hash, or an OAuth access token's plain SHA-256. A secret without a Langfuse
+ * key prefix is still looked up as an API key first, because secret keys set
+ * at self-hosted setup (LANGFUSE_INIT_PROJECT_SECRET_KEY) may lack the prefix.
+ */
+async function credentialHash(secret: string): Promise<string> {
+  const apiKeyHash = createShaHash(secret, env.SALT);
+  if (!isOAuthAccessToken(secret)) return apiKeyHash;
+  const apiKey = await prisma.apiKey.findUnique({
+    where: { fastHashedSecretKey: apiKeyHash },
+    select: { id: true },
+  });
+  return apiKey ? apiKeyHash : hashOAuthCredential(secret);
 }
 
 /**
@@ -281,14 +296,15 @@ export function withGatewayModelsSignatureVerification(
     }
 
     try {
-      const fastHashedSecretKey = verifyGatewayRequestSignatureAndHashApiKey({
-        virtualSecretKey: token,
-        gatewayAuthorization: req.headers["langfuse-gateway-authorization"],
-        method: req.method,
-        routePath: MODELS_PATH,
-        requestUrl: req.url,
-        rawBody: EMPTY_BODY,
-      });
+      const fastHashedSecretKey =
+        await verifyGatewayRequestSignatureAndHashApiKey({
+          virtualSecretKey: token,
+          gatewayAuthorization: req.headers["langfuse-gateway-authorization"],
+          method: req.method,
+          routePath: MODELS_PATH,
+          requestUrl: req.url,
+          rawBody: EMPTY_BODY,
+        });
 
       return await handler({
         req,
@@ -341,14 +357,15 @@ function withGatewayControlPlaneAuth<Body>(
     }
 
     try {
-      const fastHashedSecretKey = verifyGatewayRequestSignatureAndHashApiKey({
-        virtualSecretKey: token,
-        gatewayAuthorization: req.headers["langfuse-gateway-authorization"],
-        method: req.method,
-        routePath,
-        requestUrl: req.url,
-        rawBody,
-      });
+      const fastHashedSecretKey =
+        await verifyGatewayRequestSignatureAndHashApiKey({
+          virtualSecretKey: token,
+          gatewayAuthorization: req.headers["langfuse-gateway-authorization"],
+          method: req.method,
+          routePath,
+          requestUrl: req.url,
+          rawBody,
+        });
 
       return await context.with(contextWithGatewayRequestId(req), () =>
         handler({
