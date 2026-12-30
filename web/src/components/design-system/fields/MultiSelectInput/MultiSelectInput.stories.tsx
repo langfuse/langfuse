@@ -267,3 +267,18 @@ export const TestKeepsOverlappingLabelsDistinct = meta.story({
     ]);
   },
 });
+
+export const TestSelectAllWithEnter = Default.extend({
+  name: "(Test) Select all with Enter",
+  args: { selectAllLabel: "Select All" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(canvas.getByRole("combobox"));
+    const selectAll = await body.findByRole("button", { name: "Select All" });
+    await userEvent.tab();
+    await expect(selectAll).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect(canvas.getByText("3 datasets selected")).toBeVisible();
+  },
+});
