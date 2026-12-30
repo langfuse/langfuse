@@ -301,3 +301,24 @@ export const TestKeepOpenRowAction = meta.story({
     ).toBeVisible();
   },
 });
+
+export const TestSelectingRowText = Default.extend({
+  name: "(Test) Selecting text does not activate the row",
+  args: { onRowClick: fn() },
+  play: async ({ args, canvasElement }) => {
+    const text = within(canvasElement).getByText("Team analytics overview");
+    await userEvent.pointer([
+      { keys: "[MouseLeft>]", target: text, offset: 0 },
+      { target: text, offset: 4 },
+      { keys: "[/MouseLeft]" },
+    ]);
+
+    await expect(canvasElement.ownerDocument.getSelection()?.toString()).toBe(
+      "Team",
+    );
+    await expect(args.onRowClick).not.toHaveBeenCalled();
+
+    await userEvent.click(text);
+    await expect(args.onRowClick).toHaveBeenCalledOnce();
+  },
+});
