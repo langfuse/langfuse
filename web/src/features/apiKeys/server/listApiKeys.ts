@@ -55,7 +55,11 @@ const apiKeyListSelect = {
   },
   createdByApiKey: { select: { id: true, publicKey: true } },
   user: { select: { id: true, name: true, email: true, image: true } },
-  roleAssignments: { select: { systemRole: true }, take: 2 },
+  roleAssignments: {
+    select: { systemRole: true },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take: 1,
+  },
 } satisfies Prisma.ApiKeySelect;
 
 /** defaultApiKeyListOrder groups keys by scope, then user, project and name */

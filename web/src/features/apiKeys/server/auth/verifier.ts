@@ -8,10 +8,10 @@ import {
 import { createShaHash, verifySecretKey } from "@langfuse/shared/src/server";
 
 import { env } from "@/src/env.mjs";
-import { type Credential } from "@/src/features/apiKey/helpers/parseAuthorizationHeader";
-import { ApiKeyRepository } from "@/src/features/apiKey/apiKeyRepository";
-import { isApiKeyExpired } from "@/src/features/apiKey/helpers/isApiKeyExpired";
-import { matchesAdminApiKey } from "@/src/features/apiKey/helpers/matchesAdminApiKey";
+import { type Credential } from "@/src/features/apiKeys/fns/parseAuthorizationHeader";
+import { ApiKeyRepository } from "@/src/features/apiKeys/server/auth/repository";
+import { isApiKeyExpired } from "@/src/features/apiKeys/fns/isApiKeyExpired";
+import { matchesAdminApiKey } from "@/src/features/apiKeys/fns/matchesAdminApiKey";
 import { infrastructureError } from "@/src/features/auth/policy/infrastructureError";
 import {
   unauthorizedError,
@@ -57,21 +57,6 @@ export class Verifier {
     return unauthorizedError(invalidCredentials);
   }
 
-  /** verifyBearer chains admin, then public (public key), then private (fast hash). */
-  private async verifyBearer(token: string): Promise<VerifyApiKeyResult> {
-    const admin = this.verifyAdminKey(token);
-    if (admin) return admin;
-
-    // eslint-disable-next-line @typescript-eslint/no-deprecated -- Compatibility until the next major version.
-    const byPublicKey = await this.verifyPublicKey(token);
-    if (byPublicKey) return rejectExpired(byPublicKey);
-
-    const byPrivateKey = await this.verifyPrivateKey(token);
-    if (byPrivateKey) return rejectExpired(byPrivateKey);
-
-    return unauthorizedError(invalidCredentials);
-  }
-
   /** verifyPrivateKey resolves a secret to its privateKey presentation via the fast-hash index, or null when it is not indexed there. */
   private async verifyPrivateKey(
     secretKey: string,
@@ -111,6 +96,21 @@ export class Verifier {
     return privateKey(found.apiKey);
   }
 
+  /** verifyBearer chains admin, then public (public key), then private (fast hash). */
+  private async verifyBearer(token: string): Promise<VerifyApiKeyResult> {
+    const admin = this.verifyAdminKey(token);
+    if (admin) return admin;
+
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- Compatibility until the next major version.
+    const byPublicKey = await this.verifyPublicKey(token);
+    if (byPublicKey) return rejectExpired(byPublicKey);
+
+    const byPrivateKey = await this.verifyPrivateKey(token);
+    if (byPrivateKey) return rejectExpired(byPrivateKey);
+
+    return unauthorizedError(invalidCredentials);
+  }
+
   /** verifyAdminKey recognizes the configured environment admin. */
   private verifyAdminKey(token: string): VerifyApiKeyResult | null {
     return matchesAdminApiKey(token, this.adminApiKey)
@@ -136,11 +136,6 @@ export class Verifier {
   }
 }
 
-/** privateKey wraps an ApiKey row as the full-access privateKey presentation. */
-function privateKey(apiKey: ApiKey): VerifyApiKeyResult {
-  return { success: true, authorization: "privateKey", apiKey };
-}
-
 /** rejectExpired maps a verified key past its expiry to the unknown-key 401. */
 function rejectExpired(result: VerifyApiKeyResult): VerifyApiKeyResult {
   if (
@@ -151,6 +146,11 @@ function rejectExpired(result: VerifyApiKeyResult): VerifyApiKeyResult {
     return unauthorizedError(invalidCredentials);
   }
   return result;
+}
+
+/** privateKey wraps an ApiKey row as the full-access privateKey presentation. */
+function privateKey(apiKey: ApiKey): VerifyApiKeyResult {
+  return { success: true, authorization: "privateKey", apiKey };
 }
 
 /** VerifiedCredential is the presentation the resolver consumes: an api key with how it was presented, or the admin key. */

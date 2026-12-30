@@ -22,15 +22,15 @@ import {
   SelectContent,
   SelectTrigger,
 } from "@/src/components/ui/select";
-import { ApiKeyExpirationInput } from "@/src/features/apiKey/components/ApiKeyExpirationInput/ApiKeyExpirationInput";
-import type { ApiKeyExpirationPreset } from "@/src/features/apiKey/constants/apiKeyExpirationOptions";
-import { resolveApiKeyExpiration } from "@/src/features/apiKey/fns/resolveApiKeyExpiration";
+import { ApiKeyExpirationInput } from "@/src/features/apiKeys/components/ApiKeyExpirationInput/ApiKeyExpirationInput";
+import type { ApiKeyExpirationPreset } from "@/src/features/apiKeys/constants/apiKeyExpirationOptions";
+import { resolveApiKeyExpiration } from "@/src/features/apiKeys/fns/resolveApiKeyExpiration";
 import { ApiKeyDetailContent } from "@/src/features/apiKeys/components/ApiKeyDetailContent";
 import { FUTURE_EXPIRATION_ERROR } from "@/src/features/public-api/constants/apiKeyCreateErrors";
 import { apiKeyPermissionPopupDisplay } from "@/src/features/apiKeys/fns/apiKeyPermissionPopupDisplay";
 import { apiKeyResourceKinds } from "@/src/features/apiKeys/fns/apiKeyResourceKinds";
 import { apiKeyRoleDisplay } from "@/src/features/apiKeys/fns/apiKeyRoleDisplay";
-import { apiKeyRoleGrowthNote } from "@/src/features/apiKey/constants/apiKeyRoleGrowthNote";
+import { apiKeyRoleGrowthNote } from "@/src/features/apiKeys/constants/apiKeyRoleGrowthNote";
 import { apiKeyRolesOfferedForScope } from "@/src/features/apiKeys/fns/apiKeyRolesOfferedForScope";
 import { ApiKeyPermissionCount } from "@/src/features/apiKeys/components/ApiKeyPermissionCount";
 import { type PermissionLimit } from "@/src/features/rbac/components/RolePermissionList";

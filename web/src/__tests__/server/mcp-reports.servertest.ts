@@ -6,7 +6,7 @@ import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 import { afterEach, expect, it } from "vitest";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { createInAppAgentMcpContext } from "@/src/__tests__/server/mcp-helpers";
-import { authenticator } from "@/src/features/apiKey/authenticator";
+import { authenticator } from "@/src/features/apiKeys/server/auth/authenticator";
 import { handleGetReport } from "@/src/features/mcp/server/reports/tools/getReport";
 import { handleGetReportDocument } from "@/src/features/mcp/server/reports/tools/getReportDocument";
 import { handlePatchReportDraft } from "@/src/features/mcp/server/reports/tools/patchReportDraft";
