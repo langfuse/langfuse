@@ -187,6 +187,18 @@ describe("OAuth consent page", () => {
     );
   });
 
+  it("answers once when the user clicks Authorize twice", async () => {
+    const decisions = answer();
+    renderConsent();
+    const authorize = await authorizeButton();
+
+    fireEvent.click(authorize);
+    fireEvent.click(authorize);
+
+    await waitFor(() => expect(push).toHaveBeenCalled());
+    expect(decisions).toHaveLength(1);
+  });
+
   it("sends exactly the scopes the user picks per section", async () => {
     const decisions = answer();
     renderConsent();
