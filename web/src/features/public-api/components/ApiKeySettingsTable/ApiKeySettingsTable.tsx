@@ -89,6 +89,11 @@ export function ApiKeySettingsTable({
       createTextTableColumn<ApiKeySettingsTableRow>({
         accessorKey: "publicKey",
         header: "Public Key",
+        headerTooltip: {
+          description:
+            "Key-specific public identifier. SDK examples use the project ID in LANGFUSE_PUBLIC_KEY instead; project-scoped pk-lf-... keys remain supported.",
+          href: "https://langfuse.com/docs/api#authentication",
+        },
         trailingAction: { type: "copy-to-clipboard" },
         enableResizing: false,
       }),

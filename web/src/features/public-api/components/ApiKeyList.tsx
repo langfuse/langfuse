@@ -70,12 +70,15 @@ export function ApiKeyList(props: { entityId: string; scope: ApiKeyScope }) {
           ) : undefined
         }
       />
-      <CodeSection
-        title=".env"
-        variant="outline"
-        copiedMessage="Secrets are not included, create a new key to copy them."
-        content={envCode}
-      />
+      <div className="space-y-1.5">
+        <CodeSection
+          title=".env"
+          variant="outline"
+          copiedMessage="Secrets are not included, create a new key to copy them."
+          content={envCode}
+        />
+        <EnvPublicKeyNote scope={scope} />
+      </div>
       {/* Remount per entity so search, filter and retained query rows never carry over to another org or project. */}
       <ConnectedApiKeySettingsTable
         key={entityId}
@@ -91,4 +94,26 @@ export function ApiKeyList(props: { entityId: string; scope: ApiKeyScope }) {
 function exampleProjectId(entityId: string, scope: ApiKeyScope): string {
   if (scope === "project") return entityId;
   return projectIdPlaceholder;
+}
+
+/** EnvPublicKeyNote explains why the .env snippet places a project ID in LANGFUSE_PUBLIC_KEY. */
+function EnvPublicKeyNote({ scope }: { scope: ApiKeyScope }) {
+  return (
+    <p className="text-muted-foreground text-xs">
+      <code className="bg-muted rounded-md px-1 py-px font-mono text-xs">
+        LANGFUSE_PUBLIC_KEY
+      </code>{" "}
+      {scope === "project" ? (
+        <>
+          uses this project&apos;s ID. Key-specific{" "}
+          <code className="bg-muted rounded-md px-1 py-px font-mono text-xs">
+            pk-lf-...
+          </code>{" "}
+          public keys from the table below also work.
+        </>
+      ) : (
+        "takes the target project's ID so SDK requests select a project."
+      )}
+    </p>
+  );
 }
