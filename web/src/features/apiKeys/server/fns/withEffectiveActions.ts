@@ -29,8 +29,8 @@ export async function withEffectiveActions<T extends OwnedApiKey>({
     return apiKeys.map((apiKey) => ({ ...apiKey, effectiveActions: null }));
 
   const [policiesByOwner, projectIds] = await Promise.all([
-    getPoliciesForUsers(ctx.prisma, userIds),
-    orgProjectIds(ctx, orgId),
+    getPoliciesForUsers(ctx, userIds),
+    getProjectsForOrg(ctx, orgId),
   ]);
   const holder = { orgId, projectIds, policiesByOwner };
   return apiKeys.map((apiKey) => ({
@@ -39,8 +39,8 @@ export async function withEffectiveActions<T extends OwnedApiKey>({
   }));
 }
 
-/** orgProjectIds lists the org's live projects */
-async function orgProjectIds(
+/** getProjectsForOrg lists the ids of the org's live projects */
+async function getProjectsForOrg(
   ctx: ServerContext,
   orgId: string,
 ): Promise<string[]> {
