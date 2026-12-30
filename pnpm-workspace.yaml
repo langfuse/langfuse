@@ -64,6 +64,8 @@ minimumReleaseAgeExclude:
   - axios@1.22.0
   # CVE-2026-133937: grammar ReDoS fixes in 11.13.0.
   - highlight.js@11.13.0
+  # Strict address parsing and SMTP connection URL fixes.
+  - nodemailer@11.4.1
 # Drop exceptions for versions no longer in the lockfile during writable installs.
 minimumReleaseAgeExcludePrune: true
 # Reject recent releases whose publishing trust is weaker than earlier versions.
@@ -172,13 +174,16 @@ overrides:
   # CVE-2026-142183: ZIP64 entry-count event-loop DoS in unzip/unzipSync, fixed in 0.8.4.
   fflate@0.8.1: 0.8.4
   # CVE-2026-104844: quadratic flat-selector parsing, fixed in 6.1.5.
+  # CVE-2026-144684: quadratic selector parsing paths, fixed in 6.1.6.
   # @tailwindcss/typography pins exactly 6.0.10, including at its latest release.
-  "@tailwindcss/typography>postcss-selector-parser": 6.1.5
+  "@tailwindcss/typography>postcss-selector-parser": 6.1.6
   # Hono 4.13.18 fixes middleware bypasses, multipart and Content-Type
   # validation, bodyLimit chunk exhaustion, serveStatic double decoding,
   # mount() prefix stripping, CSS injection, and hyperlink-auditing CSRF.
   # Hono 4.13.23 fixes TrieRouter prototype pollution (CVE-2026-150301).
-  hono: 4.13.24
+  # Hono 4.13.26 validates the Host header in the AWS Lambda adapters
+  # (CVE-2026-154431).
+  hono: 4.13.26
   # CVE-2026-126204: MemoryStore.resetClient lets in-flight requests extend
   # the next window's limit, fixed in 8.7.2. @modelcontextprotocol/sdk declares
   # ^8.2.1, which the vulnerable 8.6.1 already satisfies.
@@ -216,11 +221,9 @@ overrides:
   # CVE-2026-141514 (__proto__ options poison the shared matcher cache) is
   # fixed in 11.0.10.
   "minimatch@10": 11.0.10
-  # next-auth 4.24.x caps its optional nodemailer peer at ^7 but contains no
-  # nodemailer imports (we pass a custom sendVerificationRequest); without this
-  # pnpm auto-installs a second, unused nodemailer@7 instance for web.
-  # Remove once next-auth allows nodemailer ^10.
-  "next-auth>nodemailer": "^10.6.3"
+  # NextAuth's email provider loads Nodemailer even with our custom
+  # sendVerificationRequest. Share one copy until its ^7 peer allows v11.
+  "next-auth>nodemailer": "^11.4.1"
   # CVE-2026-121707: Schema.TemplateLiteral ReDoS, fixed in 3.22.1.
   # @prisma/config pins effect to exactly 3.21.0 (3.20.0 at its latest 7.x
   # release), so only an override moves it within the same major.
@@ -245,6 +248,9 @@ patchedDependencies:
   # menu, a sibling field remounting items), the ref is null and throws.
   # Fixed upstream in 2.3.7; remove this patch when we bump.
   "@radix-ui/react-select@2.2.6": patches/@radix-ui__react-select@2.2.6.patch
+  # Resolve schema references only through own registry entries and JSON
+  # Pointer segments. Keep until Ajv guards both lookups upstream.
+  ajv@8.20.0: patches/ajv@8.20.0.patch
   next-auth@4.24.15: patches/next-auth@4.24.15.patch
   # Document pointer handlers throw while a group is mid-drag or mid-hover:
   # setPointerCapture on a detached separator (InvalidStateError), pointerup

@@ -1,5 +1,8 @@
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { verifiedDomainRouter } from "@/src/ee/features/verified-domains/server/verifiedDomainRouter";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import { resolveTxtFresh } from "@/src/ee/features/verified-domains/server/dnsLookup";
 import { prisma, Prisma } from "@langfuse/shared/src/db";
 import { createOrgMembership } from "@langfuse/shared/memberships";
@@ -8,6 +11,8 @@ import { TRPCError } from "@trpc/server";
 import type { Mock } from "vitest";
 import { v4 as uuidv4 } from "uuid";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+
+const testRouter = createTRPCRouter({ verifiedDomain: verifiedDomainRouter });
 
 vi.mock("@/src/ee/features/verified-domains/server/dnsLookup", () => ({
   resolveTxtFresh: vi.fn(),
@@ -52,7 +57,7 @@ async function prepareWithRole(
     environment: { selfHostedInstancePlan: "cloud:enterprise" },
   });
   const ctx = createInnerTRPCContext({ session, headers: {} });
-  const caller = appRouter.createCaller({ ...ctx, prisma });
+  const caller = testRouter.createCaller({ ...ctx, prisma });
   return { org, user, session, caller };
 }
 

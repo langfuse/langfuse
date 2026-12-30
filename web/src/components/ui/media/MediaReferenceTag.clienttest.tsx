@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { MediaReferenceTag } from "./MediaReferenceTag";
@@ -15,7 +15,7 @@ vi.mock("./useResolvedMedia", () => ({
 }));
 
 describe("MediaReferenceTag", () => {
-  it("keeps focus on the media trigger when resolution starts", () => {
+  it("keeps focus on the media trigger when resolution starts", async () => {
     const descriptor = classifyMediaValue(
       "@@@langfuseMedia:type=image/png|id=image|source=bytes@@@",
     );
@@ -26,13 +26,14 @@ describe("MediaReferenceTag", () => {
     });
 
     const trigger = screen.getByRole("button", { name: "PNG media" });
-    trigger.focus();
+    act(() => trigger.focus());
     fireEvent.click(trigger);
 
+    expect(await screen.findByText("image/png")).toBeInTheDocument();
     expect(trigger).toHaveFocus();
   });
 
-  it("renders a field-limit media reference as an attachment", () => {
+  it("renders a field-limit media reference as an attachment", async () => {
     const descriptor = classifyMediaValue(
       "@@@langfuseMedia:type=text/plain|id=oversized-field|source=field_size_limit@@@",
     );
@@ -48,7 +49,7 @@ describe("MediaReferenceTag", () => {
     fireEvent.click(attachment);
 
     expect(
-      screen.getByText(
+      await screen.findByText(
         "This field was too large to process inline, so Langfuse saved the complete original value as an attachment at ingestion.",
       ),
     ).toBeInTheDocument();

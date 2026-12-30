@@ -590,25 +590,6 @@ export function hitMapNode(
   return nearest?.point ?? null;
 }
 
-/** Topic halos fade out as you zoom in, so close clusters keep a clean background. */
-export function haloVisibility(zoom: number) {
-  return 1 - smoothStep(3, 10, zoom);
-}
-export function zoneHalo(
-  zone: TopicMapModel["zones"][number],
-  camera: Camera,
-  bounds: Bounds,
-  size: Size,
-) {
-  const center = screenPoint(zone, camera, bounds, size);
-  const scale = baseScale(bounds, size) * camera.zoom;
-  return {
-    ...center,
-    rx: Math.max(28, (zone.bounds.maxX - zone.bounds.minX) * scale * 0.62),
-    ry: Math.max(28, (zone.bounds.maxY - zone.bounds.minY) * scale * 0.62),
-  };
-}
-
 type MapHoverRectangle = MapRectangle & {
   anchorY: number;
   anchorFraction: 0 | 0.5 | 1;

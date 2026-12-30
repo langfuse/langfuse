@@ -41,7 +41,6 @@ export function canViewAgents(
     isInternalViewEnabled(session) &&
     session.user?.v4BetaEnabled === true &&
     session.environment.v4WriteMode !== "legacy" &&
-    project.forceV3Experience !== true &&
     hasProjectAccess({ session, projectId, scope: "traces:read" })
   );
 }

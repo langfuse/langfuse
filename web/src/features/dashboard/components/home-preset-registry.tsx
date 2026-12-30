@@ -134,7 +134,7 @@ const HOME_PRESETS: Record<
     <UserConsumptionCard
       actions={ctx.actions}
       actionsForSelection={ctx.actionsForSelection}
-      className={ctx.className}
+      fillHeight={ctx.className === "h-full"}
       projectId={ctx.projectId}
       globalFilterState={ctx.globalFilterState}
       fromTimestamp={ctx.fromTimestamp}

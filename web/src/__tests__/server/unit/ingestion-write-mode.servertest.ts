@@ -6,6 +6,7 @@ import {
   OrganizationId,
   ProjectId,
   SystemRoleId,
+  systemRoleAccessRights,
   type Action,
 } from "@langfuse/shared/rbac";
 import { ServiceUnavailableError } from "@langfuse/shared";
@@ -14,6 +15,7 @@ import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import handler, {
   filterBatchForEventsOnly,
 } from "@/src/pages/api/public/ingestion";
+import tracesHandler from "@/src/pages/api/public/traces";
 
 const {
   enforceAuth,
@@ -566,4 +568,88 @@ describe("ingestion error responses", () => {
       message: "S3 is throttling uploads",
     });
   });
+});
+
+describe("public flag on legacy trace writes", () => {
+  const trace = { id: "trace-id", name: "trace", public: true };
+
+  beforeEach(() => {
+    legacyIngestionGate.writeMode = "dual";
+    legacyIngestionGate.scoreOnlyCutoff = undefined;
+    enforceAuth.mockReset();
+    vi.mocked(processEventBatch).mockReset();
+    vi.mocked(processEventBatch).mockResolvedValue({
+      successes: [{ id: "trace-event", status: 201 }],
+      errors: [],
+    });
+  });
+
+  /** ingestedTrace posts the body with a key of the role and returns the trace handed to processing. */
+  async function ingestedTrace(
+    route: typeof handler,
+    role: "INGEST" | "APPLICATION" | "MEMBER",
+    body: Record<string, unknown>,
+  ) {
+    enforceAuth.mockResolvedValue({
+      success: true,
+      scope: {
+        projectId: "project",
+        orgId: "org",
+        apiKeyId: "key",
+        publicKey: "pk-lf-test",
+        plan: "cloud:hobby",
+        rateLimitOverrides: [],
+      },
+      ctx: projectContext({
+        actions: systemRoleAccessRights[role].policies.flatMap(
+          (policy): Action[] => policy.actions,
+        ),
+      }),
+    });
+    const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+      method: "POST",
+      headers: { authorization: "Basic dGVzdDp0ZXN0" },
+      body,
+    });
+
+    await route(req, res);
+
+    const [batch] = vi.mocked(processEventBatch).mock.calls[0];
+    return (batch[0] as { body: typeof trace }).body;
+  }
+
+  const batchBody = {
+    batch: [
+      {
+        id: "trace-event",
+        timestamp: "2026-10-01T00:00:00.000Z",
+        type: "trace-create",
+        body: trace,
+      },
+    ],
+  };
+
+  it.each([
+    ["/api/public/ingestion", handler, batchBody],
+    ["/api/public/traces", tracesHandler, trace],
+  ])("%s ignores the flag from an INGEST key", async (_path, route, body) => {
+    const ingested = await ingestedTrace(route, "INGEST", body);
+
+    expect(ingested.name).toBe("trace");
+    expect(ingested.public).toBeUndefined();
+  });
+
+  it.each([
+    ["/api/public/ingestion", "APPLICATION", handler, batchBody],
+    ["/api/public/ingestion", "MEMBER", handler, batchBody],
+    ["/api/public/traces", "APPLICATION", tracesHandler, trace],
+    ["/api/public/traces", "MEMBER", tracesHandler, trace],
+  ] as const)(
+    "%s keeps the flag from a key with role %s",
+    async (_path, role, route, body) => {
+      const ingested = await ingestedTrace(route, role, body);
+
+      expect(ingested.public).toBe(true);
+    },
+  );
 });

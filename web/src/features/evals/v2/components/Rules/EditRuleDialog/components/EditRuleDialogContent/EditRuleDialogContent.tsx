@@ -10,11 +10,15 @@ import { DialogBody } from "@/src/components/ui/dialog";
 import { RuleDialogFooter } from "@/src/features/evals/v2/components/Rules/RuleDialogFooter/RuleDialogFooter";
 import { RuleSetup } from "@/src/features/evals/v2/components/Rules/RuleSetup/RuleSetup";
 import { RuleFilterStep } from "@/src/features/evals/v2/components/Rules/RuleSetup/components/RuleFilterStep";
-import { createRuleSetupStore } from "@/src/features/evals/v2/stores/createRuleSetupStore";
+import {
+  createRuleSetupStore,
+  hasRuleChanges,
+} from "@/src/features/evals/v2/stores/createRuleSetupStore";
 import { RuleSetupStoreProvider } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
 import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/variableMapping/prepareModernRuleVariableMapping";
 import type { RuleEvaluatorOption } from "@/src/features/evals/v2/types/rules";
 import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
+import { useSaveRuleIdleTime } from "@/src/features/evals/v2/hooks/useSaveRuleIdleTime";
 import { useTargetMismatchCapture } from "@/src/features/evals/v2/hooks/useTargetMismatchCapture";
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
@@ -80,8 +84,19 @@ export function EditRuleDialogContent({
     onError: (error) => trpcErrorToast(error, "evaluator_rule.update"),
   });
 
+  const {
+    saveIdleTime,
+    isPending: idleTimePending,
+    error: idleTimeError,
+  } = useSaveRuleIdleTime(projectId);
+
   const save = async () => {
     const draft = ruleSetupStore.getState();
+    await saveIdleTime(draft);
+    if (!hasRuleChanges(draft)) {
+      onClose();
+      return;
+    }
     const initialIds = new Set(
       rule.assignments.map((assignment) => assignment.evaluator.id),
     );
@@ -158,7 +173,8 @@ export function EditRuleDialogContent({
         </fieldset>
       </DialogBody>
       <RuleDialogFooter
-        mutationPending={update.isPending}
+        saveError={idleTimeError}
+        mutationPending={update.isPending || idleTimePending}
         nameGenerationPending={false}
         isEditing
         canEdit={hasWriteAccess}

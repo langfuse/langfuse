@@ -302,7 +302,6 @@ export function ControlledMultiSelectTagInput<V extends string>({
                             text={option.label}
                             secondaryText={option.secondaryLabel}
                             color={option.color}
-                            corners="nested"
                             remove={{
                               onRemove: () => removeValue(option.value),
                               disabled: disabled || option.disabled,
@@ -320,9 +319,7 @@ export function ControlledMultiSelectTagInput<V extends string>({
                             .join("\n")}
                           className="flex shrink-0"
                         >
-                          <TagShell corners="nested">
-                            +{overflowItemCount}
-                          </TagShell>
+                          <TagShell>+{overflowItemCount}</TagShell>
                         </span>
                       )}
                     />

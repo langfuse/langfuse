@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { TRACE_TRANSCRIPT_MAX_CHARACTERS } from "@langfuse/shared/src/server";
+import { TRANSCRIPT_MAX_CHARACTERS } from "@langfuse/shared/src/server";
 import type * as SharedServer from "@langfuse/shared/src/server";
 import type * as TopicsServer from "@langfuse/shared/topics/server";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { eventsRouter } from "@/src/features/events/server/eventsRouter";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import { env } from "@/src/env.mjs";
 import {
   getFeaturePreviewOptOutFlag,
@@ -15,6 +18,8 @@ import { type Session } from "next-auth";
 import { type ProjectScope } from "@langfuse/shared";
 import { OrganizationId, ProjectId, SystemRoleId } from "@langfuse/shared/rbac";
 import { type Policy } from "@/src/features/rbac/types";
+
+const testRouter = createTRPCRouter({ events: eventsRouter });
 
 const mocks = vi.hoisted(() => {
   process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "EU";
@@ -33,8 +38,9 @@ const mocks = vi.hoisted(() => {
       output: null,
     })),
     loadTopicTranscript: vi.fn(),
-    getObservationsWithIOForSessionFromEvents: vi.fn(async () => ({
-      observations: [],
+    loadSessionTranscript: vi.fn(async () => ({
+      transcript: null,
+      unavailableReason: "no_messages" as const,
     })),
   };
 });
@@ -44,8 +50,7 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
   getObservationsForTraceFromEventsTable:
     mocks.getObservationsForTraceFromEventsTable,
   getTraceByIdFromEventsTable: mocks.getTraceByIdFromEventsTable,
-  getObservationsWithIOForSessionFromEvents:
-    mocks.getObservationsWithIOForSessionFromEvents,
+  loadSessionTranscript: mocks.loadSessionTranscript,
 }));
 
 vi.mock("@langfuse/shared/topics/server", async (importOriginal) => ({
@@ -99,7 +104,7 @@ function createCaller({
     actions: deniedScopes,
     resources: [ProjectId("project-id")],
   };
-  return appRouter.createCaller(
+  return testRouter.createCaller(
     createInnerTRPCContext({
       session: {
         ...session,
@@ -119,7 +124,7 @@ describe("events transcript access", () => {
     mocks.getObservationsForTraceFromEventsTable.mockClear();
     mocks.getTraceByIdFromEventsTable.mockClear();
     mocks.loadTopicTranscript.mockReset();
-    mocks.getObservationsWithIOForSessionFromEvents.mockClear();
+    mocks.loadSessionTranscript.mockClear();
     Object.assign(env, {
       LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES: "false",
       LANGFUSE_MIGRATION_V4_WRITE_MODE: "events_only",
@@ -210,7 +215,7 @@ describe("events transcript access", () => {
     );
   });
 
-  it("transcriptByTraceId checks TRACE_TRANSCRIPT_MAX_CHARACTERS only when requested and matches worker issue capping", async () => {
+  it("transcriptByTraceId checks TRANSCRIPT_MAX_CHARACTERS only when requested and matches worker issue capping", async () => {
     const startTime = new Date("2026-01-01T00:00:00.000Z");
     const makeGeneration = (content: string) => ({
       id: "generation-1",
@@ -254,7 +259,7 @@ describe("events transcript access", () => {
     expect(smallResult.transcript).not.toBeNull();
 
     const oversizedGeneration = makeGeneration(
-      "x".repeat(TRACE_TRANSCRIPT_MAX_CHARACTERS + 1),
+      "x".repeat(TRANSCRIPT_MAX_CHARACTERS + 1),
     );
     mocks.getObservationsForTraceFromEventsTable.mockResolvedValue({
       observations: [oversizedGeneration] as never,
@@ -280,7 +285,7 @@ describe("events transcript access", () => {
       startTime,
       endTime: startTime,
       level: "WARNING" as const,
-      statusMessage: "w".repeat(TRACE_TRANSCRIPT_MAX_CHARACTERS + 1),
+      statusMessage: "w".repeat(TRANSCRIPT_MAX_CHARACTERS + 1),
       input: { query: "status" },
       output: { ok: true },
       metadata: {},
@@ -332,18 +337,16 @@ describe("events transcript access", () => {
       }).events.transcriptBySessionId(input);
       if (!allowed) {
         await expect(result).rejects.toMatchObject({ code: "FORBIDDEN" });
-        expect(
-          mocks.getObservationsWithIOForSessionFromEvents,
-        ).not.toHaveBeenCalled();
+        expect(mocks.loadSessionTranscript).not.toHaveBeenCalled();
         return;
       }
       await expect(result).resolves.toEqual({
         transcript: null,
         unavailableReason: "no_messages",
       });
-      expect(
-        mocks.getObservationsWithIOForSessionFromEvents,
-      ).toHaveBeenCalledExactlyOnceWith(input);
+      expect(mocks.loadSessionTranscript).toHaveBeenCalledExactlyOnceWith(
+        input,
+      );
     },
   );
 

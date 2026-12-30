@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const {
   findMany,
   findUnique,
+  findUniqueOrganization,
   updateMany,
   addBulk,
   recordDistribution,
@@ -12,6 +13,7 @@ const {
 } = vi.hoisted(() => ({
   findMany: vi.fn(),
   findUnique: vi.fn(),
+  findUniqueOrganization: vi.fn(),
   updateMany: vi.fn(),
   addBulk: vi.fn(),
   recordDistribution: vi.fn(),
@@ -24,6 +26,7 @@ vi.mock("@langfuse/shared/src/db", () => ({
   prisma: {
     blobStorageIntegration: { findMany, updateMany },
     project: { findUnique },
+    organization: { findUnique: findUniqueOrganization },
   },
 }));
 
@@ -36,7 +39,10 @@ vi.mock("@langfuse/shared/src/server", () => ({
   BlobStorageIntegrationProcessingQueue: {
     getInstance: () => ({ addBulk, clean: vi.fn() }),
   },
-  QueueJobs: { BlobStorageIntegrationProcessingJob: "job" },
+  QueueJobs: {
+    BlobStorageIntegrationProcessingJob: "job",
+    BlobStorageIntegrationOrgProcessingJob: "org-job",
+  },
   BLOB_STORAGE_SCHEDULER_INTERVAL_MINUTES: 20,
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   recordDistribution,
@@ -45,7 +51,10 @@ vi.mock("@langfuse/shared/src/server", () => ({
 }));
 
 import { handleBlobStorageIntegrationSchedule } from "./handleBlobStorageIntegrationSchedule";
-import { PLAN_DISABLED_ERROR } from "./planDisable";
+import {
+  AUDIT_LOG_EXPORT_PLAN_DISABLED_ERROR,
+  PLAN_DISABLED_ERROR,
+} from "./planDisable";
 import { EXPORT_STALENESS_METRIC } from "../../services/exportStalenessMetric";
 import { BLOB_INTEGRATION_DISABLED_METRIC } from "./isCustomerFaultError";
 
@@ -330,6 +339,72 @@ describe("handleBlobStorageIntegrationSchedule", () => {
         }),
       );
       expect(addBulk).not.toHaveBeenCalled();
+    });
+
+    it("enqueues an organization's audit log export only with audit logs in its plan", async () => {
+      const due = {
+        exportFrequency: "hourly",
+        lastSyncAt: new Date("2026-09-28T10:00:00.000Z"),
+        nextSyncAt: new Date("2026-09-28T11:00:00.000Z"),
+        backfill: false,
+      };
+      // Team includes scheduled exports but not audit logs.
+      getOrganizationPlanServerSide.mockImplementation(
+        (cloudConfig?: { plan?: string }) =>
+          cloudConfig?.plan === "Enterprise"
+            ? "cloud:enterprise"
+            : "cloud:team",
+      );
+      findMany.mockResolvedValue([
+        {
+          ...due,
+          id: "team",
+          projectId: "team",
+          ...withCloudConfig({ plan: "Team" }),
+        },
+        {
+          ...due,
+          id: "bsi-ent",
+          orgId: "ent",
+          org: { cloudConfig: { plan: "Enterprise" } },
+        },
+        {
+          ...due,
+          id: "bsi-team",
+          orgId: "team-org",
+          org: { cloudConfig: { plan: "Team" } },
+        },
+      ]);
+      findUniqueOrganization.mockResolvedValue({
+        cloudConfig: { plan: "Team" },
+      });
+      updateMany.mockResolvedValue({ count: 1 });
+
+      await handleBlobStorageIntegrationSchedule();
+
+      expect(updateMany).toHaveBeenCalledTimes(1);
+      expect(updateMany).toHaveBeenCalledWith({
+        where: { id: "bsi-team", enabled: true },
+        data: {
+          enabled: false,
+          lastError: AUDIT_LOG_EXPORT_PLAN_DISABLED_ERROR,
+          lastErrorAt: now,
+        },
+      });
+      expect(notifyBlobStorageExportFailed).toHaveBeenCalledWith(
+        { integrationId: "bsi-team", orgId: "team-org" },
+        { disabledMessage: expect.any(Function) },
+      );
+      const enqueued = addBulk.mock.calls[0][0].map(
+        (job: { name: string; data: { payload: unknown } }) => [
+          job.name,
+          job.data.payload,
+        ],
+      );
+      expect(enqueued).toEqual([
+        ["job", { projectId: "team" }],
+        ["org-job", { orgId: "ent" }],
+      ]);
     });
 
     it("keeps an integration whose organization upgraded after the tick read its plan", async () => {

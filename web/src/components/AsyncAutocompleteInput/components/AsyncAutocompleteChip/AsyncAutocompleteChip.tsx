@@ -49,7 +49,7 @@ export function AsyncAutocompleteChip<V extends string>({
       className="data-active:ring-ring flex min-w-0 rounded-xs data-active:ring-2"
     >
       {needsCustomShell ? (
-        <TagShell corners="nested">
+        <TagShell>
           {item.icon
             ? createElement(item.icon, {
                 size: "sm",
@@ -98,7 +98,6 @@ export function AsyncAutocompleteChip<V extends string>({
           text={item.label}
           secondaryText={secondaryText}
           icon={item.icon}
-          corners="nested"
           remove={{ onRemove: handleRemove, disabled: isRemoveDisabled }}
         />
       )}

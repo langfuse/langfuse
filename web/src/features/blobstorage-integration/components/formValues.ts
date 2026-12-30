@@ -26,8 +26,7 @@ export type BlobStorageFieldErrors = Partial<
   Record<keyof BlobStorageFormValues, string>
 >;
 
-// The destination and schedule fields, without the export source and field
-// groups.
+// The destination and schedule fields every export shares.
 export type BlobStorageSharedFormValues = Omit<
   BlobStorageFormValues,
   "exportSource" | "exportFieldGroups"
@@ -83,11 +82,11 @@ export function toStoredFieldGroups(
     : groups;
 }
 
-type StoredBlobStorageIntegration =
+export type StoredBlobStorageIntegration =
   | (Partial<BlobStorageIntegration> & { hasSecretAccessKey?: boolean })
   | undefined;
 
-function buildBlobStorageSharedFormValues(
+export function buildBlobStorageSharedFormValues(
   state: StoredBlobStorageIntegration,
 ): BlobStorageSharedFormValues {
   // A saved GCS integration with no stored key uses default credentials;

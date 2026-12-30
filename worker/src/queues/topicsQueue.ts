@@ -9,6 +9,7 @@ import {
   processTopicUpdateExecution,
 } from "../features/topics/processTopicsExecution";
 import { withTopicsOrg } from "../features/topics/orgContext";
+import { processTopicWindowAssignment } from "../features/topics/windowAssignment";
 
 // Long enough for the stopping worker to leave the queue.
 const INTERRUPTED_REFIT_DELAY_MS = 30_000;
@@ -35,4 +36,20 @@ export const topicsUpdateQueueProcessor: Processor<
         return;
     }
   });
+};
+
+export const topicsWindowAssignmentQueueProcessor: Processor<
+  TQueueJobTypes[QueueName.TopicsWindowAssignment]
+> = async (job) => {
+  const { data } = job;
+  const outcome = await withTopicsOrg(data.payload.projectId, () =>
+    processTopicWindowAssignment(data.payload, (payload) =>
+      job.updateData({ ...data, payload }),
+    ),
+  );
+  // A deploy stopped the job; its saved progress lets another worker resume it.
+  if (outcome === "interrupted") {
+    await job.moveToDelayed(Date.now() + INTERRUPTED_REFIT_DELAY_MS, job.token);
+    throw new DelayedError();
+  }
 };

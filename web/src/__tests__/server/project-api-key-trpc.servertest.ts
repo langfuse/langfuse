@@ -1,7 +1,10 @@
 import type { Session } from "next-auth";
 import { prisma } from "@langfuse/shared/src/db";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { projectApiKeysRouter } from "@/src/features/public-api/server/projectApiKeyRouter";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import {
   createApiKey,
   createOrgProjectAndApiKey,
@@ -12,33 +15,13 @@ import {
   SystemRoleId,
   UserId,
 } from "@langfuse/shared/rbac";
-import { env } from "@/src/env.mjs";
 import { randomUUID } from "crypto";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { authenticator } from "@/src/features/apiKey/authenticator";
 import { AuthenticatorCache } from "@/src/features/apiKey/authenticatorCache";
 import { parseAuthorizationHeader } from "@/src/features/apiKey/helpers/parseAuthorizationHeader";
 
-vi.mock("@/src/env.mjs", async (importOriginal) => {
-  const actual = await importOriginal<{ env: typeof env }>();
-  return { ...actual, env: { ...actual.env } };
-});
-
-const originalRoleConfig = {
-  API_KEY_PROJECT_ROLES_ENABLE: env.API_KEY_PROJECT_ROLES_ENABLE,
-  API_KEY_ORG_ROLES_ENABLE: env.API_KEY_ORG_ROLES_ENABLE,
-};
-
-beforeEach(() => {
-  Object.assign(env, {
-    API_KEY_PROJECT_ROLES_ENABLE: "false",
-    API_KEY_ORG_ROLES_ENABLE: "false",
-  });
-});
-
-afterEach(() => {
-  Object.assign(env, originalRoleConfig);
-});
+const testRouter = createTRPCRouter({ projectApiKeys: projectApiKeysRouter });
 
 describe("project API keys trpc", () => {
   // The session user is persisted as the API key creator, so it must exist
@@ -75,7 +58,7 @@ describe("project API keys trpc", () => {
     });
 
     const ctx = createInnerTRPCContext({ session, headers: {} });
-    const caller = appRouter.createCaller({ ...ctx, prisma });
+    const caller = testRouter.createCaller({ ...ctx, prisma });
 
     return { caller, projectId, orgId, publicKey };
   }
@@ -192,7 +175,6 @@ describe("project API keys trpc", () => {
     // org-only AI Gateway role) would grant nothing on the project it is
     // scoped to, so it is not among the roles the create input accepts.
     it("rejects an organization-only role on a project key", async () => {
-      Object.assign(env, { API_KEY_PROJECT_ROLES_ENABLE: "true" });
       const { caller, projectId } = await createProjectCaller();
 
       await expect(
@@ -211,9 +193,8 @@ describe("project API keys trpc", () => {
     });
 
     it.each(["ADMIN", "VIEWER", "APPLICATION", "SCORES_INGEST"] as const)(
-      "creates a project key with %s when role selection is enabled",
+      "creates a project key with %s",
       async (role) => {
-        Object.assign(env, { API_KEY_PROJECT_ROLES_ENABLE: "true" });
         const { caller, projectId } = await createProjectCaller();
         const key = await caller.projectApiKeys.create({ projectId, role });
         const assignment = await prisma.roleAssignment.findFirstOrThrow({
@@ -224,66 +205,45 @@ describe("project API keys trpc", () => {
       },
     );
 
-    describe.each([{ enabled: "false" }, { enabled: "true" }])(
-      "role creation with exposure $enabled",
-      ({ enabled }) => {
-        beforeEach(() => {
-          Object.assign(env, {
-            API_KEY_PROJECT_ROLES_ENABLE: enabled,
-            API_KEY_ORG_ROLES_ENABLE: "true",
-          });
+    it.each([{}, { role: undefined }, { role: null }])(
+      "defaults %j to the legacy role",
+      async (input) => {
+        const { caller, projectId } = await createProjectCaller();
+        const key = await caller.projectApiKeys.create({
+          projectId,
+          ...input,
         });
-
-        it.each([{}, { role: undefined }, { role: null }])(
-          "defaults %j to the legacy role",
-          async (input) => {
-            const { caller, projectId } = await createProjectCaller();
-            const key = await caller.projectApiKeys.create({
-              projectId,
-              ...input,
-            });
-            expect(
-              await prisma.roleAssignment.findFirstOrThrow({
-                where: { apiKeyId: key.id },
-              }),
-            ).toMatchObject({
-              systemRole: "LEGACY_PROJECT_API_KEY",
-              projectId: projectId,
-            });
-          },
-        );
-
-        it("rejects explicit legacy, empty, invalid and disabled roles without creating keys", async () => {
-          const { caller, projectId } = await createProjectCaller();
-          const before = await prisma.apiKey.count({ where: { projectId } });
-          const rejectedRoles = [
-            "INGEST",
-            "LEGACY_PROJECT_API_KEY",
-            "LEGACY_ORGANIZATION_API_KEY",
-            "",
-            "OWNER",
-            "AI_GATEWAY",
-            "AI_GATEWAY_INFERENCE",
-            "invalid",
-          ];
-          if (enabled === "false")
-            rejectedRoles.push(
-              "ADMIN",
-              "VIEWER",
-              "APPLICATION",
-              "SCORES_INGEST",
-            );
-          for (const role of rejectedRoles) {
-            await expect(
-              caller.projectApiKeys.create({ projectId, role: role as never }),
-            ).rejects.toMatchObject({ code: "BAD_REQUEST" });
-          }
-          expect(await prisma.apiKey.count({ where: { projectId } })).toBe(
-            before,
-          );
+        expect(
+          await prisma.roleAssignment.findFirstOrThrow({
+            where: { apiKeyId: key.id },
+          }),
+        ).toMatchObject({
+          systemRole: "LEGACY_PROJECT_API_KEY",
+          projectId: projectId,
         });
       },
     );
+
+    it("rejects explicit legacy, empty and invalid roles without creating keys", async () => {
+      const { caller, projectId } = await createProjectCaller();
+      const before = await prisma.apiKey.count({ where: { projectId } });
+      const rejectedRoles = [
+        "INGEST",
+        "LEGACY_PROJECT_API_KEY",
+        "LEGACY_ORGANIZATION_API_KEY",
+        "",
+        "OWNER",
+        "AI_GATEWAY",
+        "AI_GATEWAY_INFERENCE",
+        "invalid",
+      ];
+      for (const role of rejectedRoles) {
+        await expect(
+          caller.projectApiKeys.create({ projectId, role: role as never }),
+        ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      }
+      expect(await prisma.apiKey.count({ where: { projectId } })).toBe(before);
+    });
   });
 
   describe("projectApiKeys.updateName", () => {
@@ -349,9 +309,7 @@ describe("project API keys trpc", () => {
       expect(assignment.projectId).toBe(projectId);
       expect(assignment.orgId).toBe(project.orgId);
 
-      await expect(
-        caller.projectApiKeys.delete({ projectId, id: key.id }),
-      ).resolves.toBe(true);
+      await caller.projectApiKeys.delete({ projectId, id: key.id });
 
       await expect(
         prisma.roleAssignment.count({

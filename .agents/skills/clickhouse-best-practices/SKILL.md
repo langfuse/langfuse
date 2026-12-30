@@ -51,8 +51,9 @@ Comprehensive guidance for ClickHouse covering schema design, query optimization
   `{CLICKHOUSE_CLUSTER_CLAUSE}` at every cluster-aware DDL position. Use
   `{CLICKHOUSE_REPLICATION_PREFIX}` only for engines that deliberately differ
   by mode; some tables intentionally stay non-replicated in both modes.
-- In new migrations, put literal `SETTINGS alter_sync = 2` on column and index metadata ALTERs for tables that can be replicated. Unclustered migration SQL can run against replicated tables. A later ALTER on the same table can reach a replica that still has the old schema, even across migration files or during rollback.
-- Use `mutations_sync = 2` when a later step needs a mutation to finish. Keep intentionally deferred index builds asynchronous.
+- In new migrations, put `SETTINGS alter_sync = {CLICKHOUSE_REPLICA_SYNC}` on column and index metadata ALTERs for tables that can be replicated. A later ALTER on the same table can reach a replica that still has the old schema, even across migration files or during rollback.
+- Use `mutations_sync = {CLICKHOUSE_REPLICA_SYNC}` when a later step needs a mutation to finish. Keep intentionally deferred index builds asynchronous.
+- `{CLICKHOUSE_REPLICA_SYNC}` renders `2` by default. `CLICKHOUSE_MIGRATION_REPLICA_SYNC=3` renders `3` (active replicas only) so an idle ClickHouse Cloud service in the warehouse cannot fail the migration with `UNFINISHED`. It is opt-in because on ReplicatedMergeTree before 26.9 `3` skips the wait. From migration 0064 on, the renderer rejects a literal `2` or `3`; older migrations keep theirs.
 - For shipped migrations, change historical SQL only for a verified fix. Check the rendered diff in both modes before updating a frozen checksum.
 - Never use `CREATE OR REPLACE VIEW` (nor `CREATE OR REPLACE TABLE` /
   `EXCHANGE TABLES`) in ClickHouse migrations. The atomic replace requires
@@ -96,7 +97,7 @@ Comprehensive guidance for ClickHouse covering schema design, query optimization
 - [ ] LowCardinality applied to appropriate string columns
 - [ ] Partition key cardinality bounded (100-1,000 values)
 - [ ] ReplacingMergeTree has version column if used
-- [ ] New column and index metadata ALTERs on replicated tables render `alter_sync = 2` in both modes. Dependent steps wait for any required mutations.
+- [ ] New column and index metadata ALTERs on replicated tables use `alter_sync = {CLICKHOUSE_REPLICA_SYNC}`. Dependent steps wait for required mutations with `mutations_sync = {CLICKHOUSE_REPLICA_SYNC}`.
 - [ ] Both renders pass `prepareMigrations.test.ts`. Any change to frozen SQL matches the verified fix.
 - [ ] No `CREATE OR REPLACE VIEW/TABLE` or `EXCHANGE TABLES` in migrations (breaks NFS/EFS self-hosting); plain views are redefined via `DROP VIEW IF EXISTS` + `CREATE VIEW` in the same file
 - [ ] Materialized views are never dropped and recreated while their source table takes inserts; SELECT changes go through `ALTER TABLE <mv> MODIFY QUERY` after the source and destination replicas have applied the required ALTERs

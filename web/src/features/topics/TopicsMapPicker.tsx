@@ -1,5 +1,6 @@
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { useMediaQuery } from "react-responsive";
+import { formatCompactRelativeTime } from "@/src/fns/formatting/formatCompactRelativeTime";
 import {
   estimatedTopicCostDescription,
   estimatedTopicCostLabel,
@@ -37,6 +38,7 @@ import {
   samplingLabel,
   topicDayLabel,
   topicFilterParts,
+  topicRuleFreshnessDetail,
   topicWindowLabel,
   type TopicAnalysisMap,
   type TopicDeleteTarget,
@@ -384,7 +386,7 @@ export function TopicsMapPicker({
               {hasPreviewPane && (
                 <div className="w-3/5 min-w-0 overflow-y-auto">
                   {/* At least as tall as a map preview with three top topics, so hovering between entries keeps the popover's height. Set inside the pane so short viewports still scroll it. */}
-                  <div className="min-h-89.5 p-4">
+                  <div className="min-h-97.25 p-4">
                     {shownRule && (
                       <RulePreview
                         key={shownRule.id}
@@ -695,6 +697,7 @@ function RulePreview({
   const results = usePreviewTopics(projectId, { kind: "rule", id: rule.id });
   const top = topTopicsOf(results, facetId);
   const hasMenu = Boolean(menuItems && menuItems.length > 0);
+  const { lastRefitAt } = rule;
   return (
     <div className="flex flex-col gap-4">
       <PreviewHeader
@@ -715,6 +718,23 @@ function RulePreview({
           ["Sample", samplingLabel(rule.sampling)],
           ...(rule.createdAt
             ? [["Since", topicDayLabel(rule.createdAt)] as [string, ReactNode]]
+            : []),
+          ...(lastRefitAt
+            ? [
+                [
+                  "Clusters processed",
+                  <Tooltip
+                    key="processed"
+                    label={topicRuleFreshnessDetail(rule, Date.now())}
+                  >
+                    {({ getTriggerProps }) => (
+                      <span {...getTriggerProps({ tabIndex: 0 })}>
+                        {formatCompactRelativeTime(new Date(lastRefitAt))}
+                      </span>
+                    )}
+                  </Tooltip>,
+                ] as [string, ReactNode],
+              ]
             : []),
           ...(costRow ? [costRow] : []),
         ]}
@@ -784,42 +804,42 @@ const CREATE_EXPLANATIONS: Record<
   map: {
     title: "New live map",
     summary:
-      "Groups the traces that match a filter into topics, and keeps sorting new traces into them as they arrive.",
+      "Groups matching traces into topics and keeps sorting new ones in.",
     points: [
       {
         icon: Layers,
-        text: `Builds the first map from existing summaries, plus up to ${TOPIC_SETUP_BACKFILL_LIMIT.toLocaleString("en-US")} newly summarized recent traces.`,
+        text: `Starts from existing summaries plus up to ${TOPIC_SETUP_BACKFILL_LIMIT.toLocaleString("en-US")} recent traces.`,
       },
       {
         icon: Radio,
-        text: "Analyzes new matching traces as they arrive, at the sampling rate you choose.",
+        text: "Analyzes new traces at your sampling rate.",
       },
       {
         icon: RefreshCw,
-        text: "Refits nightly, so new topics show up over time.",
+        text: "Refits nightly.",
       },
     ],
-    bestFor: "Watching production traffic over time.",
+    bestFor: "Production traffic over time.",
   },
   snapshot: {
     title: "New snapshot",
     summary:
-      "Groups the traces that match a filter in a past time window into topics, once.",
+      "Groups matching traces from a past time window into topics, once.",
     points: [
       {
         icon: CalendarRange,
-        text: "Covers the time window you pick.",
+        text: "Covers the window you pick.",
       },
       {
         icon: Sparkles,
-        text: "Can summarize more traces first for a fuller picture.",
+        text: "Can summarize more traces first.",
       },
       {
         icon: Camera,
-        text: "Runs once. A snapshot doesn’t change afterwards.",
+        text: "Runs once, then never changes.",
       },
     ],
-    bestFor: "One-off investigations, such as after a release or an incident.",
+    bestFor: "One-off checks after a release or incident.",
   },
 };
 

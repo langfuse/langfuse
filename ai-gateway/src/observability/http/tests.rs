@@ -1,4 +1,5 @@
 use super::*;
+use crate::observability::request::Summary;
 use crate::{
     config::RequestLimits,
     inference::InferenceService,
@@ -911,32 +912,33 @@ fn mcp_request() -> HttpRequest<Body> {
         .unwrap()
 }
 
-fn mcp_resolve_response(upstream_url: &str) -> Response {
+fn mcp_resolve_payload(upstream_url: &str) -> Value {
+    serde_json::json!({
+        "version": 1,
+        "server": {
+            "type": "remote",
+            "id": "mcp-srv-1",
+            "name": "docs",
+            "url": upstream_url,
+            "auth_type": "none",
+            "disabled_capabilities": [],
+        },
+        "tool_policies": [{ "includes": ["*"], "excludes": [] }],
+        "attribution": {
+            "organization_id": "org-1",
+            "project_id": "proj-1",
+            "key_id": "key-1",
+            "user_groups": [],
+        },
+        "ingestion_mode": "none",
+        "ingestion": null,
+    })
+}
+
+fn json_response(payload: &Value) -> Response {
     Response::builder()
         .header("content-type", "application/json")
-        .body(Body::from(
-            serde_json::json!({
-                "version": 1,
-                "server": {
-                    "type": "remote",
-                    "id": "mcp-srv-1",
-                    "name": "docs",
-                    "url": upstream_url,
-                    "auth_type": "none",
-                    "disabled_capabilities": [],
-                },
-                "tool_policies": [{ "includes": ["*"], "excludes": [] }],
-                "attribution": {
-                    "organization_id": "org-1",
-                    "project_id": "proj-1",
-                    "key_id": "key-1",
-                    "user_groups": [],
-                },
-                "ingestion_mode": "none",
-                "ingestion": null,
-            })
-            .to_string(),
-        ))
+        .body(Body::from(payload.to_string()))
         .unwrap()
 }
 
@@ -971,6 +973,34 @@ async fn start_mcp_test_upstream() -> FakeServer {
     .await
 }
 
+/// The gateway accepts requests only while the returned server future is alive.
+async fn start_mcp_gateway(service: InferenceService) -> (Router, impl Future) {
+    let lifecycle = GatewayLifecycleState::default();
+    let router = crate::http::router(Some(service), lifecycle.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut serving = Box::pin(crate::server::serve(
+        listener,
+        router.clone(),
+        lifecycle,
+        std::future::pending(),
+        Duration::from_secs(1),
+    ));
+    assert!(futures_util::poll!(serving.as_mut()).is_pending());
+    (router, serving)
+}
+
+async fn observe_mcp_request(router: Router) -> (StatusCode, Summary) {
+    let observation = RequestObservation::default();
+    let mut request = mcp_request();
+    request.extensions_mut().insert(observation.clone());
+    let response = router.oneshot(request).await.unwrap();
+    let status = response.status();
+    axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap();
+    (status, observation.summary())
+}
+
 async fn assert_mcp_case(
     upstream_url: &str,
     target_url: &str,
@@ -982,7 +1012,7 @@ async fn assert_mcp_case(
     let web_url = target_url.to_owned();
     let web = FakeServer::start(move |_| {
         let web_url = web_url.clone();
-        async move { mcp_resolve_response(&web_url) }
+        async move { json_response(&mcp_resolve_payload(&web_url)) }
     })
     .await;
     let service = InferenceService::for_test(
@@ -994,18 +1024,8 @@ async fn assert_mcp_case(
         ..RequestLimits::default()
     });
     let recording = Recording::start();
-    let lifecycle = GatewayLifecycleState::default();
-    let raw_router = crate::http::router(Some(service), lifecycle.clone());
+    let (raw_router, _serving) = start_mcp_gateway(service).await;
     let app = instrument(raw_router.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let mut serving = Box::pin(crate::server::serve(
-        listener,
-        app.clone(),
-        lifecycle,
-        std::future::pending(),
-        Duration::from_secs(1),
-    ));
-    assert!(futures_util::poll!(serving.as_mut()).is_pending());
 
     let response = app.oneshot(mcp_request()).await.unwrap();
     assert_eq!(response.status().as_u16(), expected_status, "{target_url}");
@@ -1031,16 +1051,10 @@ async fn assert_mcp_case(
         ),
     }
 
-    let observation = RequestObservation::default();
-    let mut req = mcp_request();
-    req.extensions_mut().insert(observation.clone());
-    let response = raw_router.oneshot(req).await.unwrap();
-    assert_eq!(response.status().as_u16(), expected_status, "{target_url}");
-    axum::body::to_bytes(response.into_body(), 4096)
-        .await
-        .unwrap();
+    let (status, summary) = observe_mcp_request(raw_router).await;
+    assert_eq!(status.as_u16(), expected_status, "{target_url}");
     assert_eq!(
-        observation.summary().provider_headers.is_some(),
+        summary.provider_headers.is_some(),
         expect_provider_wait,
         "provider_headers for {target_url}"
     );
@@ -1097,5 +1111,41 @@ async fn mcp_responses_record_error_origin_and_provider_wait() {
             expect_provider_wait,
         )
         .await;
+    }
+}
+
+#[tokio::test]
+async fn mcp_overhead_excludes_the_login_provider_wait_reported_by_web() {
+    let upstream = start_mcp_test_upstream().await;
+    let target_url = format!("{}/ok", upstream.url);
+    // Web omits the field when it called no login provider, and before it reports waits.
+    for (reported_ms, expected_wait) in [
+        (None, Duration::ZERO),
+        (Some(600), Duration::from_millis(600)),
+    ] {
+        let target_url = target_url.clone();
+        let web = FakeServer::start(move |_| {
+            let mut response = mcp_resolve_payload(&target_url);
+            if let Some(wait) = reported_ms {
+                response["login_provider_wait_ms"] = Value::from(wait);
+            }
+            async move { json_response(&response) }
+        })
+        .await;
+        let service = InferenceService::for_test(
+            web.control_plane(),
+            ProviderTransport::for_test(upstream.url.clone(), ProviderLimits::default()),
+        );
+        let (router, _serving) = start_mcp_gateway(service).await;
+        let (status, summary) = observe_mcp_request(router).await;
+        assert_eq!(status, StatusCode::OK);
+
+        let own_work = Duration::from_millis(5);
+        let elapsed = own_work
+            + summary.request_body.unwrap()
+            + summary.provider_headers.unwrap()
+            + expected_wait;
+        assert_eq!(summary.overhead(elapsed), Some(own_work));
+        assert_eq!(summary.overhead(expected_wait), Some(Duration::ZERO));
     }
 }

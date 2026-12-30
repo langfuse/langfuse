@@ -4,6 +4,10 @@
 
 - Lint policy lives in `Cargo.toml` (`[lints]`) and `clippy.toml`; verify with
   `pnpm --filter ai-gateway run lint`.
+- CI runs clippy and tests with `--features fips` hourly on `main` and on release
+  tags, not on PRs. When touching `fips`-gated code, run both locally:
+  `cargo clippy --locked --all-targets --features fips -- -D warnings` and
+  `cargo test --locked --features fips`.
 - Suppress a lint only with `#[expect(lint, reason = "...")]` on the narrowest
   item. `#[allow]` is denied.
 - Production code must not panic: no `unwrap`, `expect`, `panic!`, `todo!`, or

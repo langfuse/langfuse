@@ -3,7 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
 import { useLogViewDownload } from "./useLogViewDownload";
-import { type ObservationIOData } from "./useLogViewAllObservationsIO";
+import {
+  type LoadAllObservationIOResult,
+  type ObservationIOData,
+} from "./useLogViewAllObservationsIO";
 
 const { toastCustom, toastWarning, toastError, reportError } = vi.hoisted(
   () => ({
@@ -43,7 +46,7 @@ const observations: ObservationIOData[] = [
 function renderDownloadHook(overrides?: {
   isCacheOnly?: boolean;
   allObservationsData?: ObservationIOData[] | null;
-  loadAllData?: () => Promise<ObservationIOData[]>;
+  loadAllData?: () => Promise<LoadAllObservationIOResult>;
 }) {
   return renderHook(
     () =>
@@ -55,7 +58,9 @@ function renderDownloadHook(overrides?: {
             : observations,
         isLoadingAllData: false,
         failedObservationIds: [],
-        loadAllData: overrides?.loadAllData ?? (async () => observations),
+        loadAllData:
+          overrides?.loadAllData ??
+          (async () => ({ data: observations, failedObservationIds: [] })),
         buildDataFromCache: () => observations,
       }),
     { wrapper: ClipboardProvider },
@@ -128,5 +133,22 @@ describe("useLogViewDownload", () => {
     expect(reportError).toHaveBeenCalledWith(loadError, { area: "trace-log" });
     expect(toastCustom).not.toHaveBeenCalled();
     expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("warns on the first copy when loadAllData returns partial failures", async () => {
+    const { result } = renderDownloadHook({
+      allObservationsData: null,
+      loadAllData: vi.fn().mockResolvedValue({
+        data: observations,
+        failedObservationIds: ["obs-missing"],
+      }),
+    });
+
+    await act(async () => {
+      await result.current.handleCopyJson();
+    });
+
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(toastWarning).toHaveBeenCalledTimes(1);
   });
 });

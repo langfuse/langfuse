@@ -46,7 +46,7 @@ export const BlobStorageExportActions = ({
         if (confirm(runNow.confirmMessage)) runNow.onClick();
       }}
     >
-      Run Now
+      Run now
     </Button>
     <Button
       variant="ghost"

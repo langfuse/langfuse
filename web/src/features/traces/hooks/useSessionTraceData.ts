@@ -55,5 +55,10 @@ export function useSessionTraceData({
     rawIsNotFound ||
     (isFetching && sessionKey !== null && notFoundSessionKey === sessionKey);
 
-  return { ...query, data, isNotFound };
+  const isUnauthorized =
+    enabled &&
+    sessionKey !== null &&
+    query.error?.data?.code === "UNAUTHORIZED";
+
+  return { ...query, data, isNotFound, isUnauthorized };
 }

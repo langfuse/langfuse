@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { EvalTemplateSourceCodeLanguage } from "@langfuse/shared";
 
+import { useCanViewSessionEvals } from "@/src/features/evals/sessionEvalsAccess";
 import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import {
   type CodeEvalSourceCodeLanguage,
@@ -30,16 +31,19 @@ async function getCodeEvalValidationResult({
   sourceCode,
   sourceCodeLanguage,
   traceEvalsAvailable,
+  sessionEvalsAvailable,
 }: {
   sourceCode: string;
   sourceCodeLanguage: CodeEvalSourceCodeLanguage;
   traceEvalsAvailable: boolean;
+  sessionEvalsAvailable: boolean;
 }): Promise<CodeEvalValidationResult> {
   try {
     return await validateCodeEvalSourceWithLanguage({
       source: sourceCode,
       sourceCodeLanguage,
       traceEvalsAvailable,
+      sessionEvalsAvailable,
     });
   } catch (error) {
     return {
@@ -67,6 +71,7 @@ export function useCodeEvalSourceValidation({
   sourceCodeLanguage,
 }: UseCodeEvalSourceValidationParams) {
   const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
+  const sessionEvalsAvailable = useCanViewSessionEvals(projectId);
   const [validationResult, setValidationResult] =
     useState<CodeEvalValidationResult | null>(null);
   const [isPending, setIsPending] = useState(false);
@@ -87,13 +92,19 @@ export function useCodeEvalSourceValidation({
         sourceCode: nextSourceCode,
         sourceCodeLanguage: nextSourceCodeLanguage,
         traceEvalsAvailable,
+        sessionEvalsAvailable,
       });
       setValidationResult(result);
       setIsPending(false);
 
       return !result.hasErrors;
     },
-    [sourceCode, sourceCodeLanguage, traceEvalsAvailable],
+    [
+      sessionEvalsAvailable,
+      sourceCode,
+      sourceCodeLanguage,
+      traceEvalsAvailable,
+    ],
   );
 
   useEffect(() => {
@@ -110,6 +121,7 @@ export function useCodeEvalSourceValidation({
         sourceCode,
         sourceCodeLanguage,
         traceEvalsAvailable,
+        sessionEvalsAvailable,
       })
         .then((result) => {
           if (!isActive) return;
@@ -124,7 +136,14 @@ export function useCodeEvalSourceValidation({
       isActive = false;
       clearTimeout(timeout);
     };
-  }, [enabled, reset, sourceCode, sourceCodeLanguage, traceEvalsAvailable]);
+  }, [
+    enabled,
+    reset,
+    sessionEvalsAvailable,
+    sourceCode,
+    sourceCodeLanguage,
+    traceEvalsAvailable,
+  ]);
 
   return {
     isValid: Boolean(validationResult) && !validationResult?.hasErrors,

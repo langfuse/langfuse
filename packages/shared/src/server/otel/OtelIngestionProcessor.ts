@@ -33,7 +33,7 @@ import {
 } from "../";
 import { LangfuseInternalTraceEnvironment } from "../llm/types";
 
-import { LangfuseOtelSpanAttributes } from "./attributes";
+import { LangfuseOtelSpanAttributes, traceCompatPublicKey } from "./attributes";
 import {
   isClaudeManagedAgentSessionCreation,
   isClaudePlatformRequestSpan,
@@ -1273,7 +1273,7 @@ export class OtelIngestionProcessor {
   ): boolean | undefined {
     const value =
       attributes?.[LangfuseOtelSpanAttributes.TRACE_PUBLIC] ??
-      attributes?.["langfuse.public"];
+      attributes?.[traceCompatPublicKey];
 
     if (value == null) return;
     return value === true || value === "true";

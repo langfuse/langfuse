@@ -5,7 +5,7 @@ import {
   pickedTopicId,
 } from "./topic-trace-filters";
 import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, Sparkles } from "@langfuse/icons";
+import { ChevronLeft } from "@langfuse/icons";
 import {
   keepPreviousData,
   useQuery,
@@ -41,6 +41,7 @@ import {
   topicFacetHref,
 } from "./facet-page/TopicFacetPage";
 import { TopicFacetBackfillProgress } from "./TopicFacetBackfillProgress";
+import { TopicFacetUpdateButton } from "./TopicFacetUpdateButton";
 import { useTopicFacetUpdates } from "./useTopicFacetUpdates";
 import { TopicsMobileControls } from "./TopicsMobileControls";
 import { resolveTopicFacetId } from "./topic-facet-selection";
@@ -50,7 +51,6 @@ import {
   TopicsResultsViewSelect,
   useTopicsResultsView,
 } from "./TopicsResultsViewSelect";
-import { Button } from "@/src/components/design-system/Button/Button";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { useTopicSettings } from "./useTopicSettings";
 import { ConfigureTopicsDialogController } from "./ConfigureTopicsDialogController";
@@ -334,6 +334,12 @@ function TopicsWorkspaceContent({
     true,
   );
   const [tracePanel, setTracePanel] = useState<HTMLElement | null>(null);
+  const [peekBannerSlot, setPeekBannerSlot] = useState<HTMLElement | null>(
+    null,
+  );
+  const [peekWidthTarget, setPeekWidthTarget] = useState<HTMLElement | null>(
+    null,
+  );
   const peekNavigation = usePeekNavigation({
     tableName: "topics-traces",
     isV4: true,
@@ -577,13 +583,20 @@ function TopicsWorkspaceContent({
       return { groups: [], unassigned: undefined };
     const { topics } = prepareTopicDisplay(groupFacet, "treemap");
     return {
-      groups: prepareTopicGroups(groupFacet, topics),
+      // The groups menu takes the colors of the view it sits over.
+      groups: prepareTopicGroups(
+        groupFacet,
+        topics,
+        resultsView === "scatter" ? "scatter" : "treemap",
+      ),
       unassigned: topics.find((topic) => topic.id === UNASSIGNED_TOPIC_ID),
     };
-  }, [groupFacet]);
-  const groupView = useTopicGroupView({
+  }, [groupFacet, resultsView]);
+  const { hiddenGroupIdsOf, ...groupView } = useTopicGroupView({
     projectId,
-    viewKey: `${analysisId ?? selectedRule?.id ?? "default"}:${selectedFacetId ?? ""}`,
+    mapKey: analysisId ?? selectedRule?.id ?? "default",
+    facetId: selectedFacetId ?? "",
+    view: resultsView,
     groups: facetGroups.groups,
   });
   const groupKind = (groupId: string) =>
@@ -658,12 +671,6 @@ function TopicsWorkspaceContent({
       : undefined;
   const hasStoredSummaries = Boolean(results.data?.hasStoredSummaries);
   const shownFacets = shownResults.data?.facets ?? [];
-  const facetKind = (facetId: string) => {
-    const stored = facets.data?.find((facet) => facet.id === facetId);
-    if (!stored) return "";
-    const version = Math.max(0, ...stored.versions.map((v) => v.version));
-    return stored.isBuiltIn ? "built-in" : `custom, v${version}`;
-  };
   const newFacetHref = `${topicFacetHref(projectId, NEW_TOPIC_FACET_ID)}${selectedRule ? `?rule=${selectedRule.id}` : ""}`;
   const hasCurrentMap = analysisId
     ? analysisResults.data?.execution.status === "completed"
@@ -729,6 +736,8 @@ function TopicsWorkspaceContent({
   const workspace = (
     <TopicSliceDialogController
       projectId={projectId}
+      settings={modelSettings.stored}
+      settingsError={modelSettings.configure.error}
       facets={facets.data ?? []}
       mapDisabledReason={mapLimitReason}
       onAnalysisStarted={(executionId) =>
@@ -748,9 +757,6 @@ function TopicsWorkspaceContent({
     >
       {({ openSliceDialog }) => {
         const headerFacetId = resolveTopicFacetId(shownFacets, selectedFacetId);
-        const storedFacet = facets.data?.find(
-          (facet) => facet.id === headerFacetId,
-        );
         const hasStrip =
           (!showOnboarding && selectedRule !== undefined) ||
           selectedAnalysis !== undefined;
@@ -765,9 +771,13 @@ function TopicsWorkspaceContent({
             Unassigned
           </label>
         );
-        // Grouped facets move the Unassigned switch into the groups menu; the handheld list is never grouped.
+        // Grouped facets move the Unassigned switch into the groups menu; the handheld list is never grouped,
+        // and the Sankey picks its grouping across facets itself.
         const viewOptions =
-          facetGroups.groups.length > 0 && groupFacet && !isHandheld ? (
+          facetGroups.groups.length > 0 &&
+          groupFacet &&
+          !isHandheld &&
+          resultsView !== "sankey" ? (
             <TopicGroupsMenu
               groups={facetGroups.groups}
               total={groupFacet.counts.total}
@@ -780,53 +790,35 @@ function TopicsWorkspaceContent({
           );
         const viewControls = (
           <>
+            {/* Handheld results pick their visualization from their own Visualize tab. */}
+            {!isHandheld && (
+              <span className="text-muted-foreground flex shrink-0 items-center gap-2 text-sm whitespace-nowrap">
+                Visualize as
+                <TopicsResultsViewSelect
+                  value={resultsView}
+                  onValueChange={setResultsView}
+                />
+              </span>
+            )}
             {headerFacetId && (
-              <span className="text-muted-foreground flex shrink-0 items-center gap-2.5 text-sm whitespace-nowrap">
+              <span
+                className={cn(
+                  "text-muted-foreground flex shrink-0 items-center gap-2.5 text-sm whitespace-nowrap",
+                  !isHandheld && "pl-3",
+                )}
+              >
                 Analyze
                 <TopicsFacetTabs
                   facets={shownFacets}
                   selectedFacet={headerFacetId}
                   onSelectFacet={traceFilters.selectFacet}
-                  activeMenu={
-                    storedFacet
-                      ? {
-                          kind: facetKind(storedFacet.id),
-                          items: [
-                            {
-                              type: "item",
-                              id: "open",
-                              title: storedFacet.isBuiltIn
-                                ? "View facet and label display"
-                                : "Edit facet",
-                              onClick: () => {
-                                router
-                                  .push(
-                                    topicFacetHref(projectId, storedFacet.id),
-                                  )
-                                  .catch(() => undefined);
-                              },
-                            },
-                            ...(storedFacet.isBuiltIn && canWrite
-                              ? [
-                                  {
-                                    type: "item" as const,
-                                    id: "duplicate",
-                                    title: "Duplicate to customize",
-                                    onClick: () => {
-                                      router
-                                        .push(
-                                          `${topicFacetHref(projectId, NEW_TOPIC_FACET_ID)}?from=${storedFacet.id}${selectedRule ? `&rule=${selectedRule.id}` : ""}`,
-                                        )
-                                        .catch(() => undefined);
-                                    },
-                                  },
-                                ]
-                              : []),
-                          ],
-                        }
+                  // The Sankey shows every facet at once and picks its columns itself.
+                  inactiveReason={
+                    resultsView === "sankey"
+                      ? "The Sankey shows all facets. Pick its columns under Facets."
                       : undefined
                   }
-                  onNewFacet={
+                  onAddFacet={
                     canWrite
                       ? () => {
                           router.push(newFacetHref).catch(() => undefined);
@@ -840,29 +832,15 @@ function TopicsWorkspaceContent({
                     now={Date.now()}
                   />
                 )}
-                {canWrite && facetUpdates.offerLabel && (
-                  <Button
+                {canWrite && facetUpdates.offeredFacets.length > 0 && (
+                  <TopicFacetUpdateButton
                     ref={facetUpdates.offerRef}
-                    text={facetUpdates.offerLabel}
-                    icon={Sparkles}
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      openSliceDialog({ kind: "facet-update" });
-                      facetUpdates.recordDialogOpen();
-                    }}
+                    facetNames={facetUpdates.offeredFacets}
+                    updating={facetUpdates.updating}
+                    error={facetUpdates.updateError}
+                    onUpdate={facetUpdates.update}
                   />
                 )}
-              </span>
-            )}
-            {/* Handheld results pick their visualization from their own Visualize tab. */}
-            {!isHandheld && (
-              <span className="text-muted-foreground flex shrink-0 items-center gap-2 text-sm whitespace-nowrap">
-                Visualize as
-                <TopicsResultsViewSelect
-                  value={resultsView}
-                  onValueChange={setResultsView}
-                />
               </span>
             )}
           </>
@@ -1113,7 +1091,14 @@ function TopicsWorkspaceContent({
                     {...peekNavigation}
                     itemType="TRACE"
                     projectId={projectId}
-                    defaultWidthTarget={tracePanel}
+                    banner={
+                      <div ref={setPeekBannerSlot} className="shrink-0" />
+                    }
+                    // A click on another topic swaps the trace instead of closing the peek first.
+                    peekEventOptions={{
+                      ignoredSelectors: ["[data-topic-peek-source]"],
+                    }}
+                    defaultWidthTarget={peekWidthTarget ?? tracePanel}
                     // v2 drops widths saved before the peek matched the list, so it opens beside the map.
                     widthStorageKey="topicsPeekViewWidthFraction-v2"
                   />
@@ -1169,13 +1154,20 @@ function TopicsWorkspaceContent({
                               !shownResults.error,
                           }}
                           tracePanelRef={setTracePanel}
+                          peekHost={{
+                            bannerSlot: peekBannerSlot,
+                            widthTargetRef: setPeekWidthTarget,
+                          }}
                           // Grouped views keep Unassigned on the map or in the rail, so its traces stay listed; handheld is never grouped.
-                          // Ungrouped from the groups menu, the menu's Unassigned row still decides.
+                          // Ungrouped from the groups menu, the menu's Unassigned row still decides. The Sankey follows the toolbar switch.
                           showUnassigned={
-                            facetGroups.groups.length > 0 && !isHandheld
+                            facetGroups.groups.length > 0 &&
+                            !isHandheld &&
+                            resultsView !== "sankey"
                               ? groupView.grouped || groupView.showUnassigned
                               : showUnassigned
                           }
+                          hiddenGroupIdsOf={hiddenGroupIdsOf}
                           groupControls={
                             facetGroups.groups.length > 0 && groupView.grouped
                               ? groupControls

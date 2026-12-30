@@ -2,12 +2,17 @@ import {
   EvalTargetObject,
   EvalTemplateTypeEnum,
   findUnreadableVariables,
+  isTranscriptTargetObject,
   validateEvaluatorFiltersForTarget,
   type FilterState,
 } from "@langfuse/shared";
 import isEqual from "lodash/isEqual";
 import { createStore } from "zustand/vanilla";
 
+import {
+  RULE_IDLE_SECONDS_MIN,
+  RULE_IDLE_TIME,
+} from "@/src/features/evals/v2/constants/ruleIdleTime";
 import { TRACE_EVAL_HIDDEN_FILTER_COLUMNS } from "@/src/features/evals/v2/constants/traceEvalHiddenFilterColumns";
 import type {
   RuleDraft,
@@ -48,13 +53,16 @@ export function createRuleSetupStore(
     initialDraft,
     selectedObservation: null,
     targetObject: targetSetup.targetObject,
+    idleSeconds: null,
     actions: {
       setName: (name) => set({ name }),
       setFilter: (filter) => set({ filter }),
       setSampling: (sampling) => set({ sampling }),
+      setIdleSeconds: (idleSeconds) => set({ idleSeconds }),
       setTargetObject: (targetObject) =>
         set((state) => ({
           targetObject,
+          idleSeconds: null,
           filter:
             defaultFilterFor &&
             isEqual(state.filter, defaultFilterFor(state.targetObject))
@@ -90,7 +98,8 @@ export function createRuleSetupStore(
   }));
 }
 
-export function isRuleDraftDirty(
+/** Whether the rule itself changed; the idle time is a project setting. */
+export function hasRuleChanges(
   state: ReturnType<RuleSetupStore["getState"]>,
 ): boolean {
   return (
@@ -101,6 +110,27 @@ export function isRuleDraftDirty(
       assignments: state.assignments,
     }) !== JSON.stringify(state.initialDraft)
   );
+}
+
+export function isRuleDraftDirty(
+  state: ReturnType<RuleSetupStore["getState"]>,
+): boolean {
+  return hasRuleChanges(state) || state.idleSeconds !== null;
+}
+
+/** Why the edited idle time cannot be saved, or null when it can. */
+export function findIdleTimeError({
+  targetObject,
+  idleSeconds,
+}: Pick<RuleSetupStoreState, "targetObject" | "idleSeconds">): string | null {
+  if (!idleSeconds || !isTranscriptTargetObject(targetObject)) return null;
+  const { maxSeconds } = RULE_IDLE_TIME[targetObject];
+  const seconds = Number(idleSeconds);
+  return Number.isInteger(seconds) &&
+    seconds >= RULE_IDLE_SECONDS_MIN &&
+    seconds <= maxSeconds
+    ? null
+    : `Set the idle time between ${RULE_IDLE_SECONDS_MIN} and ${maxSeconds.toLocaleString("en-US")} seconds.`;
 }
 
 /**

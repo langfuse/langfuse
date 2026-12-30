@@ -66,13 +66,12 @@ export function buildTopicSummaryRequest(
             ? z.object({
                 notes: notesField,
                 ...summarySchema.shape,
+                // Null, not "": Gemini's responseSchema rejects empty enum values.
                 label: z
-                  .enum([categories[0], ...categories.slice(1), ""] as [
-                    string,
-                    ...string[],
-                  ])
+                  .enum(categories)
+                  .nullable()
                   .describe(
-                    "Exact category label when status is applicable; empty string otherwise.",
+                    "Exact category label when status is applicable; null otherwise.",
                   ),
               })
             : z.object({
@@ -102,7 +101,7 @@ export function buildTopicSummaryRequest(
   const customFacets = facetBlock(false);
   // Only requests with a labeled facet get the label rule, so others keep the same prompt.
   const labelRule = facets.some(({ facet }) => facet.outputDefinition?.labels)
-    ? `\n\nA facet with <labels> also needs one label: set label to exactly one listed label when its status is applicable, and to "" otherwise. Write its summary without repeating the label.`
+    ? `\n\nA facet with <labels> also needs one label: set label to exactly one listed label when its status is applicable, and to null otherwise. Write its summary without repeating the label.`
     : "";
   // Without these rules, a whole-run facet such as Intent narrows to the end of the run.
   const system: TopicPromptPart[] = [
@@ -136,7 +135,7 @@ export function topicSummaryOutputError(
   output: {
     summary: string;
     status: "applicable" | "not_applicable" | "insufficient_input";
-    label?: string;
+    label?: string | null;
   },
   allowedLabels?: readonly string[],
 ): string | undefined {

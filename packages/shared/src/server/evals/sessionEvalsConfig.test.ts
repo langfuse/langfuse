@@ -24,4 +24,20 @@ describe("session evals project allowlist", () => {
       expect(isSessionEvalsProjectEnabled(projectId)).toBe(expected);
     },
   );
+
+  it.each([
+    { region: "EU", allowlist: "project-a", expected: true },
+    { region: "EU", allowlist: " , ", expected: false },
+    { region: undefined, allowlist: "project-a", expected: false },
+  ])(
+    "region $region, allowlist '$allowlist' has projects → $expected",
+    async ({ region, allowlist, expected }) => {
+      vi.stubEnv("DOCKER_BUILD", undefined);
+      vi.stubEnv("NEXT_PUBLIC_LANGFUSE_CLOUD_REGION", region);
+      vi.stubEnv("LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS", allowlist);
+      const { hasSessionEvalsProjects } =
+        await import("./sessionEvalsConfig.js");
+      expect(hasSessionEvalsProjects()).toBe(expected);
+    },
+  );
 });

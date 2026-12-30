@@ -1,5 +1,5 @@
 import { render } from "@react-email/render";
-import { createMailTransport } from "../transport";
+import { createMailTransport, getEmailSender } from "../transport";
 
 import { FeatureEnablementRequestTemplate } from "./FeatureEnablementRequestEmailTemplate";
 import { logger } from "../../../logger";
@@ -83,12 +83,11 @@ export const sendFeatureEnablementRequestEmail = async ({
 
         const info = await mailer.sendMail({
           to: receiverEmail,
-          from: `Langfuse <${emailFromAddress}>`,
+          from: getEmailSender(emailFromAddress),
           replyTo: requesterEmail || undefined,
           subject: `${requesterName} asked you to ${actionVerb} ${featureName} for "${orgName}" on Langfuse`,
           html,
         });
-        // SES sends no per-recipient lists; SMTP lists refused recipients.
         return (info.rejected?.length ?? 0) === 0;
       } catch (error) {
         logger.error(error);

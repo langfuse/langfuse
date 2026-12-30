@@ -1,11 +1,11 @@
 import { ZodError } from "zod";
 import { isDecryptionError } from "@langfuse/shared/src/server/ee/encryption/errors";
 import {
-  createTraceTranscriptStorage,
+  createTranscriptStorage,
   logger,
   recordIncrement,
   type TopicsTraceEventType,
-  type TraceTranscriptData,
+  type TranscriptData,
 } from "@langfuse/shared/src/server";
 import {
   getTopicsModels,
@@ -37,7 +37,7 @@ import {
   type TopicsFailedStage,
 } from "./summarizeAssembledTrace";
 
-const inputStorage = createTraceTranscriptStorage();
+const inputStorage = createTranscriptStorage();
 
 export type TopicsTraceOutcome =
   | { outcome: "disabled" | "stale" | "summarized" }
@@ -145,7 +145,7 @@ function pendingFacetIds(facets: TopicFacet[], rows: TopicSummary[]): string[] {
 /** Unreadable objects are retried; a stored object that does not parse or decrypt never will. */
 async function readInputs(
   event: TopicsTraceEventType,
-): Promise<TraceTranscriptData | null> {
+): Promise<TranscriptData | null> {
   try {
     return await inputStorage.get(event.transcriptS3Path);
   } catch (error) {

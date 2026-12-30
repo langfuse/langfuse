@@ -424,7 +424,7 @@ export function TimeRangePicker({
                       handleOpenChange(false);
                     }}
                   >
-                    <span className="bg-muted h-5 w-10 rounded px-1.5 text-center text-xs leading-5">
+                    <span className="bg-muted h-5 w-10 rounded-xs px-1.5 text-center text-xs leading-5">
                       {setting.abbreviation}
                     </span>
                     <span>{setting.label}</span>
@@ -442,7 +442,7 @@ export function TimeRangePicker({
                   setTab("calendar");
                 }}
               >
-                <span className="bg-muted flex h-5 w-10 items-center justify-center rounded px-1.5 text-center text-xs">
+                <span className="bg-muted flex h-5 w-10 items-center justify-center rounded-xs px-1.5 text-center text-xs">
                   <CalendarIcon size="sm" />
                 </span>
                 <span>Select from calendar</span>

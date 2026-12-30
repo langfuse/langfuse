@@ -286,7 +286,9 @@ export function useSSEDashboardQuery(
     // An errored re-run must not keep stale success rows behind the error
     // state (keep-previous-data applies to in-flight/success only).
     data: query.isError ? undefined : query.data,
-    progress: query.isError ? null : progress,
+    // A failed stream keeps its last progress event for a chart that is
+    // still waiting on another query.
+    progress,
     isLoading: query.isLoading,
     isSuccess: query.isSuccess,
     isError: query.isError,

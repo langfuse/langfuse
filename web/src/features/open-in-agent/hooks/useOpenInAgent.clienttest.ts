@@ -1,4 +1,4 @@
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 
 vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
   usePostHogClientCapture: () => vi.fn(),
@@ -17,7 +17,9 @@ describe("useOpenInAgent", () => {
     });
     const { result } = renderHook(() => useOpenInAgent("project-a", "setup"));
 
-    result.current.openInTool("cursor", "cursor://anysphere.cursor-deeplink");
+    act(() => {
+      result.current.openInTool("cursor", "cursor://anysphere.cursor-deeplink");
+    });
 
     expect(storedAtOpen).toBe(JSON.stringify("cursor"));
   });

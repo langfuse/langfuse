@@ -37,6 +37,7 @@ import { z } from "zod";
 import { useEffect, useMemo, useState, memo, Suspense, lazy } from "react";
 import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
 import { FilterBuilderEditor } from "@/src/components/design-system/FilterBuilderEditor/FilterBuilderEditor";
+import { filterMatchesColumn } from "@/src/components/design-system/ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
 import { FormError } from "@/src/components/design-system/FormError/FormError";
 import {
   createFieldError,
@@ -1222,14 +1223,12 @@ export const InnerEvaluatorForm = (props: {
                     for (const filter of filters) {
                       const column =
                         columns.find(
-                          ({ id, type }) =>
-                            type === filter.type && id === filter.column,
+                          (column) =>
+                            filterMatchesColumn(column, filter) &&
+                            column.id === filter.column,
                         ) ??
-                        columns.find(
-                          ({ name, aliases, type }) =>
-                            type === filter.type &&
-                            (name === filter.column ||
-                              aliases?.includes(filter.column)),
+                        columns.find((column) =>
+                          filterMatchesColumn(column, filter),
                         );
                       if (column) {
                         visibleFilters.push({ ...filter, column: column.name });

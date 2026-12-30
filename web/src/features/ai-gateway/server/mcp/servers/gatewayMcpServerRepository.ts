@@ -276,6 +276,26 @@ export class GatewayMcpServerRepository {
     });
   }
 
+  /** Serializes server creation per organization, since no unique index ignores case. */
+  async lockOrganizationForCreate(
+    organizationId: string,
+    tx: Prisma.TransactionClient,
+  ) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`gateway_mcp_server:${organizationId}`}))`;
+  }
+
+  async hasServerNamedIgnoringCase(
+    params: { organizationId: string; name: string },
+    tx: Prisma.TransactionClient,
+  ) {
+    const servers = await tx.gatewayMcpServer.findMany({
+      where: { organizationId: params.organizationId },
+      select: { name: true },
+    });
+    const lowerName = params.name.toLowerCase();
+    return servers.some(({ name }) => name.toLowerCase() === lowerName);
+  }
+
   async countByOrganization(
     organizationId: string,
     db: PrismaClient | Prisma.TransactionClient = this.prisma,

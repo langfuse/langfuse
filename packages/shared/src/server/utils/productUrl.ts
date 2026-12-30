@@ -240,6 +240,14 @@ export const buildIntegrationSettingsUrl = (params: {
     }),
   );
 
+export const buildOrganizationSettingsUrl = (params: {
+  orgId: string;
+  page: "audit-log-export";
+}) =>
+  buildProductUrl(
+    `/organization/${encodeURIComponent(params.orgId)}/settings/${params.page}`,
+  );
+
 export const buildTopicMapUrl = (params: {
   projectId: string;
   mapId: string;

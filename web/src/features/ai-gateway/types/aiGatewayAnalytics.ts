@@ -149,6 +149,10 @@ export type AiGatewayEventMap = {
       | { source: "copy_for_agent" }
       | { source: "step_code"; stepNumber: number }
     );
+  "ai_gateway:agent_setup_profile_downloaded": OrganizationContext & {
+    agentId: AgentSetupInstructions["id"];
+    hasSecretKey: boolean;
+  };
   "ai_gateway:guardrail_created": OrganizationContext &
     ReturnType<typeof toGuardrailConfigAnalytics>;
   "ai_gateway:guardrail_updated": OrganizationContext &

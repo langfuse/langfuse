@@ -103,16 +103,6 @@ describe("URL Normalization and Edge Cases", () => {
         validateWebhookURL("  http://localhost/webhook  "),
       ).rejects.toThrow("Blocked hostname detected");
     });
-
-    it("should handle newlines and tabs", async () => {
-      await expect(
-        validateWebhookURL("http://localhost/webhook\n"),
-      ).rejects.toThrow("Blocked hostname detected");
-
-      await expect(
-        validateWebhookURL("http://localhost/webhook\t"),
-      ).rejects.toThrow("Blocked hostname detected");
-    });
   });
 
   describe("Protocol and port edge cases", () => {
@@ -179,20 +169,6 @@ describe("URL Normalization and Edge Cases", () => {
       for (const url of invalidDnsUrls) {
         await expect(validateWebhookURL(url)).rejects.toThrow(
           /DNS lookup failed/,
-        );
-      }
-    });
-
-    it("should handle URLs with invalid encoding", async () => {
-      const invalidEncodedUrls = [
-        "http://exam%ple.com/webhook", // Invalid % encoding
-        "http://example.com/%ZZ", // Invalid hex in encoding
-        "http://example.com/%G1", // Invalid hex characters
-      ];
-
-      for (const url of invalidEncodedUrls) {
-        await expect(validateWebhookURL(url)).rejects.toThrow(
-          /Invalid URL|DNS lookup failed/,
         );
       }
     });

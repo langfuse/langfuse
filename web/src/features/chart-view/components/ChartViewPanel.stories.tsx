@@ -8,7 +8,7 @@ import { DEFAULT_CONFIG } from "../vocab";
  * Deterministic fixture — count of events per hour, broken down by model.
  * Small on purpose: `ChartViewPanel` just hands `data` to the shared
  * `chart-library`, so a couple of buckets/series are enough to render a real
- * line chart.
+ * bar chart.
  */
 const MODELS = [
   { name: "gpt-4o", base: 12 },

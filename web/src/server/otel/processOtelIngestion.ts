@@ -8,7 +8,10 @@ import {
   OtelIngestionProcessor,
   recordIncrement,
   validateOtelSpanIds,
+  withoutPublicFlags,
 } from "@langfuse/shared/src/server";
+
+import { recordDroppedPublicFlags } from "@/src/features/traces/server/fns/recordDroppedPublicFlags";
 
 type OtelIngestionConfig = {
   projectId: string;
@@ -25,6 +28,7 @@ export type OtelIngestionRequest = {
   body: Buffer;
   contentType?: string;
   encodedBodyBytes: number;
+  canPublishTraces: boolean;
   config: OtelIngestionConfig;
 };
 
@@ -266,6 +270,17 @@ export async function processOtelIngestion(
   ) {
     return httpResult(400, {
       error: `Unsupported x-langfuse-ingestion-version: "${ingestionVersion}". Maximum supported: "4".`,
+    });
+  }
+
+  if (!request.canPublishTraces) {
+    const stripped = withoutPublicFlags(resourceSpans);
+    resourceSpans = stripped.resourceSpans;
+    recordDroppedPublicFlags({
+      route: "POST /api/public/otel/v1/traces",
+      count: stripped.droppedCount,
+      projectId: config.projectId,
+      orgId: config.orgId,
     });
   }
 

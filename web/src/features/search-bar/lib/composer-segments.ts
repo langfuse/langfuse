@@ -14,9 +14,11 @@ import type { ASTNode, CompareOp, FilterNode, Span, TextNode } from "./ast";
 import { EVENTS_FIELD_REGISTRY, type FieldRegistry } from "./fields";
 import {
   indexOfOutsideQuotes,
+  isBooleanOperatorToken,
   lexTokens,
   MAX_QUERY_TOKENS,
   type Diagnostic,
+  type LexToken,
 } from "./langQ";
 import { validateQuery } from "./validate";
 
@@ -171,8 +173,12 @@ function collectLeaves(
   }
 }
 
-function isKeywordTerm(raw: string): boolean {
-  return raw === "AND" || raw === "OR" || raw === "NOT";
+function isKeywordTerm(
+  raw: string,
+  prev: LexToken | null,
+  next: LexToken | null,
+): boolean {
+  return isBooleanOperatorToken(raw, { prev, next }) !== null;
 }
 
 function overlappingErrors(diagnostics: Diagnostic[], span: Span): string[] {
@@ -297,7 +303,8 @@ export function deriveComposerSegments(
         ]
       : lexed;
   let consumedUntil = -1;
-  for (const token of tokens) {
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index]!;
     if (token.span.from < consumedUntil) continue;
     const matchedLeaf = leafByFrom.get(token.span.from);
     const span = matchedLeaf?.kind === "filter" ? matchedLeaf.span : token.span;
@@ -335,7 +342,14 @@ export function deriveComposerSegments(
       continue;
     }
 
-    if (isKeywordTerm(token.raw)) {
+    if (
+      token.type === "term" &&
+      isKeywordTerm(
+        token.raw,
+        tokens[index - 1] ?? null,
+        tokens[index + 1] ?? null,
+      )
+    ) {
       segments.push({
         id: segmentId("operator", span, raw),
         kind: "operator",

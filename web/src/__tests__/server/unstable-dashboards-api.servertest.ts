@@ -89,10 +89,19 @@ describe("unstable dashboard API", () => {
         name: "API dashboard",
         description: "Created via unstable API",
         filters: dashboardFilters,
+        defaultDateRange: "90d",
       },
       auth,
     );
     expect(createdDashboard.body.filters).toEqual(dashboardFilters);
+    expect(createdDashboard.body.defaultDateRange).toBe("90d");
+    const unknownRange = await makeAPICall(
+      "PATCH",
+      `/api/public/unstable/dashboards/${createdDashboard.body.id}`,
+      { defaultDateRange: "2w" },
+      auth,
+    );
+    expect(unknownRange.status).toBe(400);
 
     await expect(
       makeZodVerifiedAPICall(
@@ -120,6 +129,7 @@ describe("unstable dashboard API", () => {
         name: "Updated API dashboard",
         description: "Updated via unstable API",
         filters: updatedFilters,
+        defaultDateRange: null,
         definition: {
           widgets: [
             {
@@ -140,6 +150,7 @@ describe("unstable dashboard API", () => {
       name: "Updated API dashboard",
       description: "Updated via unstable API",
       filters: updatedFilters,
+      defaultDateRange: null,
       definition: {
         widgets: [
           expect.objectContaining({

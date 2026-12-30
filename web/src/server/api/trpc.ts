@@ -17,7 +17,6 @@
  */
 import { type CreateNextContextOptions } from "@trpc/server/adapters/next";
 import { type Session } from "next-auth";
-import { tracing } from "@baselime/trpc-opentelemetry-middleware";
 import { getServerAuthSession } from "@/src/server/auth";
 import { prisma } from "@langfuse/shared/src/db";
 import * as z from "zod";
@@ -327,10 +326,27 @@ const withOtelInstrumentation = t.middleware(async (opts) => {
   return opentelemetry.context.with(baggageCtx, () => opts.next());
 });
 
-// otel setup
+const trpcTracer = opentelemetry.trace.getTracer("langfuse-trpc");
+
+/**
+ * Opens one span per procedure call. It records only `path`, `type` and `ok`:
+ * procedure inputs and results can carry secrets and must never reach spans.
+ */
+const withProcedureSpan = t.middleware(({ path, type, next }) =>
+  trpcTracer.startActiveSpan(`TRPC ${type}`, async (span) => {
+    try {
+      const result = await next();
+      span.setAttributes({ path, type, ok: result.ok });
+      return result;
+    } finally {
+      span.end();
+    }
+  }),
+);
+
 const withOtelTracingProcedure = t.procedure
   .use(withOtelInstrumentation)
-  .use(tracing({ collectInput: true, collectResult: true }));
+  .use(withProcedureSpan);
 
 /**
  * Public (unauthenticated) procedure
@@ -341,12 +357,6 @@ const withOtelTracingProcedure = t.procedure
  */
 
 export const publicProcedure = withOtelTracingProcedure.use(withErrorHandling);
-
-/**
- * Public procedure for secret-bearing inputs such as passwords and OTPs.
- * Unlike `publicProcedure`, its input and result are not collected in traces.
- */
-export const publicProcedureWithoutTracing = t.procedure.use(withErrorHandling);
 
 /** Reusable middleware that enforces users are logged in before running the procedure. */
 const enforceUserIsAuthed = t.middleware(({ ctx, next }) => {
@@ -377,11 +387,6 @@ const enforceUserIsAuthed = t.middleware(({ ctx, next }) => {
  * @see https://trpc.io/docs/procedures
  */
 export const authenticatedProcedure = withOtelTracingProcedure
-  .use(withErrorHandling)
-  .use(enforceUserIsAuthed);
-
-/** @internal */
-export const protectedProcedureWithoutTracing = t.procedure
   .use(withErrorHandling)
   .use(enforceUserIsAuthed);
 
@@ -479,11 +484,6 @@ export const requireV4Writes = t.middleware(({ next }) => {
   return next();
 });
 
-export const protectedProjectProcedureWithoutTracing = t.procedure
-  .use(withErrorHandling)
-  .use(withAccessAuditLog)
-  .use(enforceUserIsAuthedAndProjectMember("UNAUTHORIZED"));
-
 /** Project access for endpoints that distinguish unauthenticated users from non-members. */
 export const protectedProjectProcedureWithForbiddenNonMember = t.procedure
   .use(withErrorHandling)
@@ -543,10 +543,6 @@ const enforceIsAuthedAndOrgMember = t.middleware(async (opts) => {
 });
 
 export const protectedOrganizationProcedure = withOtelTracingProcedure
-  .use(withErrorHandling)
-  .use(enforceIsAuthedAndOrgMember);
-
-export const protectedOrganizationProcedureWithoutTracing = t.procedure
   .use(withErrorHandling)
   .use(enforceIsAuthedAndOrgMember);
 
