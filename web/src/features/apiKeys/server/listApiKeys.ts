@@ -181,7 +181,7 @@ export async function listApiKeys({
   ctx: ServerContext;
   input: ListApiKeysInput;
 }): Promise<{
-  apiKeys: (ApiKeyListRow & { effectiveActions: Action[] | null })[];
+  apiKeys: (ApiKeyListRow & { effectiveActions?: Action[] })[];
   totalCount: number;
 }> {
   const accessWhere = await accessApiKeysWhere(ctx, input);

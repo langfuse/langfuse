@@ -351,9 +351,9 @@ describe("apiKeys.list", () => {
     expect(
       apiKeys.find((key) => key.id === org.keys.bob)?.effectiveActions,
     ).toEqual([]);
-    expect(
-      apiKeys.find((key) => key.id === org.keys.org)?.effectiveActions,
-    ).toBe(null);
+    const orgKey = apiKeys.find((key) => key.id === org.keys.org);
+    expect(orgKey).toBeDefined();
+    expect(orgKey?.effectiveActions).toBeUndefined();
   });
 
   it("rejects a secret key in the search text or a filter value", async () => {
