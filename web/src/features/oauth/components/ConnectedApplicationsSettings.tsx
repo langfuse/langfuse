@@ -14,35 +14,31 @@ import { createTextTableColumn } from "@/src/components/design-system/table/colu
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import {
   ACCESS_LABELS,
-  scopeLevels,
-} from "@/src/features/oauth/components/permissionLevels";
-import { groupScopes } from "@/src/features/oauth/scopes";
-import {
-  PermissionSections,
-  type PermissionSection,
-} from "@/src/features/rbac/components/PermissionSections";
+  groupSections,
+  type ScopeSection,
+} from "@/src/features/oauth/scopes";
+import { PermissionSections } from "@/src/features/rbac/components/PermissionSections";
 import { api, type RouterOutputs } from "@/src/utils/api";
 
 type Connection =
   RouterOutputs["oauthConnections"]["list"]["connections"][number];
 
-const accessLabel = (scopes: string[]) =>
-  ACCESS_LABELS[
-    scopes.some((scope) => scope.endsWith(":write")) ? "write" : "read"
-  ];
+function accessLabel(sections: ScopeSection[]) {
+  if (sections.some((section) => section.scopes.write.length > 0)) {
+    return "Read and write";
+  }
+  if (sections.some((section) => section.scopes.read.length > 0)) {
+    return "Read only";
+  }
+  return "Use models";
+}
 
-const countLabel = (scopes: string[]) =>
-  `${scopes.length} ${scopes.length === 1 ? "permission" : "permissions"}`;
-
-/** sectionsFromScopes lays granted scopes out in the consent page's sections, with the levels granted per resource. */
-function sectionsFromScopes(scopes: string[]): PermissionSection[] {
-  const groups = groupScopes(scopes);
-  return [...new Set(groups.map((g) => g.section))].map((section) => ({
-    label: section,
-    rows: groups
-      .filter((g) => g.section === section)
-      .map((g) => ({ title: g.label, actions: scopeLevels(g) })),
-  }));
+function countLabel(sections: ScopeSection[]) {
+  const count = sections.reduce(
+    (total, section) => total + section.resources.length,
+    0,
+  );
+  return `${count} ${count === 1 ? "resource" : "resources"}`;
 }
 
 /** TwoLines shows a value with a muted detail under it. */
@@ -70,6 +66,7 @@ const OpenPermissionsContext = createContext<
 /** PermissionsButton shows a connection's access and opens its permissions. */
 function PermissionsButton({ connection }: { connection: Connection }) {
   const openPermissions = use(OpenPermissionsContext);
+  const sections = groupSections(connection.scopes);
   return (
     <button
       type="button"
@@ -77,10 +74,7 @@ function PermissionsButton({ connection }: { connection: Connection }) {
       aria-haspopup="dialog"
       className="group/permissions focus-visible:ring-ring flex min-w-0 items-center gap-2 rounded-sm text-left outline-none focus-visible:ring-2"
     >
-      <TwoLines
-        value={accessLabel(connection.scopes)}
-        detail={countLabel(connection.scopes)}
-      />
+      <TwoLines value={accessLabel(sections)} detail={countLabel(sections)} />
       <SquareArrowOutUpRight
         size="sm"
         color="muted"
@@ -92,16 +86,25 @@ function PermissionsButton({ connection }: { connection: Connection }) {
 
 /** PermissionsDialog lists what a connection may do, by section. */
 function PermissionsDialog({ connection }: { connection: Connection }) {
+  const sections = groupSections(connection.scopes);
   return (
     <Dialog
       title={connection.clientName}
-      description={`${connection.organization.name} · ${countLabel(connection.scopes)}`}
+      description={`${connection.organization.name} · ${countLabel(sections)}`}
       closeLabel="Close"
       closeOnInteractionOutside
       noCapture
     >
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <PermissionSections sections={sectionsFromScopes(connection.scopes)} />
+        <PermissionSections
+          sections={sections.map((section) => ({
+            label: section.name,
+            rows: section.resources.map((resource) => ({
+              title: resource.label,
+              actions: resource.access.map((access) => ACCESS_LABELS[access]),
+            })),
+          }))}
+        />
       </div>
     </Dialog>
   );
@@ -135,7 +138,7 @@ const columns = [
     id: "permissions",
     header: "Permissions",
     size: 160,
-    accessorFn: (row) => accessLabel(row.scopes),
+    accessorFn: (row) => accessLabel(groupSections(row.scopes)),
     loadingCell: <SkeletonText length={14} />,
     renderCell: (_, { row }) => <PermissionsButton connection={row.original} />,
   }),
