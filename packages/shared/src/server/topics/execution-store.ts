@@ -128,7 +128,6 @@ function summaryResult(row: BatchRow): TopicExecution {
   };
 }
 
-/** Only interactive Halo supplies a verified user in addition to its temporary key. */
 /** TopicRequestActor is the key a Topics request comes with, and the user it acts for: a Halo run's user or an OAuth token's user. */
 export type TopicRequestActor = { apiKeyId: string; userId?: string };
 
@@ -157,7 +156,8 @@ export async function createTopicExecution(
       ? executionIdForRequest(input.projectId, input.requestId)
       : hash([
           input.projectId,
-          actor.userId ? "user" : "api-key",
+          // "halo" labels every user namespace and is part of stored execution ids.
+          actor.userId ? "halo" : "api-key",
           actor.userId ?? actor.apiKeyId,
           input.requestId,
         ]).slice(0, 32);
