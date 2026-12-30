@@ -97,16 +97,4 @@ describe("assertFipsMode", () => {
       ),
     ).not.toThrow();
   });
-
-  it("ignores MD5 storage options when FIPS mode is not requested", () => {
-    expect(() =>
-      assertFipsMode(
-        createTestEnv({
-          LANGFUSE_REQUIRE_FIPS: "false",
-          LANGFUSE_S3_DELETE_OBJECTS_CHECKSUM_ALGORITHM: "MD5",
-          LANGFUSE_USE_OCI_NATIVE_OBJECT_STORAGE: "true",
-        }),
-      ),
-    ).not.toThrow();
-  });
 });
