@@ -129,7 +129,7 @@ function RedirectNotice({ redirectTarget }: { redirectTarget: string }) {
   return (
     <p className="text-muted-foreground text-xs">
       Once you authorize, you will be redirected to{" "}
-      <span className="text-foreground ph-no-capture font-bold break-all">
+      <span className="text-foreground ph-no-capture font-bold wrap-anywhere">
         {redirectTarget}
       </span>
       .
