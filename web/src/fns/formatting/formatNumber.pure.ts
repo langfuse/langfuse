@@ -10,8 +10,11 @@ export const formatNumber = (
     maximumFractionDigits?: number;
   } = {},
 ) => {
-  const minimumDigits =
-    minimumFractionDigits ?? (notation === "standard" ? 2 : undefined);
+  const defaultMinimum =
+    notation === "standard"
+      ? Math.min(2, maximumFractionDigits ?? 2)
+      : undefined;
+  const minimumDigits = minimumFractionDigits ?? defaultMinimum;
   return Intl.NumberFormat("en-US", {
     notation,
     useGrouping: notation === "standard" ? true : undefined,
