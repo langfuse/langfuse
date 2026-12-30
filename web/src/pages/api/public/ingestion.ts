@@ -13,7 +13,7 @@ import {
   redactLangfuseSecretKeys,
   checkIngestionLimits,
 } from "@langfuse/shared/src/server";
-import { sendIngestionLimitExceededResponse } from "@/src/features/ingestion-limits/server/sendIngestionLimitExceededResponse";
+import { prepareIngestionLimitExceededResponse } from "@/src/features/ingestion-limits/server/prepareIngestionLimitExceededResponse";
 import { telemetry } from "@/src/features/telemetry";
 import { clickHouseRouteForRequest } from "@/src/features/public-api/server/clickHouseRequestTags";
 import {
@@ -143,8 +143,7 @@ export default async function handler(
 
     const limitCheck = await checkIngestionLimits(scope.ingestionLimits);
     if (!limitCheck.allowed) {
-      await sendIngestionLimitExceededResponse(res, limitCheck);
-      return;
+      return res.json(prepareIngestionLimitExceededResponse(res, limitCheck));
     }
     const authCheck = { validKey: true as const, scope };
 

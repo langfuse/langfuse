@@ -9,8 +9,11 @@ type BreachedIngestionLimit = Extract<
   { allowed: false }
 >;
 
-/** Rejects the request, then emails admins if it is the first one rejected. */
-export async function sendIngestionLimitExceededResponse(
+/**
+ * Sets the 429 status and Retry-After header and returns the body for the caller
+ * to send. Emails admins in the background if this is the first rejected request.
+ */
+export function prepareIngestionLimitExceededResponse(
   res: NextApiResponse,
   breached: BreachedIngestionLimit,
 ) {
@@ -36,7 +39,7 @@ export async function sendIngestionLimitExceededResponse(
   };
 
   res.setHeader("Retry-After", String(breached.retryAfterSeconds));
-  res.status(429).json(body);
-  await notifyIngestionLimitsReached(breached.breachedLimits);
+  res.status(429);
+  notifyIngestionLimitsReached(breached.breachedLimits);
   return body;
 }

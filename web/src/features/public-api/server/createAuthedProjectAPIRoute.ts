@@ -412,10 +412,6 @@ export const createAuthedProjectAPIRoute = <
         ctx: authzCtx,
       });
 
-      if (res.writableEnded) {
-        return;
-      }
-
       if (env.NODE_ENV === "development" && routeConfig.responseSchema) {
         const parsingResult = routeConfig.responseSchema.safeParse(response);
         if (!parsingResult.success) {

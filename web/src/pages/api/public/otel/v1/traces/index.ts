@@ -8,7 +8,7 @@ import {
   checkIngestionLimits,
   incrementIngestionLimits,
 } from "@langfuse/shared/src/server";
-import { sendIngestionLimitExceededResponse } from "@/src/features/ingestion-limits/server/sendIngestionLimitExceededResponse";
+import { prepareIngestionLimitExceededResponse } from "@/src/features/ingestion-limits/server/prepareIngestionLimitExceededResponse";
 import { z } from "zod";
 import { ForbiddenError } from "@langfuse/shared";
 import { env } from "@/src/env.mjs";
@@ -47,7 +47,7 @@ export default withMiddlewares({
 
       const limitCheck = await checkIngestionLimits(auth.scope.ingestionLimits);
       if (!limitCheck.allowed) {
-        return await sendIngestionLimitExceededResponse(res, limitCheck);
+        return prepareIngestionLimitExceededResponse(res, limitCheck);
       }
 
       // Mark project as using OTEL API

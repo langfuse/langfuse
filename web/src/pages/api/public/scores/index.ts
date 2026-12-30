@@ -13,7 +13,7 @@ import {
   logger,
   checkIngestionLimits,
 } from "@langfuse/shared/src/server";
-import { sendIngestionLimitExceededResponse } from "@/src/features/ingestion-limits/server/sendIngestionLimitExceededResponse";
+import { prepareIngestionLimitExceededResponse } from "@/src/features/ingestion-limits/server/prepareIngestionLimitExceededResponse";
 import { ScoresApiService } from "@/src/features/public-api/server/scores-api-service";
 import { SCORES_DEPRECATION } from "@/src/features/public-api/server/deprecations";
 import { randomUUID } from "crypto";
@@ -43,8 +43,7 @@ export default withMiddlewares({
 
       const limitCheck = await checkIngestionLimits(auth.scope.ingestionLimits);
       if (!limitCheck.allowed) {
-        await sendIngestionLimitExceededResponse(res, limitCheck);
-        return { id: "" };
+        return prepareIngestionLimitExceededResponse(res, limitCheck);
       }
 
       const scoresApiService = new ScoresApiService("v1");
