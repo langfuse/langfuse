@@ -90,26 +90,14 @@ export function DataTablePagination<TData>({
   }, [currentPage, pageCount, setPageIndex, isLoading]);
 
   const handlePageNavigation = (newValue: string) => {
-    if (newValue === "") {
-      table.setPageIndex(0);
-      setInputState(1);
-      return;
-    }
-
-    // if nan, reset to current page
-    if (isNaN(Number(newValue))) {
+    const nextPage = Number(newValue);
+    if (!Number.isInteger(nextPage) || nextPage < 1 || nextPage > pageCount) {
       setInputState(currentPage);
       return;
     }
 
-    const newPageIndex = Number(newValue) - 1;
-    if (newPageIndex < 0 || newPageIndex >= pageCount) {
-      setInputState(currentPage);
-      return;
-    }
-
-    table.setPageIndex(newPageIndex);
-    setInputState(newPageIndex + 1);
+    table.setPageIndex(nextPage - 1);
+    setInputState(nextPage);
   };
 
   // Viewport md/lg breakpoints follow the window, not a split pane, so a
@@ -197,10 +185,11 @@ export function DataTablePagination<TData>({
                 Page
                 {canJumpPages && (
                   <Input
+                    aria-label="Page number"
                     type="number"
                     min={1}
                     max={pageCount}
-                    value={inputState} // Ensure the value is within bounds
+                    value={inputState}
                     onChange={(e) => {
                       setInputState(e.target.value);
                     }}
