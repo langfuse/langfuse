@@ -646,5 +646,35 @@ describe("OAuth authorization server", () => {
         [],
       );
     });
+
+    it("revokes an application in one organization and keeps it in the others", async () => {
+      const { orgId, projectId, user } = await newMember();
+      const other = await createOrgProjectAndApiKey();
+      await createOrgMembership(prisma, {
+        orgId: other.orgId,
+        userId: user.id,
+        role: Role.MEMBER,
+      });
+      const client = documentClient();
+      await connect(client, TRACES, { organizationId: orgId });
+      const kept = await connect(client, TRACES, {
+        organizationId: other.orgId,
+      });
+      const owner = callerAs(user.id, { orgId, projectId, role: Role.MEMBER });
+      const [application] = (await owner.authorizedApplications.list())
+        .applications;
+
+      await owner.authorizedApplications.revoke({
+        applicationId: application.applicationId,
+        organizationId: orgId,
+      });
+
+      expect((await owner.authorizedApplications.list()).applications).toEqual([
+        expect.objectContaining({
+          organization: expect.objectContaining({ id: other.orgId }),
+        }),
+      ]);
+      expect(await mcpAccepts(kept.access_token)).toBe(true);
+    });
   });
 });
