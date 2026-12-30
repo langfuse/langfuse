@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import {
+  BadGatewayError,
   BaseError,
   ForbiddenError,
   InvalidRequestError,
@@ -149,16 +150,20 @@ export default async function chatCompletionHandler(req: NextRequest) {
       }
 
       if (streaming) {
-        const completion = await streamLLMText(completionParams);
-        return new Response(
-          completion.textStream.pipeThrough(new TextEncoderStream()),
-          {
-            status: 200,
-            headers: {
-              "Content-Type": "text/plain; charset=utf-8",
-            },
+        // The handler waits for the first text before it answers, so a
+        // client disconnect has to abort the provider call itself.
+        const completion = await streamLLMText({
+          ...completionParams,
+          abortSignal: req.signal,
+        });
+        // `textStream` drops error parts, so read the full part stream.
+        const textStream = await toPlaygroundTextStream(completion.stream);
+        return new Response(textStream.pipeThrough(new TextEncoderStream()), {
+          status: 200,
+          headers: {
+            "Content-Type": "text/plain; charset=utf-8",
           },
-        );
+        });
       }
       const completion = await generateLLMText(nonStreamingCompletionParams);
       return NextResponse.json({
@@ -217,4 +222,98 @@ export default async function chatCompletionHandler(req: NextRequest) {
 
     throw err;
   }
+}
+
+type StreamPart = { type: string; text?: string; error?: unknown };
+
+// `ai` marks `StreamProviderError` with this symbol. That class wraps an
+// in-stream provider payload; the HTTP response already succeeded, so it has
+// no status of its own. `APICallError` is a different class and keeps its
+// status.
+const STREAM_PROVIDER_ERROR_MARKER = Symbol.for(
+  "vercel.ai.error.AI_StreamProviderError",
+);
+
+function isStreamProviderError(error: object): boolean {
+  return STREAM_PROVIDER_ERROR_MARKER in error;
+}
+
+function streamErrorMessage(error: unknown): string {
+  if (typeof error === "string" && error.trim().length > 0) return error.trim();
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "message" in error &&
+    typeof error.message === "string" &&
+    error.message.trim().length > 0
+  ) {
+    return error.message.trim();
+  }
+  return "The model provider returned an error.";
+}
+
+// `APICallError` and other AI SDK errors keep their own status handling.
+// `StreamProviderError` and raw provider payloads become a 502.
+function toStreamError(error: unknown): Error {
+  if (error instanceof Error && !isStreamProviderError(error)) return error;
+  return new BadGatewayError(streamErrorMessage(error));
+}
+
+/**
+ * Converts the AI SDK part stream into the playground's plain-text stream.
+ * A provider error before the first text delta is thrown, so the handler
+ * answers with the provider's status (502 when it has none) and message. A provider error after
+ * text was sent fails the response body, so the client sees an error
+ * instead of a silently truncated answer.
+ */
+async function toPlaygroundTextStream(
+  parts: ReadableStream<StreamPart>,
+): Promise<ReadableStream<string>> {
+  const reader = parts.getReader();
+
+  let first = await reader.read();
+  while (!first.done && first.value.type !== "text-delta") {
+    if (first.value.type === "error") {
+      releaseReader(reader);
+      throw toStreamError(first.value.error);
+    }
+    first = await reader.read();
+  }
+  const firstText = first.done ? undefined : (first.value.text ?? "");
+
+  return new ReadableStream<string>({
+    start(controller) {
+      if (firstText === undefined) controller.close();
+      else controller.enqueue(firstText);
+    },
+    // Skip non-text parts (step markers, reasoning) inside one pull, so a
+    // read always ends with text, the end of the stream, or an error.
+    async pull(controller) {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) {
+          controller.close();
+          return;
+        }
+        if (value.type === "error") {
+          controller.error(toStreamError(value.error));
+          releaseReader(reader);
+          return;
+        }
+        if (value.type === "text-delta") {
+          controller.enqueue(value.text ?? "");
+          return;
+        }
+      }
+    },
+    cancel(reason) {
+      return reader.cancel(reason);
+    },
+  });
+}
+
+// The error is already reported, so cancelling the source is cleanup only and
+// the response does not wait for it to settle.
+function releaseReader(reader: ReadableStreamDefaultReader<unknown>) {
+  reader.cancel().catch(() => {});
 }

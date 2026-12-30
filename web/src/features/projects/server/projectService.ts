@@ -1,6 +1,10 @@
 import { randomUUID } from "crypto";
 import { deleteSessionViewsWithoutProjectAccess } from "@/src/features/sessions/server/fns/deleteSessionViewsWithoutProjectAccess";
-import { ForbiddenError, InternalServerError } from "@langfuse/shared";
+import {
+  ForbiddenError,
+  InternalServerError,
+  LangfuseConflictError,
+} from "@langfuse/shared";
 import type { Prisma, PrismaClient } from "@langfuse/shared/src/db";
 import {
   clearModelCacheForProject,
@@ -17,13 +21,14 @@ import {
   transferApiKeyRoles,
 } from "@langfuse/shared/rbac/server";
 import { reconcileTopicsConnectionsForProject } from "@langfuse/shared/topics/server";
+import { GATEWAY_INGESTION_PROJECT_TRANSFER_MESSAGE } from "@/src/features/ai-gateway/fns/gatewayIngestionModePolicy";
 import { GatewayConfigService } from "@/src/features/ai-gateway/server/config/gatewayConfigService";
 import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import {
   auditLog,
   type AuditLogActor,
 } from "@/src/features/audit-logs/auditLog";
-import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import { deleteApiKeys } from "@/src/features/apiKeys/server/fns/deleteApiKeys";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import { withPrisma } from "@/src/features/context/withPrisma";
 import { withTransaction } from "@/src/features/context/withTransaction";
@@ -124,25 +129,28 @@ export class ProjectService {
   }
 
   /**
-   * transfer moves a project into another organization. The project keeps its
-   * data and API keys, loses its memberships and user role assignments, and
-   * rebinds its default eval model and topics connections to the destination
-   * organization. Callers must check `projects:transfer_org` in both
-   * organizations.
+   * transfer moves a project into another organization. Transferring the source
+   * organization's AI Gateway default ingestion project is rejected with a
+   * conflict error so gateway tracing is not silently disabled. The project
+   * keeps its data and API keys, loses its memberships and user role
+   * assignments, and rebinds its default eval model and topics connections to
+   * the destination organization. Callers must check `projects:transfer_org` in
+   * both organizations.
    */
   async transfer(params: TransferProjectParams) {
     const { organizationId, targetOrganizationId, projectId } = params;
 
-    await auditLog({
-      ...params.actor,
-      resourceType: "project",
-      resourceId: projectId,
-      action: "transfer",
-      before: { orgId: organizationId },
-      after: { orgId: targetOrganizationId },
-    });
-
     await this.prisma.$transaction(async (tx) => {
+      if (
+        await new GatewayConfigService(tx).isDefaultIngestionProject({
+          organizationId,
+          projectId,
+        })
+      ) {
+        throw new LangfuseConflictError(
+          GATEWAY_INGESTION_PROJECT_TRANSFER_MESSAGE,
+        );
+      }
       await tx.project.update({
         where: { id: projectId, orgId: organizationId },
         data: { orgId: targetOrganizationId },
@@ -166,6 +174,15 @@ export class ProjectService {
           projectId,
         });
       }
+    });
+
+    await auditLog({
+      ...params.actor,
+      resourceType: "project",
+      resourceId: projectId,
+      action: "transfer",
+      before: { orgId: organizationId },
+      after: { orgId: targetOrganizationId },
     });
 
     // API keys need to be deleted from cache. Otherwise, they will still be valid.

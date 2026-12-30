@@ -468,4 +468,31 @@ describeGolden("agent scope dashboard SQL", () => {
     });
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
+
+  // The table's date range plus a start-time column filter ending before it:
+  // the bounds cross, so no row matches, and the count still runs.
+  it("getObservationsCountFromEventsTable agentEventSelection=runs bounds=crossing", async () => {
+    const from = new Date(DASHBOARD_QUERY.fromTimestamp);
+    queueQueryResult([{ count: "0" }]);
+    await getObservationsCountFromEventsTable({
+      projectId: PROJECT_ID,
+      ...agentEventSelection(RUNS),
+      filter: [
+        { type: "datetime", column: "startTime", operator: ">=", value: from },
+        {
+          type: "datetime",
+          column: "startTime",
+          operator: "<=",
+          value: new Date(DASHBOARD_QUERY.toTimestamp),
+        },
+        {
+          type: "datetime",
+          column: "startTime",
+          operator: "<",
+          value: new Date(from.getTime() - 3_600_000),
+        },
+      ],
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
 });

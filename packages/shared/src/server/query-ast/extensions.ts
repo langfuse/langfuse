@@ -176,6 +176,7 @@ export { minusInterval } from "./extensions/dates";
 export { toStartOfInterval } from "./extensions/dates";
 export { column } from "./extensions/dates";
 export { within } from "./extensions/dates";
+export { withinConditions } from "./extensions/dates";
 export { metadataMap } from "./extensions/metadata";
 export { metadataValue } from "./extensions/metadata";
 export { firstMetadataValue } from "./extensions/metadata";

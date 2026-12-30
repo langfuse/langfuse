@@ -1,6 +1,9 @@
 import { type InferResult } from "kysely";
 
-import { type TimeWindow } from "../../query-ast/timeWindow";
+import {
+  type InclusiveTimeWindow,
+  type TimeWindow,
+} from "../../query-ast/timeWindow";
 import { type TopicAssignment, type TopicSummaryState } from "../../topics";
 
 import { getClickhouseKysely } from "./dialect";
@@ -329,10 +332,14 @@ export function literalTypeAssertions(
 }
 
 /**
- * `within` takes only a `TimeWindow` from `timeWindowSchema`, and its column
+ * `within` takes only a window from `timeWindowSchema`, and its column
  * only a date column of the calling query.
  */
-export function timeRangeTypeAssertions(window: TimeWindow, from: Date): void {
+export function timeRangeTypeAssertions(
+  window: TimeWindow,
+  inclusive: InclusiveTimeWindow,
+  from: Date,
+): void {
   const events = () =>
     getClickhouseKysely().selectFrom("events as e").select("e.span_id");
   const validRange = { from, to: new Date(from.getTime() + 1) };
@@ -342,4 +349,14 @@ export function timeRangeTypeAssertions(window: TimeWindow, from: Date): void {
   events().$call(within(column("e.start_timex"), window));
   // @ts-expect-error a String column is no date column
   events().$call(within(column("e.name"), window));
+  // An inclusive window, which may be empty, can't be read with `< to`:
+  // neither an end option nor a relabelled end turns it exclusive.
+  events().$call(
+    // @ts-expect-error `within` has no end option
+    within(column("e.start_time"), inclusive, { end: "exclusive" }),
+  );
+  events().$call(
+    // @ts-expect-error relabelling the end keeps the inclusive brand
+    within(column("e.start_time"), { ...inclusive, end: "exclusive" }),
+  );
 }

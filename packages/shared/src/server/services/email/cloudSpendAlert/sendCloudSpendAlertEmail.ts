@@ -1,5 +1,5 @@
 import { render } from "@react-email/render";
-import { createMailTransport } from "../transport";
+import { createMailTransport, getEmailSender } from "../transport";
 import { CloudSpendAlertEmailTemplate } from "./CloudSpendAlertEmailTemplate";
 import { logger } from "../../../logger";
 
@@ -63,10 +63,7 @@ export const sendCloudSpendAlertEmail = async ({
 
       await mailer.sendMail({
         to: recipient,
-        from: {
-          address: env.EMAIL_FROM_ADDRESS,
-          name: "Langfuse",
-        },
+        from: getEmailSender(env.EMAIL_FROM_ADDRESS),
         subject: emailSubject,
         html: emailHtml,
       });

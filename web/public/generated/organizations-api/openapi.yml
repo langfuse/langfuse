@@ -414,9 +414,8 @@ paths:
                   description: >-
                     Optional permission set for the API key, one of OWNER,
                     ADMIN, MEMBER, VIEWER, APPLICATION, SCORES_INGEST, or
-                    AI_GATEWAY_INFERENCE. Rejected unless role selection is
-                    enabled on the deployment. Omit or set to null for the
-                    default organization API key permissions
+                    AI_GATEWAY_INFERENCE. Omit or set to null for the default
+                    organization API key permissions
                     (LEGACY_ORGANIZATION_API_KEY).
   /api/admin/organizations/{organizationId}/apiKeys/{apiKeyId}:
     delete:

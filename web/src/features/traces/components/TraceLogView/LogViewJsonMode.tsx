@@ -35,12 +35,18 @@ export const LogViewJsonMode = memo(function LogViewJsonMode({
   isCollapsed,
   onToggleCollapse,
 }: LogViewJsonModeProps) {
-  const { data, isLoading, isError, loadAllData, totalCount } =
-    useLogViewAllObservationsIO({
-      items,
-      traceId,
-      projectId,
-    });
+  const {
+    data,
+    isLoading,
+    isError,
+    failedObservationIds,
+    loadAllData,
+    totalCount,
+  } = useLogViewAllObservationsIO({
+    items,
+    traceId,
+    projectId,
+  });
 
   // Auto-load data when JSON mode is rendered
   useEffect(() => {
@@ -68,6 +74,25 @@ export const LogViewJsonMode = memo(function LogViewJsonMode({
           <div>
             <Banner variant="error">Failed to load observation data</Banner>
           </div>
+        </div>
+      )}
+
+      {/* Partial-load warning */}
+      {data && !isLoading && failedObservationIds.length > 0 && (
+        <div className="shrink-0 p-2 pb-0">
+          <Banner
+            variant="warning"
+            actions={[
+              {
+                text: "Retry",
+                onClick: () => {
+                  loadAllData().catch(() => {});
+                },
+              },
+            ]}
+          >
+            {`Couldn't load input/output for ${failedObservationIds.length} ${failedObservationIds.length === 1 ? "observation" : "observations"}.`}
+          </Banner>
         </div>
       )}
 

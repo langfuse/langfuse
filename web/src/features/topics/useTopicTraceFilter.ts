@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { useStore } from "zustand";
 import {
   traceTranscriptFilterDefinition,
-  type ColumnDefinition,
+  type UiColumnDefinition,
   type FilterState,
   type SingleValueOption,
   type TimeFilter,
@@ -64,9 +64,9 @@ export const topicsFilterQueryOnlyColumnIds = topicsFilterRegistry.fields
 // Trace names come from stored names only (see traceNames below): the events
 // options fall back to root observation names, which rule matching does not read.
 const hasOptionList = (
-  column: ColumnDefinition,
+  column: UiColumnDefinition,
 ): column is Extract<
-  ColumnDefinition,
+  UiColumnDefinition,
   { type: "stringOptions" | "arrayOptions" }
 > =>
   (column.type === "stringOptions" || column.type === "arrayOptions") &&
@@ -387,6 +387,6 @@ export type TopicTraceFilterModel = ReturnType<
   retryingColumns?: ReadonlySet<string>;
   requestColumns?: (columns: readonly string[]) => void;
   retryColumn?: (column: string) => void;
-  builderColumns: ColumnDefinition[];
+  builderColumns: UiColumnDefinition[];
   preview: TopicTracePreview;
 };

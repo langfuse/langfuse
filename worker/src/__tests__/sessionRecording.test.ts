@@ -17,22 +17,26 @@ import {
   redis,
 } from "@langfuse/shared/src/server";
 import { env } from "../env";
-import { sessionDispatchConfig } from "../features/sessionDispatch/config";
-import { SessionDispatcher } from "../features/sessionDispatch/sessionDispatcher";
-import { SessionDispatchMetricsRunner } from "../features/sessionDispatch/SessionDispatchMetricsRunner";
+import { sessionDispatchConfig } from "../features/eventsDispatch/session/config";
+import { SessionDispatcher } from "../features/eventsDispatch/session/dispatcher";
+import {
+  SESSION_EXPERIMENT_JOB_PRIORITY,
+  SESSION_EXPERIMENT_MARKER,
+} from "../features/eventsDispatch/session/experiment";
+import { SessionDispatchMetricsRunner } from "../features/eventsDispatch/session/metricsRunner";
 import {
   getSessionRecordingBoundsKey,
   getSessionRecordingKeys,
   getSessionRecordingTag,
   recordSessionActivity,
   type SessionSpanActivity,
-} from "../features/sessionDispatch/sessionRecording";
+} from "../features/eventsDispatch/session/recording";
 import { traceDispatchConfig } from "../features/eventsDispatch/config";
 import {
   getRecordingBoundsKey,
   getRecordingKeys,
   recordTraceActivity,
-} from "../features/traceDispatch/traceRuleRecording";
+} from "../features/eventsDispatch/trace/recording";
 
 // Shared code reads its own env copy at load, so the allowlist is set before any import.
 const queueAdd = vi.hoisted(() => {
@@ -531,6 +535,33 @@ describe("session recording with Redis", () => {
         mid.slice(0, 3),
         [mid[3], ...small.slice(0, 19)],
         small.slice(19),
+      ]);
+    });
+
+    it("gives a lower priority only to jobs that hold nothing but experiment sessions", async () => {
+      // A session over 32 MiB gets a job of its own; the small ones share one.
+      const alone = 32 * MiB + 1;
+      await record("project", [
+        span("experiment", [SESSION_EXPERIMENT_MARKER], T0, alone),
+        span("real", ["rule"], T0, alone),
+        span("shared-experiment", [SESSION_EXPERIMENT_MARKER]),
+        span("shared-real", ["rule"]),
+      ]);
+      await makeDue(["experiment", "real", "shared-experiment", "shared-real"]);
+
+      await new SessionDispatcher().processBatch();
+
+      expect(
+        queueAdd.mock.calls.map(([, data, { priority }]) => [
+          data.payload.sessions.map(
+            ({ sessionId }: { sessionId: string }) => sessionId,
+          ),
+          priority,
+        ]),
+      ).toEqual([
+        [["experiment"], SESSION_EXPERIMENT_JOB_PRIORITY],
+        [["real"], undefined],
+        [["shared-experiment", "shared-real"], undefined],
       ]);
     });
 

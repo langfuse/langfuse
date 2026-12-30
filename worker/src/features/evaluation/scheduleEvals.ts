@@ -17,19 +17,23 @@ import type { TranscriptDispatchRule } from "./transcriptDispatchRules";
 import {
   getMatchingTraceDispatchRuleIds,
   prepareTraceDispatchRules,
-} from "../traceDispatch/traceDispatchRules";
+} from "../eventsDispatch/trace/rules";
 import {
   recordTraceActivity,
   type TraceSpanActivity,
-} from "../traceDispatch/traceRuleRecording";
+} from "../eventsDispatch/trace/recording";
 import {
   getMatchingSessionDispatchRuleIds,
   prepareSessionDispatchRules,
-} from "../sessionDispatch/sessionDispatchRules";
+} from "../eventsDispatch/session/rules";
+import {
+  isSessionExperimentProject,
+  SESSION_EXPERIMENT_MARKER,
+} from "../eventsDispatch/session/experiment";
 import {
   recordSessionActivity,
   type SessionSpanActivity,
-} from "../sessionDispatch/sessionRecording";
+} from "../eventsDispatch/session/recording";
 
 /** Prepare rules and own the trace and session activity buffers for one ingestion batch. */
 export function createEvalSchedulerDeps(projectId: string, rules: EvalRules) {
@@ -64,6 +68,7 @@ export function createEvalSchedulerDeps(projectId: string, rules: EvalRules) {
     ...createObservationEvalSchedulerDeps(),
     traceTranscriptRules,
     sessionTranscriptRules,
+    isSessionExperiment: isSessionExperimentProject(projectId),
     collectTraceActivity: (activity: TraceSpanActivity): void => {
       traceActivity.push(activity);
     },
@@ -171,14 +176,17 @@ export async function scheduleEvals({
   // Admitted spans without rules still record [], which updates bounds.
   let traceRuleIds: readonly string[] | undefined =
     traceActivity && rules.traceTranscriptRules.length === 0 ? [] : undefined;
-  let sessionRuleIds: readonly string[] | undefined =
-    sessionActivity && rules.sessionTranscriptRules.length === 0
-      ? []
-      : undefined;
+  // Experiment spans record only the marker, even if session rules were fetched.
+  const { isSessionExperiment } = schedulerDeps;
+  const matchesSessionRules =
+    !isSessionExperiment && rules.sessionTranscriptRules.length > 0;
+  let sessionRuleIds: readonly string[] | undefined;
+  if (sessionActivity && !matchesSessionRules)
+    sessionRuleIds = isSessionExperiment ? [SESSION_EXPERIMENT_MARKER] : [];
   if (
     rules.observationRules.length === 0 &&
     !(traceActivity && rules.traceTranscriptRules.length > 0) &&
-    !(sessionActivity && rules.sessionTranscriptRules.length > 0)
+    !(sessionActivity && matchesSessionRules)
   ) {
     return { traceRuleIds, sessionRuleIds };
   }
@@ -197,7 +205,7 @@ export async function scheduleEvals({
         },
       );
     }
-    if (sessionActivity && rules.sessionTranscriptRules.length > 0) {
+    if (sessionActivity && matchesSessionRules) {
       const { sessionId } = sessionActivity;
       sessionRuleIds = await matchTranscriptRules(
         "session",
