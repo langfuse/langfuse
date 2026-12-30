@@ -20,23 +20,10 @@ export function OrganizationPicker({
   description: string | undefined;
   canCreateOrganizations: boolean;
 }) {
-  const [only, ...others] = organizations;
-  return (
-    <Form.Field label="Organization" description={description}>
-      {(field) => {
-        if (!only) {
-          return (
-            <NoOrganization canCreateOrganizations={canCreateOrganizations} />
-          );
-        }
-        if (others.length === 0) {
-          return (
-            <p id={field.id} className="ph-no-capture text-sm">
-              {only.label}
-            </p>
-          );
-        }
-        return (
+  if (organizations.length > 1) {
+    return (
+      <Form.Field label="Organization" description={description}>
+        {(field) => (
           <div className="ph-no-capture">
             <SelectInput
               id={field.id}
@@ -49,9 +36,19 @@ export function OrganizationPicker({
               search={{ placeholder: "Search organizations" }}
             />
           </div>
-        );
-      }}
-    </Form.Field>
+        )}
+      </Form.Field>
+    );
+  }
+  const [only] = organizations;
+  return (
+    <Form.CompositeField label="Organization" description={description}>
+      {only ? (
+        <p className="ph-no-capture text-sm">{only.label}</p>
+      ) : (
+        <NoOrganization canCreateOrganizations={canCreateOrganizations} />
+      )}
+    </Form.CompositeField>
   );
 }
 

@@ -1,7 +1,7 @@
 import { GatewayModelAccessPolicyDialogController } from "@/src/features/ai-gateway/components/GatewayModelAccessPolicyDialogController/GatewayModelAccessPolicyDialogController";
 import { GatewayModelAccessPoliciesTable } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayModelAccessPoliciesTab/components/GatewayModelAccessPoliciesTable/GatewayModelAccessPoliciesTable";
 import { GatewayTargetsTableTabShell } from "@/src/features/ai-gateway/components/GatewayTargetsTableTabShell/GatewayTargetsTableTabShell";
-import { toAsyncTableData } from "@/src/features/ai-gateway/fns/toAsyncTableData";
+import { toAsyncTableData } from "@/src/components/table/toAsyncTableData";
 import { useGatewayModelAccessPoliciesTableState } from "@/src/features/ai-gateway/hooks/useGatewayModelAccessPoliciesTableState";
 import { useInvalidateGatewayModelAccessPolicies } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayModelAccessPolicies";
 import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";

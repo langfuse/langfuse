@@ -206,90 +206,114 @@ export function isApiScope(scope: string): scope is ApiScope {
   return Object.hasOwn(API_SCOPES, scope);
 }
 
-export function describeScope(scope: string): string {
-  return isApiScope(scope) ? API_SCOPES[scope].description : scope;
-}
-
-/** PermissionLevel is what the user picks for one group of scopes at consent. A scope without read and write variants, like the gateway's, counts as read. */
+/** PermissionLevel is what the user grants a section at consent; "write" includes "read". */
 export type PermissionLevel = "none" | "read" | "write";
 
-/** PermissionGroup is one resource the client asked for, with the levels the user can pick from. */
-export type PermissionGroup = {
-  key: string;
-  label: string;
-  section: string;
-  /** The requested scope each level grants. "write" also keeps the read scope. */
-  scopes: Partial<Record<Exclude<PermissionLevel, "none">, string>>;
+/** Access is what a scope allows on its resource: a level, or "use" for a scope without levels, like the gateway's. */
+type Access = Exclude<PermissionLevel, "none"> | "use";
+
+export const ACCESS_LABELS: Record<PermissionLevel | Access, string> = {
+  none: "None",
+  read: "Read",
+  write: "Write",
+  use: "Use",
 };
 
-/** PERMISSION_GROUPS label each group of scopes and place it in a section; their order is the display order. */
-const PERMISSION_GROUPS: Record<string, { label: string; section: string }> = {
-  project: { label: "Project", section: "Observability" },
-  traces: { label: "Traces and sessions", section: "Observability" },
-  media: { label: "Media", section: "Observability" },
-  metrics: { label: "Metrics", section: "Observability" },
-  topics: { label: "Topics", section: "Observability" },
-  comments: { label: "Comments", section: "Observability" },
-  prompts: { label: "Prompts", section: "Prompt management" },
-  skills: { label: "Skills", section: "Prompt management" },
-  models: { label: "Models", section: "Prompt management" },
+type ResourceOf<S> = S extends `${infer Resource}:${string}` ? Resource : never;
+
+/** SECTIONS describe the sections scopes are shown in. */
+const SECTIONS = {
+  Observability: "Traces and what is recorded with them",
+  "Prompt management": "Prompts, skills and the models they run on",
+  Evaluation: "Datasets, experiments, scores and evaluators",
+  "Dashboards and alerts": "Dashboards and alerts on your data",
+  "AI gateway": "Use models through the AI gateway",
+};
+
+/**
+ * RESOURCES name what the scopes are about, as they read within a sentence, and
+ * place each in a section; grouped by section, their order is the display order.
+ */
+const RESOURCES: Record<
+  ResourceOf<ApiScope>,
+  { label: string; section: keyof typeof SECTIONS }
+> = {
+  project: { label: "project", section: "Observability" },
+  traces: { label: "traces and sessions", section: "Observability" },
+  media: { label: "media", section: "Observability" },
+  metrics: { label: "metrics", section: "Observability" },
+  topics: { label: "topics", section: "Observability" },
+  comments: { label: "comments", section: "Observability" },
+  prompts: { label: "prompts", section: "Prompt management" },
+  skills: { label: "skills", section: "Prompt management" },
+  models: { label: "models", section: "Prompt management" },
   llm_connections: { label: "LLM connections", section: "Prompt management" },
-  datasets: { label: "Datasets", section: "Evaluation" },
-  experiments: { label: "Experiments", section: "Evaluation" },
-  scores: { label: "Scores", section: "Evaluation" },
-  evaluators: { label: "Evaluators", section: "Evaluation" },
-  annotation_queues: { label: "Annotation queues", section: "Evaluation" },
-  dashboards: { label: "Dashboards", section: "Dashboards and alerts" },
-  alerts: { label: "Alerts", section: "Dashboards and alerts" },
+  datasets: { label: "datasets", section: "Evaluation" },
+  experiments: { label: "experiments", section: "Evaluation" },
+  scores: { label: "scores", section: "Evaluation" },
+  evaluators: { label: "evaluators", section: "Evaluation" },
+  annotation_queues: { label: "annotation queues", section: "Evaluation" },
+  dashboards: { label: "dashboards", section: "Dashboards and alerts" },
+  alerts: { label: "alerts", section: "Dashboards and alerts" },
   gateway: { label: "AI gateway", section: "AI gateway" },
 };
 
-/** groupScopes folds the requested scopes into one group per resource, in display order. */
-export function groupScopes(scopes: string[]): PermissionGroup[] {
-  const groups = new Map<string, PermissionGroup>();
-  for (const scope of scopes) {
-    const [key = scope, action] = scope.split(":");
-    const group = groups.get(key) ?? {
-      key,
-      ...(PERMISSION_GROUPS[key] ?? { label: key, section: "Other" }),
-      scopes: {},
+/** ScopeSection is a section of requested or granted scopes, by resource and by what they allow. */
+export type ScopeSection = {
+  name: string;
+  description: string;
+  resources: { label: string; access: Access[] }[];
+  scopes: Record<Access, ApiScope[]>;
+};
+
+function accessOf(scope: ApiScope): Access {
+  if (scope.endsWith(":read")) return "read";
+  if (scope.endsWith(":write")) return "write";
+  return "use";
+}
+
+/** groupSections lays API scopes out in sections, in display order, and leaves out any other scope. */
+export function groupSections(scopes: readonly string[]): ScopeSection[] {
+  const sections = new Map<string, ScopeSection>();
+  for (const [resource, { label, section: name }] of Object.entries(
+    RESOURCES,
+  )) {
+    const own = API_SCOPE_NAMES.filter(
+      (scope) => scope.startsWith(`${resource}:`) && scopes.includes(scope),
+    );
+    if (own.length === 0) continue;
+    const section = sections.get(name) ?? {
+      name,
+      description: SECTIONS[name],
+      resources: [],
+      scopes: { read: [], write: [], use: [] },
     };
-    const level = action === "write" ? "write" : "read";
-    group.scopes[level] = scope;
-    groups.set(key, group);
+    section.resources.push({ label, access: own.map(accessOf) });
+    for (const scope of own) section.scopes[accessOf(scope)].push(scope);
+    sections.set(name, section);
   }
-  const order = Object.keys(PERMISSION_GROUPS);
-  const rank = (g: PermissionGroup) => {
-    const index = order.indexOf(g.key);
-    return index < 0 ? order.length : index;
-  };
-  return [...groups.values()].sort((a, b) => rank(a) - rank(b));
+  return [...sections.values()];
 }
 
-/** presetLevel picks a group's level for a "set all" choice: the closest one the group offers, never more than asked. */
-export function presetLevel(
-  group: PermissionGroup,
-  preset: "none" | "read" | "write",
+/** Levels are the levels the user picked at consent, by section name. */
+export type Levels = Partial<Record<string, PermissionLevel>>;
+
+/** levelOf is a section's picked level, else Read where it has read scopes: writes are opt-in. */
+export function levelOf(
+  levels: Levels,
+  section: ScopeSection,
 ): PermissionLevel {
-  if (preset === "none") return "none";
-  if (preset === "write" && group.scopes.write) return "write";
-  return group.scopes.read ? "read" : "none";
+  return (
+    levels[section.name] ?? (section.scopes.read.length > 0 ? "read" : "none")
+  );
 }
 
-/** scopesForLevels turns the user's picks into the scopes to grant. */
-export function scopesForLevels(
-  groups: PermissionGroup[],
-  levels: Record<string, PermissionLevel>,
-): string[] {
-  return groups.flatMap((group) => {
-    const level = levels[group.key] ?? "none";
-    if (level === "none") return [];
-    if (level === "write") {
-      return [group.scopes.read, group.scopes.write].filter(
-        (scope) => scope !== undefined,
-      );
-    }
-    const scope = group.scopes[level];
-    return scope ? [scope] : [];
-  });
+/** grantedScopes are a section's scopes granted at a level; a scope without levels is granted at any. */
+export function grantedScopes(
+  section: ScopeSection,
+  level: PermissionLevel,
+): ApiScope[] {
+  const { read, write, use } = section.scopes;
+  if (level === "none") return use;
+  return level === "read" ? [...use, ...read] : [...use, ...read, ...write];
 }

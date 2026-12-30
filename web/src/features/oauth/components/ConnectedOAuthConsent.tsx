@@ -1,23 +1,23 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/router";
 import { useState } from "react";
+import { z } from "zod";
 
 import { Form } from "@/src/components/design-system/Form/Form";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { env } from "@/src/env.mjs";
-import { AccessPicker } from "@/src/features/oauth/components/AccessPicker";
 import { ClientTrustNotice } from "@/src/features/oauth/components/ClientTrustNotice";
 import { OAuthConsentCard } from "@/src/features/oauth/components/OAuthConsentCard";
 import { OAuthConsentError } from "@/src/features/oauth/components/OAuthConsentError";
 import { OrganizationPicker } from "@/src/features/oauth/components/OrganizationPicker";
 import { PermissionList } from "@/src/features/oauth/components/PermissionList";
-import { offersAccessChoice } from "@/src/features/oauth/components/permissionLevels";
 import {
   GATEWAY_SCOPE,
-  groupScopes,
-  presetLevel,
-  scopesForLevels,
+  grantedScopes,
+  groupSections,
+  levelOf,
+  type Levels,
 } from "@/src/features/oauth/scopes";
 import {
   type ConsentDecision,
@@ -33,6 +33,81 @@ const ERROR_MESSAGES: Record<InteractionErrorCode, string> = {
   failed: "Something went wrong. Try again.",
 };
 
+const InteractionErrorSchema = z.object({
+  error: z.enum([
+    "expired",
+    "forbidden",
+    "invalid",
+    "failed",
+  ]) satisfies z.ZodType<InteractionErrorCode>,
+});
+
+const ConsentRequestSchema = z.object({
+  clientName: z.string(),
+  trust: z.enum(["verified", "langfuse", "unverified"]),
+  local: z.boolean(),
+  clientHost: z.string().nullable(),
+  redirectTarget: z.string(),
+  scopes: z.array(z.string()),
+}) satisfies z.ZodType<ConsentRequest>;
+
+const DecisionAnswerSchema = z.object({ redirectTo: z.string() });
+
+class InteractionError extends Error {
+  readonly code: InteractionErrorCode;
+
+  constructor(code: InteractionErrorCode) {
+    super(`The consent interaction failed: ${code}`);
+    this.code = code;
+  }
+}
+
+function errorCode(error: Error): InteractionErrorCode {
+  return error instanceof InteractionError ? error.code : "failed";
+}
+
+function interactionUrl(uid: string, step: "details" | "decision") {
+  return `${env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/oauth/interaction/${encodeURIComponent(uid)}/${step}`;
+}
+
+async function readAnswer<T>(
+  response: Response,
+  schema: z.ZodType<T>,
+): Promise<T> {
+  const body: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new InteractionError(
+      InteractionErrorSchema.safeParse(body).data?.error ?? "failed",
+    );
+  }
+  const answer = schema.safeParse(body);
+  if (!answer.success) throw new InteractionError("failed");
+  return answer.data;
+}
+
+async function fetchConsentRequest(uid: string) {
+  const response = await fetch(interactionUrl(uid, "details"), {
+    credentials: "same-origin",
+  });
+  return readAnswer(response, ConsentRequestSchema);
+}
+
+async function sendDecision(uid: string, decision: ConsentDecision) {
+  const response = await fetch(interactionUrl(uid, "decision"), {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(decision),
+  });
+  const { redirectTo } = await readAnswer(response, DecisionAnswerSchema);
+  return redirectTo;
+}
+
+function answerOf(decision: ConsentDecision | undefined) {
+  if (decision === undefined) return null;
+  return decision.approve ? "approve" : "deny";
+}
+
 /** whyBlocked says what the user still has to do before authorizing, or null. */
 function whyBlocked(
   organizationCount: number,
@@ -47,52 +122,20 @@ function whyBlocked(
   return null;
 }
 
-function errorMessage(code: unknown): string {
-  return typeof code === "string" && Object.hasOwn(ERROR_MESSAGES, code)
-    ? ERROR_MESSAGES[code as InteractionErrorCode]
-    : ERROR_MESSAGES.failed;
-}
-
-async function callInteraction<T>(
-  uid: string,
-  step: "details" | "decision",
-  body?: ConsentDecision,
-): Promise<T> {
-  const response = await fetch(
-    `${env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/oauth/interaction/${encodeURIComponent(uid)}/${step}`,
-    body === undefined
-      ? { credentials: "same-origin" }
-      : {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(body),
-        },
-  );
-  const json = (await response.json().catch(() => null)) as {
-    error?: string;
-  } | null;
-  if (!response.ok || !json) throw new Error(errorMessage(json?.error));
-  return json as T;
-}
-
 export function ConnectedOAuthConsent({ uid }: { uid: string }) {
   const request = useQuery({
     queryKey: ["oauth-consent", uid],
-    queryFn: () => callInteraction<ConsentRequest>(uid, "details"),
+    queryFn: () => fetchConsentRequest(uid),
     retry: false,
     refetchOnWindowFocus: false,
   });
 
   if (request.isError) {
+    const code = errorCode(request.error);
     return (
       <OAuthConsentError
-        title={
-          request.error.message === ERROR_MESSAGES.expired
-            ? "Request expired"
-            : "Cannot continue"
-        }
-        message={request.error.message}
+        title={code === "expired" ? "Request expired" : "Cannot continue"}
+        message={ERROR_MESSAGES[code]}
       />
     );
   }
@@ -116,47 +159,25 @@ function ConsentForm({
   const session = useSession();
   const router = useRouter();
   const [pickedOrganizationId, setOrganizationId] = useState("");
-  const groups = groupScopes(request.scopes);
-  // Read access by default: the user opts in to writes.
-  const [levels, setLevels] = useState(() =>
-    Object.fromEntries(groups.map((g) => [g.key, presetLevel(g, "read")])),
-  );
-  const [pending, setPending] = useState<"approve" | "deny" | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const scopes = scopesForLevels(groups, levels);
+  const [levels, setLevels] = useState<Levels>({});
+  const decide = useMutation({
+    mutationFn: (decision: ConsentDecision) => sendDecision(uid, decision),
+    onSuccess: (redirectTo) => router.push(redirectTo),
+  });
 
+  const sections = groupSections(request.scopes);
+  const scopes = sections.flatMap((section) =>
+    grantedScopes(section, levelOf(levels, section)),
+  );
   const organizations = (session.data?.user?.organizations ?? []).map(
     (organization) => ({ value: organization.id, label: organization.name }),
   );
   // With a single organization there is nothing to pick.
   const organizationId =
     pickedOrganizationId ||
-    (organizations.length === 1 ? organizations[0]!.value : "");
-  const blockedReason = whyBlocked(
-    organizations.length,
-    organizationId,
-    scopes,
-  );
-
-  const answer = async (decision: ConsentDecision) => {
-    setPending(decision.approve ? "approve" : "deny");
-    setError(null);
-    try {
-      const { redirectTo } = await callInteraction<{ redirectTo: string }>(
-        uid,
-        "decision",
-        decision,
-      );
-      await router.push(redirectTo);
-    } catch (decisionError) {
-      setError(
-        decisionError instanceof Error
-          ? decisionError.message
-          : ERROR_MESSAGES.failed,
-      );
-      setPending(null);
-    }
-  };
+    (organizations.length === 1 ? organizations[0].value : "");
+  // The answer stays pending while the browser follows the redirect.
+  const pending = answerOf(decide.isError ? undefined : decide.variables);
 
   return (
     <OAuthConsentCard>
@@ -189,36 +210,35 @@ function ConsentForm({
                 : undefined
             }
           />
-          {offersAccessChoice(groups) ? (
-            <AccessPicker
-              groups={groups}
-              levels={levels}
-              onLevelsChange={setLevels}
-            />
-          ) : null}
         </OAuthConsentCard.Body>
         <PermissionList
-          groups={groups}
+          sections={sections}
           levels={levels}
           onLevelsChange={setLevels}
           disabled={pending !== null}
         />
         <OAuthConsentCard.Footer>
-          <Form.Error message={error} announce />
-          {request.trust === "verified" ? (
-            <ClientTrustNotice.Verified clientName={request.clientName} />
-          ) : null}
+          <Form.Error
+            message={
+              decide.isError ? ERROR_MESSAGES[errorCode(decide.error)] : null
+            }
+            announce
+          />
           <OAuthConsentCard.RedirectNotice
             redirectTarget={request.redirectTarget}
           />
           <OAuthConsentCard.Actions
             clientName={request.clientName}
             pending={pending}
-            blockedReason={blockedReason}
+            blockedReason={whyBlocked(
+              organizations.length,
+              organizationId,
+              scopes,
+            )}
             onAuthorize={() =>
-              answer({ approve: true, organizationId, scopes })
+              decide.mutate({ approve: true, organizationId, scopes })
             }
-            onCancel={() => answer({ approve: false })}
+            onCancel={() => decide.mutate({ approve: false })}
           />
         </OAuthConsentCard.Footer>
       </OAuthConsentCard.Panel>

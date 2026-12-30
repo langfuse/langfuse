@@ -8,7 +8,10 @@ import {
 } from "@testing-library/react";
 
 import { ConnectedOAuthConsent } from "@/src/features/oauth/components/ConnectedOAuthConsent";
-import { type ConsentRequest } from "@/src/features/oauth/server/consent";
+import {
+  type ConsentDecision,
+  type ConsentRequest,
+} from "@/src/features/oauth/server/consent";
 
 const { session, push } = vi.hoisted(() => ({
   session: {
@@ -44,15 +47,14 @@ const REQUEST: ConsentRequest = {
   scopes: ["prompts:read", "prompts:write", "traces:read"],
 };
 
+type Reply = { status: number; body: unknown };
+
 /** answer stubs the consent API: the request details, then the decision. */
 function answer({
-  details = { status: 200, body: REQUEST as unknown },
-  decision = {
-    status: 200,
-    body: { redirectTo: "/api/oauth/auth/resume" } as unknown,
-  },
-} = {}) {
-  const decisions: unknown[] = [];
+  details = { status: 200, body: REQUEST },
+  decision = { status: 200, body: { redirectTo: "/api/oauth/auth/resume" } },
+}: { details?: Reply; decision?: Reply } = {}) {
+  const decisions: ConsentDecision[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const step = String(input).endsWith("/decision") ? decision : details;
     if (init?.body) decisions.push(JSON.parse(String(init.body)));
@@ -72,11 +74,16 @@ function renderConsent() {
 const authorizeButton = () =>
   screen.findByRole("button", { name: /^Authorize / });
 
+/** pickLevel picks a section's level the way a pointer does: the tabs select on mouse down. */
+function pickLevel(tablist: HTMLElement, level: string) {
+  fireEvent.mouseDown(within(tablist).getByRole("tab", { name: level }));
+}
+
 /** sortScopes ignores the order the page lists scopes in; what matters is which ones. */
-const sortScopes = (decision: unknown) => {
-  const { scopes, ...rest } = decision as { scopes: string[] };
-  return { ...rest, scopes: [...scopes].sort() };
-};
+const sortScopes = (decision: ConsentDecision) =>
+  decision.approve
+    ? { ...decision, scopes: decision.scopes.toSorted() }
+    : decision;
 
 beforeEach(() => {
   session.organizations = ONE_ORG;
@@ -88,56 +95,47 @@ afterEach(() => {
 });
 
 describe("OAuth consent page", () => {
+  const NOTICES = {
+    langfuse: /is a Langfuse app/,
+    local: /identifies itself as/,
+    web: /has not verified/,
+  };
+
   it.each([
     {
       who: "a verified client",
-      view: {
-        clientName: "Claude",
-        trust: "verified",
-        local: false,
-        clientHost: "claude.ai",
-      },
-      says: "Continue only if you started this sign-in from Claude.",
-      badge: "Verified",
+      view: { trust: "verified", local: false },
+      notice: null,
     },
     {
       who: "a client on this device",
       view: { trust: "unverified", local: true },
-      says: "This app identifies itself as Claude Code. Continue only if you started this sign-in from Claude Code.",
-      badge: "Unverified",
+      notice: "local",
     },
     {
       who: "Langfuse's own app on this device",
-      view: {
-        clientName: "Langfuse AI gateway",
-        trust: "langfuse",
-        local: true,
-        clientHost: null,
-      },
-      says: "Langfuse AI gateway is a Langfuse app running on this device. Continue only if you started this sign-in yourself.",
-      badge: "Langfuse app",
+      view: { trust: "langfuse", local: true, clientHost: null },
+      notice: "langfuse",
     },
     {
       who: "an unknown web client",
-      view: {
-        clientName: "Some tool",
-        trust: "unverified",
-        local: false,
-        clientHost: "tool.example",
-      },
-      says: "Langfuse has not verified Some tool (published by tool.example). Continue only if you trust it and started this sign-in from it.",
-      badge: "Unverified",
+      view: { trust: "unverified", local: false },
+      notice: "web",
     },
-  ])("tells the user who is asking for $who", async ({ view, says, badge }) => {
+  ])("shows the trust notice that fits $who", async ({ view, notice }) => {
     answer({ details: { status: 200, body: { ...REQUEST, ...view } } });
     renderConsent();
+    await authorizeButton();
 
-    const warning = await screen.findByText(
-      (_, element) => element?.tagName === "P" && element.textContent === says,
-    );
-    expect(warning).toHaveClass("ph-no-capture");
-    expect(screen.getByText(badge)).toBeInTheDocument();
-    // Untrusted names and the user's email stay out of session replays.
+    for (const [variant, text] of Object.entries(NOTICES)) {
+      const shown = screen.queryByText(text);
+      if (variant === notice) {
+        // Untrusted names stay out of session replays.
+        expect(shown).toHaveClass("ph-no-capture");
+      } else {
+        expect(shown).toBeNull();
+      }
+    }
     expect(screen.getByRole("heading", { level: 1 })).toHaveClass(
       "ph-no-capture",
     );
@@ -164,18 +162,19 @@ describe("OAuth consent page", () => {
     ]);
   });
 
-  it("sends exactly the scopes the user picks", async () => {
+  it("sends exactly the scopes the user picks per section", async () => {
     const decisions = answer();
     renderConsent();
     await authorizeButton();
-    fireEvent.click(screen.getByRole("radio", { name: "Read and write" }));
-    fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
-    fireEvent.click(
-      within(
-        screen.getByRole("radiogroup", { name: "Traces and sessions access" }),
-      ).getByRole("radio", { name: "None" }),
-    );
 
+    pickLevel(
+      screen.getByRole("tablist", { name: "Prompt management access" }),
+      "Write",
+    );
+    pickLevel(
+      screen.getByRole("tablist", { name: "Observability access" }),
+      "None",
+    );
     fireEvent.click(await authorizeButton());
 
     await waitFor(() => expect(decisions).toHaveLength(1));
@@ -185,6 +184,28 @@ describe("OAuth consent page", () => {
         organizationId: "org-1",
         scopes: ["prompts:read", "prompts:write"],
       },
+    ]);
+  });
+
+  it("states gateway access instead of offering levels for it", async () => {
+    const decisions = answer({
+      details: {
+        status: 200,
+        body: { ...REQUEST, trust: "langfuse", scopes: ["gateway:invoke"] },
+      },
+    });
+    renderConsent();
+    const authorize = await authorizeButton();
+
+    expect(
+      screen.getByText("Use models through the AI gateway"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("tablist")).toBeNull();
+    fireEvent.click(authorize);
+
+    await waitFor(() => expect(decisions).toHaveLength(1));
+    expect(decisions).toEqual([
+      { approve: true, organizationId: "org-1", scopes: ["gateway:invoke"] },
     ]);
   });
 
@@ -205,7 +226,12 @@ describe("OAuth consent page", () => {
     renderConsent();
     await authorizeButton();
 
-    expect(screen.getByText("Acme").closest("button")).toBeNull();
+    expect(
+      within(screen.getByRole("group", { name: "Organization" })).getByText(
+        "Acme",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).toBeNull();
   });
 
   it("points a user without an organization to creating one", async () => {
@@ -225,11 +251,8 @@ describe("OAuth consent page", () => {
     const authorize = await authorizeButton();
     expect(authorize).toBeEnabled();
 
-    for (const group of screen.getAllByRole("radiogroup", {
-      name: /access$/,
-    })) {
-      const none = within(group).queryByRole("radio", { name: "None" });
-      if (none) fireEvent.click(none);
+    for (const tablist of screen.getAllByRole("tablist", { name: /access$/ })) {
+      pickLevel(tablist, "None");
     }
 
     expect(authorize).toBeDisabled();

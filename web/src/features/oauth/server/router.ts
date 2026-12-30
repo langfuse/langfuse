@@ -23,8 +23,8 @@ const signInSelect = {
 
 type SignIn = Prisma.OAuthGrantGetPayload<{ select: typeof signInSelect }>;
 
-/** toConnection describes one application in one organization from the sign-ins to it. */
-function toConnection(id: string, signIns: SignIn[]) {
+/** toApplication describes one application in one organization from the sign-ins to it. */
+function toApplication(id: string, signIns: SignIn[]) {
   const { client, organizationMembership } = signIns[0];
   return {
     id,
@@ -42,14 +42,14 @@ function toConnection(id: string, signIns: SignIn[]) {
 }
 
 /**
- * Lists and revokes the signed-in user's own OAuth connections, across all
- * their organizations. A connection is one application in one organization;
- * each sign-in to it, from any machine, is a grant of its own. It is listed
- * while a sign-in has a token the application can still use. A connection is
- * part of the user's account, so nobody else sees or revokes it here; leaving
- * an organization ends its connections.
+ * Lists and revokes the applications the signed-in user authorized with OAuth,
+ * across all their organizations. An authorized application is one
+ * application in one organization; each sign-in to it, from any machine, is a
+ * grant of its own. It is listed while a sign-in has a token the application
+ * can still use. It is part of the user's account, so nobody else sees or
+ * revokes it here; leaving an organization ends its authorizations.
  */
-export const oauthConnectionsRouter = createTRPCRouter({
+export const authorizedApplicationsRouter = createTRPCRouter({
   list: authenticatedProcedure.query(async ({ ctx }) => {
     const now = new Date();
     const grants = await ctx.prisma.oAuthGrant.findMany({
@@ -62,18 +62,18 @@ export const oauthConnectionsRouter = createTRPCRouter({
       orderBy: { createdAt: "desc" },
       take: 1000,
     });
-    const connections = Map.groupBy(
+    const applications = Map.groupBy(
       grants,
       (g) => `${g.client.id}:${g.organizationMembership.organization.id}`,
     );
     return {
-      connections: [...connections].map(([id, signIns]) =>
-        toConnection(id, signIns),
+      applications: [...applications].map(([id, signIns]) =>
+        toApplication(id, signIns),
       ),
     };
   }),
 
-  /** revoke disconnects an application from an organization, ending every sign-in to it. */
+  /** revoke ends an application's access to one organization, ending every sign-in to it there. */
   revoke: authenticatedProcedure
     .input(z.object({ applicationId: z.string(), organizationId: z.string() }))
     .mutation(async ({ input, ctx }) => {

@@ -1,8 +1,10 @@
+import Link from "next/link";
 import { type ReactNode } from "react";
 
 import { Button } from "@/src/components/design-system/Button/Button";
 import { LangfuseIcon } from "@/src/components/design-system/LangfuseIcon/LangfuseIcon";
 import { type ClientTrust } from "@/src/features/oauth/server/consent";
+import { accountSettingsPath } from "@/src/features/settings/accountSettingsPath";
 import { cn } from "@/src/utils/tailwind";
 
 /** OAuthConsentCard lays out the consent page and ends with where to revoke access later. */
@@ -11,8 +13,27 @@ function OAuthConsentCardRoot({ children }: { children: ReactNode }) {
     <div className="flex flex-col gap-4 wrap-anywhere">
       {children}
       <p className="text-muted-foreground text-center text-xs">
-        Revoke access any time in Account settings → Connected applications.
+        Revoke access any time in{" "}
+        <Link
+          href={accountSettingsPath(undefined, "authorized-applications")}
+          target="_blank"
+          className="text-foreground underline"
+        >
+          Account settings → Authorized applications
+        </Link>
+        .
       </p>
+    </div>
+  );
+}
+
+function Logo() {
+  return (
+    <div
+      className="bg-card mb-1 flex size-11 items-center justify-center rounded-xl border shadow-sm"
+      aria-hidden
+    >
+      <LangfuseIcon size={32} alt="" />
     </div>
   );
 }
@@ -54,12 +75,7 @@ function Header({
   const badge = TRUST_BADGES[trust];
   return (
     <div className="flex flex-col items-center gap-1.5 text-center">
-      <div
-        className="bg-card mb-1 flex size-11 items-center justify-center rounded-xl border shadow-sm"
-        aria-hidden
-      >
-        <LangfuseIcon size={32} alt="" />
-      </div>
+      <Logo />
       <h1 className="text-primary ph-no-capture text-xl font-bold tracking-tight">
         Authorize {clientName}
       </h1>
@@ -113,7 +129,7 @@ function RedirectNotice({ redirectTarget }: { redirectTarget: string }) {
   return (
     <p className="text-muted-foreground text-xs">
       Once you authorize, you will be redirected to{" "}
-      <span className="text-foreground ph-no-capture font-bold break-all">
+      <span className="text-foreground ph-no-capture font-bold wrap-anywhere">
         {redirectTarget}
       </span>
       .
@@ -166,6 +182,7 @@ function Actions({
 }
 
 export const OAuthConsentCard = Object.assign(OAuthConsentCardRoot, {
+  Logo,
   Header,
   Panel,
   Body,

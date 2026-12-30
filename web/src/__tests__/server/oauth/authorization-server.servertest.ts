@@ -507,7 +507,7 @@ describe("OAuth authorization server", () => {
     });
   });
 
-  describe("connected applications", () => {
+  describe("authorized applications", () => {
     /** callerAs calls the tRPC API as a user with a role in the organization. */
     const callerAs = (
       userId: string,
@@ -530,7 +530,7 @@ describe("OAuth authorization server", () => {
         prisma,
       });
 
-    it("lists one connection per application and organization, with what its sign-ins may do", async () => {
+    it("lists one row per application and organization, with what its sign-ins may do", async () => {
       const { orgId, projectId, user } = await newMember();
       const client = documentClient();
       // Signing in again, say from another machine, adds a sign-in, not a row.
@@ -542,14 +542,14 @@ describe("OAuth authorization server", () => {
       );
       await connect(gatewayClient, GATEWAY, { organizationId: orgId });
 
-      const { connections } = await callerAs(user.id, {
+      const { applications } = await callerAs(user.id, {
         orgId,
         projectId,
         role: Role.MEMBER,
-      }).oauthConnections.list();
+      }).authorizedApplications.list();
 
-      expect(connections).toHaveLength(2);
-      expect(connections).toEqual(
+      expect(applications).toHaveLength(2);
+      expect(applications).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
             clientName: "Example CIMD client",
@@ -569,8 +569,8 @@ describe("OAuth authorization server", () => {
     it("lists only applications that can still use a token", async () => {
       const { orgId, projectId, user } = await newMember();
       const member = callerAs(user.id, { orgId, projectId, role: Role.MEMBER });
-      const connected = async () =>
-        (await member.oauthConnections.list()).connections.length;
+      const listed = async () =>
+        (await member.authorizedApplications.list()).applications.length;
 
       // Approved, but the application never exchanged its code.
       const consent = await openConsent(documentClient(), TRACES);
@@ -580,10 +580,10 @@ describe("OAuth authorization server", () => {
         scopes: ["traces:read"],
       });
       expect(approval.status).toBe(200);
-      expect(await connected()).toBe(0);
+      expect(await listed()).toBe(0);
 
       await connect(gatewayClient, GATEWAY, { organizationId: orgId });
-      expect(await connected()).toBe(1);
+      expect(await listed()).toBe(1);
 
       // Between uses only the refresh token is left.
       const tokensOf = (type?: "ACCESS") => ({
@@ -595,13 +595,13 @@ describe("OAuth authorization server", () => {
         where: tokensOf("ACCESS"),
         data: expired,
       });
-      expect(await connected()).toBe(1);
+      expect(await listed()).toBe(1);
 
       await prisma.oAuthToken.updateMany({ where: tokensOf(), data: expired });
-      expect(await connected()).toBe(0);
+      expect(await listed()).toBe(0);
     });
 
-    it("lets only the user disconnect a connection, which ends every sign-in to it", async () => {
+    it("lets only the user revoke an application, which ends every sign-in to it", async () => {
       const { orgId, projectId, user } = await newMember();
       const client = documentClient();
       const signIns = [
@@ -609,9 +609,10 @@ describe("OAuth authorization server", () => {
         await connect(client, TRACES, { organizationId: orgId }),
       ];
       const owner = callerAs(user.id, { orgId, projectId, role: Role.MEMBER });
-      const [connection] = (await owner.oauthConnections.list()).connections;
+      const [application] = (await owner.authorizedApplications.list())
+        .applications;
       const target = {
-        applicationId: connection.applicationId,
+        applicationId: application.applicationId,
         organizationId: orgId,
       };
       const admin = await prisma.user.create({
@@ -628,18 +629,52 @@ describe("OAuth authorization server", () => {
         role: Role.ADMIN,
       });
 
-      // Connections belong to the user: not even an admin sees or revokes them.
-      expect((await asAdmin.oauthConnections.list()).connections).toEqual([]);
+      // Authorizations belong to the user: not even an admin sees or revokes them.
+      expect(
+        (await asAdmin.authorizedApplications.list()).applications,
+      ).toEqual([]);
       await expect(
-        asAdmin.oauthConnections.revoke(target),
+        asAdmin.authorizedApplications.revoke(target),
       ).rejects.toMatchObject({ code: "NOT_FOUND" });
 
-      await owner.oauthConnections.revoke(target);
+      await owner.authorizedApplications.revoke(target);
 
       for (const { access_token } of signIns) {
         expect(await mcpAccepts(access_token)).toBe(false);
       }
-      expect((await owner.oauthConnections.list()).connections).toEqual([]);
+      expect((await owner.authorizedApplications.list()).applications).toEqual(
+        [],
+      );
+    });
+
+    it("revokes an application in one organization and keeps it in the others", async () => {
+      const { orgId, projectId, user } = await newMember();
+      const other = await createOrgProjectAndApiKey();
+      await createOrgMembership(prisma, {
+        orgId: other.orgId,
+        userId: user.id,
+        role: Role.MEMBER,
+      });
+      const client = documentClient();
+      await connect(client, TRACES, { organizationId: orgId });
+      const kept = await connect(client, TRACES, {
+        organizationId: other.orgId,
+      });
+      const owner = callerAs(user.id, { orgId, projectId, role: Role.MEMBER });
+      const [application] = (await owner.authorizedApplications.list())
+        .applications;
+
+      await owner.authorizedApplications.revoke({
+        applicationId: application.applicationId,
+        organizationId: orgId,
+      });
+
+      expect((await owner.authorizedApplications.list()).applications).toEqual([
+        expect.objectContaining({
+          organization: expect.objectContaining({ id: other.orgId }),
+        }),
+      ]);
+      expect(await mcpAccepts(kept.access_token)).toBe(true);
     });
   });
 });

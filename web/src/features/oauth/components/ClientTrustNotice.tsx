@@ -4,10 +4,9 @@ import { Callout } from "@/src/components/design-system/Callout/Callout";
 
 /**
  * ClientTrustNotice says, above the consent form, why Langfuse cannot vouch
- * for the client and to continue only from a sign-in the user started. A
- * verified client gets ClientTrustNotice.Verified by the Authorize button.
+ * for the client and to continue only from a sign-in the user started.
  */
-function ClientTrustNoticeRoot({
+export function ClientTrustNotice({
   trust,
   local,
   clientName,
@@ -51,16 +50,3 @@ function ClientTrustNoticeRoot({
     </Callout>
   );
 }
-
-function VerifiedClientNotice({ clientName }: { clientName: string }) {
-  return (
-    <p className="text-muted-foreground ph-no-capture text-xs">
-      Continue only if you started this sign-in from{" "}
-      <span className="text-foreground font-bold">{clientName}</span>.
-    </p>
-  );
-}
-
-export const ClientTrustNotice = Object.assign(ClientTrustNoticeRoot, {
-  Verified: VerifiedClientNotice,
-});
