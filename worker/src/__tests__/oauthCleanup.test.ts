@@ -69,7 +69,7 @@ const flowState = (expiresAt: Date) =>
     data: { kind: "Interaction", id: randomUUID(), payload: {}, expiresAt },
   });
 
-describe("daily OAuth cleanup", () => {
+describe("OAuth cleanup", () => {
   it("deletes tokens, grants and flow state once expired, whatever the database's timezone, and keeps the rest, including used refresh tokens that have not expired", async () => {
     // A connection whose client never came back: one expired token.
     const live = await connection(future());
