@@ -20,7 +20,7 @@ import {
   type OrganizationWithProjects,
 } from "@/src/features/auth/policy/organizationRepository";
 import { ContextResolver } from "@/src/features/auth/policy/contextResolver";
-import { Verifier } from "@/src/features/apiKey/verifier";
+import { Verifier, invalidCredentials } from "@/src/features/apiKey/verifier";
 import { type ApiKeyRepository } from "@/src/features/apiKey/apiKeyRepository";
 import { env } from "@/src/env.mjs";
 
@@ -216,6 +216,29 @@ describe("Authenticator consolidated context cache", () => {
       );
 
       expect((await auth.authenticate(atMcp)).success).toBe(true);
+    });
+
+    it("answers as it did before OAuth while the OAuth server is off", async () => {
+      const original = env.LANGFUSE_OAUTH_SERVER_ENABLED;
+      (
+        env as { LANGFUSE_OAUTH_SERVER_ENABLED: string }
+      ).LANGFUSE_OAUTH_SERVER_ENABLED = "false";
+      try {
+        const auth = new Authenticator(
+          verifier,
+          resolver,
+          new AuthenticatorCache(fakeRedis(), SALT),
+        );
+
+        const result = await auth.authenticate(atMcp);
+
+        expect(result.success).toBe(false);
+        expect(result.error?.message).toBe(invalidCredentials);
+      } finally {
+        (
+          env as { LANGFUSE_OAUTH_SERVER_ENABLED: string }
+        ).LANGFUSE_OAUTH_SERVER_ENABLED = original;
+      }
     });
 
     it("keeps a failed key lookup a server error the client can retry", async () => {

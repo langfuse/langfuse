@@ -4,6 +4,8 @@ import { propagation, ROOT_CONTEXT } from "@opentelemetry/api";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { prisma } from "@langfuse/shared/src/db";
+import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 import { createShaHash } from "@langfuse/shared/src/server/auth/apiKeys";
 
 import { MAX_GATEWAY_RESOLVE_VERSION } from "@/src/features/ai-gateway/server/provider/registry";
@@ -315,6 +317,44 @@ describe("withGatewayResolveSignatureVerification", () => {
         fastHashedSecretKey: hashOAuthCredential(token),
       }),
     );
+  });
+
+  it("looks up a secret key without the sk-lf- prefix as an API key, as before OAuth", async () => {
+    const secret = "secret-from-before-the-prefix";
+    const { orgId, publicKey } = await createOrgProjectAndApiKey();
+    await prisma.apiKey.update({
+      where: { publicKey },
+      data: { fastHashedSecretKey: createShaHash(secret, "test-salt") },
+    });
+    const handler = vi.fn().mockResolvedValue(undefined);
+    const pathAndQuery = `${MODELS_PATH}?api_format=anthropic.messages`;
+
+    try {
+      await withGatewayModelsSignatureVerification(handler)(
+        request({
+          method: "GET",
+          url: pathAndQuery,
+          authorization: `Bearer ${secret}`,
+          gatewayAuthorization: gatewayAuthorization({
+            secret: "current-service-secret",
+            key: secret,
+            method: "GET",
+            pathAndQuery,
+            timestamp: Math.floor(Date.now() / 1000),
+          }),
+          query: { api_format: "anthropic.messages" },
+        }),
+        response(),
+      );
+
+      expect(handler).toHaveBeenCalledWith(
+        expect.objectContaining({
+          fastHashedSecretKey: createShaHash(secret, "test-salt"),
+        }),
+      );
+    } finally {
+      await prisma.organization.delete({ where: { id: orgId } });
+    }
   });
 
   it("rejects replaying a /resolve signature on another endpoint, tampered body/query, or stripped v=2", async () => {
