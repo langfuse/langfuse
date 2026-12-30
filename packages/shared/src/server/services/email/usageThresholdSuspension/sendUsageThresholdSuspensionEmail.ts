@@ -1,5 +1,5 @@
 import { render } from "@react-email/render";
-import { createMailTransport } from "../transport";
+import { createMailTransport, getEmailSender } from "../transport";
 // import { UsageThresholdUpcomingEnforcementEmailTemplate } from "./UsageThresholdUpcomingEnforcementEmailTemplate";
 import { UsageThresholdSuspensionEmailTemplate } from "./UsageThresholdSuspensionEmailTemplate";
 import { logger } from "../../../logger";
@@ -61,10 +61,7 @@ export const sendUsageThresholdSuspensionEmail = async ({
 
     const mailOptions: any = {
       to: receiverEmail,
-      from: {
-        address: env.EMAIL_FROM_ADDRESS,
-        name: "Langfuse",
-      },
+      from: getEmailSender(env.EMAIL_FROM_ADDRESS),
       replyTo: "support@langfuse.com",
       subject: emailSubject,
       html: emailHtml,

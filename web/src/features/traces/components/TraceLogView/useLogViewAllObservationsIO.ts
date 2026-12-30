@@ -10,7 +10,7 @@
 import { useState, useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import chunk from "lodash/chunk";
-import { api } from "@/src/utils/api";
+import { api, shouldRetryResourceQuery } from "@/src/utils/api";
 import { TRACE_VIEW_CONFIG } from "@/src/features/traces/constants/traceViewConfig";
 import { type FlatLogItem } from "./log-view-types";
 import { formatDisplayName } from "./log-view-formatters";
@@ -35,6 +35,11 @@ export interface ObservationIOData {
   input?: unknown;
   output?: unknown;
   metadata?: unknown;
+}
+
+export interface LoadAllObservationIOResult {
+  data: ObservationIOData[];
+  failedObservationIds: string[];
 }
 
 /**
@@ -133,143 +138,150 @@ export function useLogViewAllObservationsIO({
    * Returns the combined data once all fetches complete.
    * Tracks failures and continues downloading remaining observations.
    */
-  const loadAllData = useCallback(async (): Promise<ObservationIOData[]> => {
-    setIsLoading(true);
-    setIsError(false);
-    setFailedObservationIds([]);
+  const loadAllData =
+    useCallback(async (): Promise<LoadAllObservationIOResult> => {
+      setIsLoading(true);
+      setIsError(false);
+      setFailedObservationIds([]);
 
-    try {
-      const observationItems = items.filter(
-        (item) => item.node.type !== "TRACE",
-      );
-
-      // Separate cached vs uncached items
-      const cachedResults: ObservationIOData[] = [];
-      const uncachedItems: FlatLogItem[] = [];
-
-      for (const item of observationItems) {
-        const queryKey = getObservationQueryKey(
-          item.node.observationId ?? item.node.id,
-          item.node.traceId ?? traceId,
-          projectId,
-          item.node.startTime,
+      try {
+        const observationItems = items.filter(
+          (item) => item.node.type !== "TRACE",
         );
-        const cachedData = queryClient.getQueryData(queryKey) as
-          | { input?: unknown; output?: unknown; metadata?: unknown }
-          | undefined;
 
-        if (cachedData) {
-          // Build data from cache
-          const baseData: ObservationIOData = {
-            id: item.node.observationId ?? item.node.id,
-            traceId: item.node.traceId ?? traceId,
-            type: item.node.type,
-            name: formatDisplayName(item.node),
-            startTime: item.node.startTime,
-            endTime: item.node.endTime,
-            depth: item.node.depth,
-          };
-          if (cachedData.input !== null && cachedData.input !== undefined) {
-            baseData.input = cachedData.input;
-          }
-          if (cachedData.output !== null && cachedData.output !== undefined) {
-            baseData.output = cachedData.output;
-          }
-          if (
-            cachedData.metadata !== null &&
-            cachedData.metadata !== undefined
-          ) {
-            baseData.metadata = cachedData.metadata;
-          }
-          cachedResults.push(baseData);
-        } else {
-          uncachedItems.push(item);
-        }
-      }
+        // Separate cached vs uncached items
+        const cachedResults: ObservationIOData[] = [];
+        const uncachedItems: FlatLogItem[] = [];
 
-      // Track failed observation IDs
-      const failures: string[] = [];
+        for (const item of observationItems) {
+          const queryKey = getObservationQueryKey(
+            item.node.observationId ?? item.node.id,
+            item.node.traceId ?? traceId,
+            projectId,
+            item.node.startTime,
+          );
+          const cachedData = queryClient.getQueryData(queryKey) as
+            | { input?: unknown; output?: unknown; metadata?: unknown }
+            | undefined;
 
-      // Fetch uncached items in batches to avoid rate limiting
-      const itemChunks = chunk(uncachedItems, FETCH_CONCURRENCY);
-      const fetchedResults: ObservationIOData[] = [];
-
-      for (const itemChunk of itemChunks) {
-        const chunkResults = await Promise.all(
-          itemChunk.map(async (item) => {
-            try {
-              const result = await utils.observations.byId.fetch({
-                observationId: item.node.observationId ?? item.node.id,
-                traceId: item.node.traceId ?? traceId,
-                projectId,
-                startTime: item.node.startTime,
-              });
-
-              const baseData: ObservationIOData = {
-                id: item.node.observationId ?? item.node.id,
-                traceId: item.node.traceId ?? traceId,
-                type: item.node.type,
-                name: formatDisplayName(item.node),
-                startTime: item.node.startTime,
-                endTime: item.node.endTime,
-                depth: item.node.depth,
-              };
-
-              if (result.input !== null && result.input !== undefined) {
-                baseData.input = result.input;
-              }
-              if (result.output !== null && result.output !== undefined) {
-                baseData.output = result.output;
-              }
-              if (result.metadata !== null && result.metadata !== undefined) {
-                baseData.metadata = result.metadata;
-              }
-
-              return baseData;
-            } catch {
-              // Track failure and return base data without I/O
-              failures.push(item.node.id);
-              return {
-                id: item.node.observationId ?? item.node.id,
-                traceId: item.node.traceId ?? traceId,
-                type: item.node.type,
-                name: formatDisplayName(item.node),
-                startTime: item.node.startTime,
-                endTime: item.node.endTime,
-                depth: item.node.depth,
-              } as ObservationIOData;
+          if (cachedData) {
+            // Build data from cache
+            const baseData: ObservationIOData = {
+              id: item.node.observationId ?? item.node.id,
+              traceId: item.node.traceId ?? traceId,
+              type: item.node.type,
+              name: formatDisplayName(item.node),
+              startTime: item.node.startTime,
+              endTime: item.node.endTime,
+              depth: item.node.depth,
+            };
+            if (cachedData.input !== null && cachedData.input !== undefined) {
+              baseData.input = cachedData.input;
             }
-          }),
+            if (cachedData.output !== null && cachedData.output !== undefined) {
+              baseData.output = cachedData.output;
+            }
+            if (
+              cachedData.metadata !== null &&
+              cachedData.metadata !== undefined
+            ) {
+              baseData.metadata = cachedData.metadata;
+            }
+            cachedResults.push(baseData);
+          } else {
+            uncachedItems.push(item);
+          }
+        }
+
+        // Track failed observation IDs
+        const failures: string[] = [];
+
+        // Fetch uncached items in batches to avoid rate limiting
+        const itemChunks = chunk(uncachedItems, FETCH_CONCURRENCY);
+        const fetchedResults: ObservationIOData[] = [];
+
+        for (const itemChunk of itemChunks) {
+          const chunkResults = await Promise.all(
+            itemChunk.map(async (item) => {
+              try {
+                const result = await utils.observations.byId.fetch(
+                  {
+                    observationId: item.node.observationId ?? item.node.id,
+                    traceId: item.node.traceId ?? traceId,
+                    projectId,
+                    startTime: item.node.startTime,
+                  },
+                  {
+                    retry: shouldRetryResourceQuery,
+                    meta: { silentHttpCodes: [401, 404] },
+                  },
+                );
+
+                const baseData: ObservationIOData = {
+                  id: item.node.observationId ?? item.node.id,
+                  traceId: item.node.traceId ?? traceId,
+                  type: item.node.type,
+                  name: formatDisplayName(item.node),
+                  startTime: item.node.startTime,
+                  endTime: item.node.endTime,
+                  depth: item.node.depth,
+                };
+
+                if (result.input !== null && result.input !== undefined) {
+                  baseData.input = result.input;
+                }
+                if (result.output !== null && result.output !== undefined) {
+                  baseData.output = result.output;
+                }
+                if (result.metadata !== null && result.metadata !== undefined) {
+                  baseData.metadata = result.metadata;
+                }
+
+                return baseData;
+              } catch {
+                // Track failure and return base data without I/O
+                failures.push(item.node.id);
+                return {
+                  id: item.node.observationId ?? item.node.id,
+                  traceId: item.node.traceId ?? traceId,
+                  type: item.node.type,
+                  name: formatDisplayName(item.node),
+                  startTime: item.node.startTime,
+                  endTime: item.node.endTime,
+                  depth: item.node.depth,
+                } as ObservationIOData;
+              }
+            }),
+          );
+          fetchedResults.push(...chunkResults);
+        }
+
+        // Combine cached and fetched results
+        const allResults = [...cachedResults, ...fetchedResults];
+
+        // Sort to maintain original item order
+        const idOrder = new Map(
+          observationItems.map((item, i) => [
+            `${item.node.traceId ?? traceId}:${item.node.observationId ?? item.node.id}`,
+            i,
+          ]),
         );
-        fetchedResults.push(...chunkResults);
+        allResults.sort(
+          (a, b) =>
+            (idOrder.get(`${a.traceId ?? traceId}:${a.id}`) ?? 0) -
+            (idOrder.get(`${b.traceId ?? traceId}:${b.id}`) ?? 0),
+        );
+
+        setData(allResults);
+        setFailedObservationIds(failures);
+        setIsLoading(false);
+        return { data: allResults, failedObservationIds: failures };
+      } catch {
+        setIsError(true);
+        setIsLoading(false);
+        throw new Error("Failed to load observation data");
       }
-
-      // Combine cached and fetched results
-      const allResults = [...cachedResults, ...fetchedResults];
-
-      // Sort to maintain original item order
-      const idOrder = new Map(
-        observationItems.map((item, i) => [
-          `${item.node.traceId ?? traceId}:${item.node.observationId ?? item.node.id}`,
-          i,
-        ]),
-      );
-      allResults.sort(
-        (a, b) =>
-          (idOrder.get(`${a.traceId ?? traceId}:${a.id}`) ?? 0) -
-          (idOrder.get(`${b.traceId ?? traceId}:${b.id}`) ?? 0),
-      );
-
-      setData(allResults);
-      setFailedObservationIds(failures);
-      setIsLoading(false);
-      return allResults;
-    } catch {
-      setIsError(true);
-      setIsLoading(false);
-      throw new Error("Failed to load observation data");
-    }
-  }, [items, traceId, projectId, utils, queryClient]);
+    }, [items, traceId, projectId, utils, queryClient]);
 
   return {
     /** Cached/loaded data (null if not yet loaded) */

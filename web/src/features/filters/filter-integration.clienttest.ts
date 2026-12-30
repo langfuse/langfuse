@@ -8,7 +8,7 @@
 
 import {
   type FilterState,
-  type ColumnDefinition,
+  type UiColumnDefinition,
   tracesTableCols,
   observationsTableCols,
   sessionsViewCols,
@@ -957,7 +957,7 @@ describe("Saved view validation", () => {
   );
 
   it("should preserve the session detail positionInTrace presets when the session view defines the column", () => {
-    const sessionEventColumns: ColumnDefinition[] = [
+    const sessionEventColumns: UiColumnDefinition[] = [
       ...observationEventsFilterConfig.columnDefinitions,
       {
         name: "Position in Trace",

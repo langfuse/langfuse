@@ -68,18 +68,40 @@ describe("useTraceDetailData (beta / events path)", () => {
     });
   });
 
-  it("surfaces an UNAUTHORIZED error as isUnauthorized, not isNotFound", () => {
+  it("surfaces an UNAUTHORIZED error as isUnauthorized, not isNotFound, and holds it during an in-place retry", () => {
     mockUseEventsTraceData.mockReturnValue({
       data: undefined,
       isLoading: false,
+      isFetching: false,
       error: { data: { code: "UNAUTHORIZED" } },
       truncatedAtObservations: undefined,
+      isPlaceholderData: false,
+      refetch: vi.fn(),
     });
-    const r = render();
-    expect(r.isUnauthorized).toBe(true);
+    const { result, rerender } = renderHook(
+      ({ traceId }) => useTraceDetailData({ projectId: "p", traceId }),
+      { initialProps: { traceId: "t" } },
+    );
+    expect(result.current.isUnauthorized).toBe(true);
     // The two flags must be mutually exclusive — an access error is not a
     // missing trace (else the page shows "Trace not found" for a 403).
-    expect(r.isNotFound).toBe(false);
+    expect(result.current.isNotFound).toBe(false);
+
+    mockUseEventsTraceData.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      isFetching: true,
+      error: null,
+      truncatedAtObservations: undefined,
+      isPlaceholderData: false,
+      refetch: vi.fn(),
+    });
+    rerender({ traceId: "t" });
+    expect(result.current.isUnauthorized).toBe(true);
+    expect(result.current.isFetching).toBe(true);
+
+    rerender({ traceId: "other" });
+    expect(result.current.isUnauthorized).toBe(false);
   });
 
   it("does NOT report a non-UNAUTHORIZED error (e.g. 500) as not-found", () => {
@@ -130,6 +152,38 @@ describe("useTraceDetailData (beta / events path)", () => {
     // Navigating to a different trace id must not reuse the previous trace's not-found state.
     rerender({ traceId: "other" });
     expect(result.current.isNotFound).toBe(false);
+  });
+
+  it("does not report a newly navigated trace as not-found while placeholder data is active on the events path", () => {
+    mockUseEventsTraceData.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isFetching: false,
+      error: { data: { code: "NOT_FOUND" } },
+      truncatedAtObservations: undefined,
+      isPlaceholderData: false,
+      refetch: vi.fn(),
+    });
+    const { result, rerender } = renderHook(
+      ({ traceId }) => useTraceDetailData({ projectId: "p", traceId }),
+      { initialProps: { traceId: "missing-b" } },
+    );
+    expect(result.current.isNotFound).toBe(true);
+
+    // Moving to valid trace C: keepPreviousData holds isPlaceholderData=true with
+    // isLoading=false and undefined latched data from B while C fetches.
+    mockUseEventsTraceData.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isFetching: true,
+      error: null,
+      truncatedAtObservations: undefined,
+      isPlaceholderData: true,
+      refetch: vi.fn(),
+    });
+    rerender({ traceId: "valid-c" });
+    expect(result.current.isNotFound).toBe(false);
+    expect(result.current.isUnauthorized).toBe(false);
   });
 
   it("treats no-data-after-loading (no error) as a genuine not-found", () => {
@@ -248,8 +302,75 @@ describe("useTraceDetailData endpoint routing", () => {
       meta: { silentHttpCodes: [401, 404] },
     });
     expect(mockUseEventsTraceData).toHaveBeenCalledWith(
-      expect.objectContaining({ silenceNotFound: true }),
+      expect.objectContaining({
+        silenceNotFound: true,
+        silenceAllErrors: false,
+      }),
     );
+  });
+
+  it("silences all primary query errors when silenceAllErrors is enabled", () => {
+    mockUseSession.mockReturnValue({ status: "authenticated" });
+
+    renderHook(() =>
+      useTraceDetailData({
+        projectId: "p",
+        traceId: "t",
+        silenceNotFound: true,
+        silenceAllErrors: true,
+      }),
+    );
+
+    expect(mockTracesQuery.mock.calls[0]?.[1]).toMatchObject({
+      meta: { silentAllErrors: true },
+    });
+    expect(mockUseEventsTraceData).toHaveBeenCalledWith(
+      expect.objectContaining({
+        silenceNotFound: true,
+        silenceAllErrors: true,
+      }),
+    );
+  });
+
+  it("drops stale placeholder data while retrying an unavailable trace on the legacy path", () => {
+    mockUseSession.mockReturnValue({ status: "authenticated" });
+    mockTracesQuery.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isFetching: false,
+      isError: true,
+      error: { data: { code: "NOT_FOUND" } },
+      isPlaceholderData: false,
+      refetch: vi.fn(),
+    });
+
+    const { result, rerender } = renderHook(() =>
+      useTraceDetailData({
+        projectId: "p",
+        traceId: "missing-trace",
+        silenceNotFound: true,
+      }),
+    );
+
+    expect(result.current.isNotFound).toBe(true);
+    expect(result.current.data).toBeUndefined();
+
+    // TanStack Query v5 keepPreviousData serves the previously loaded trace as
+    // placeholder data when refetching an errored query with no data.
+    mockTracesQuery.mockReturnValue({
+      data: { id: "previous-trace" },
+      isLoading: false,
+      isFetching: true,
+      isError: false,
+      error: null,
+      isPlaceholderData: true,
+      refetch: vi.fn(),
+    });
+    rerender();
+
+    expect(result.current.isNotFound).toBe(true);
+    expect(result.current.data).toBeUndefined();
+    expect(result.current.isPlaceholderData).toBe(false);
   });
 
   it("does not fetch while the trace id is missing (deep-link first render)", () => {

@@ -8,9 +8,13 @@ import {
 import {
   TOPIC_SUMMARY_STATES,
   type TopicSummaryState,
-  topicTimeRangeSchema,
   type TopicTimeRange,
 } from "../../topics";
+import {
+  NO_PRACTICAL_TIME_WINDOW_CAP_MS,
+  parseTimeWindow,
+  type TimeWindow,
+} from "../../query-ast/timeWindow";
 import { convertDateToClickhouseDateTime } from "../clickhouse/client";
 import {
   INTERNAL_EVAL_ENVIRONMENT_PREFIX,
@@ -32,6 +36,7 @@ import {
   array,
   arrayElement,
   arrayJoin,
+  column,
   count,
   grouping,
   groupingSets,
@@ -42,6 +47,8 @@ import {
   typedValue,
   uniqCombined,
   uniqCombinedIf,
+  within,
+  withinConditions,
   withoutDedup,
 } from "../query-ast/extensions";
 import {
@@ -856,7 +863,7 @@ type CountScopeColumns = {
  */
 function countScope<DB, TB extends keyof DB>(
   columns: (eb: ExpressionBuilder<DB, TB>) => CountScopeColumns,
-  window: TopicTimeRange,
+  window: TimeWindow,
   facetIds: string[],
 ) {
   return <O>(
@@ -865,8 +872,7 @@ function countScope<DB, TB extends keyof DB>(
     const eb = expressionBuilder(qb);
     const column = columns(eb);
     return qb
-      .where(eb(column.unitStartTime, ">=", window.from))
-      .where(eb(column.unitStartTime, "<", window.to))
+      .$call(within(() => column.unitStartTime, window))
       .where(column.isTrace)
       .where(eb(column.facetId, "in", facetIds))
       .$call(excludeInternalEvalEnvironments(() => column.environment));
@@ -900,7 +906,7 @@ function inScopedRule(
     ClickHouseDatabase & { s: TopicFacetSummariesRow },
     "s"
   >,
-  window: TopicTimeRange,
+  window: TimeWindow,
   facetIds: string[],
   runIds: string[],
 ): Expression<SqlBool> {
@@ -962,7 +968,7 @@ function currentFacetVersion(
  *     GROUP BY facet_id, rule_id
  */
 function summaryCountsQuery(args: {
-  window: TopicTimeRange;
+  window: TimeWindow;
   versionByFacet: Map<string, number>;
   scope?: { ruleIds: string[]; runIds: string[] };
 }) {
@@ -1048,7 +1054,7 @@ function summaryCountsQuery(args: {
  *       (facet_id, clustering_run_id))
  */
 function assignmentCountsQuery(args: {
-  window: TopicTimeRange;
+  window: TimeWindow;
   facetIds: string[];
   runIds: string[];
 }) {
@@ -1111,7 +1117,10 @@ export async function getTopicResultCounts(input: {
 }): Promise<TopicResultCounts[]> {
   if (input.facets.length === 0) return [];
   const allFacetIds = [...new Set(input.facets.map(({ facetId }) => facetId))];
-  const window = topicTimeRangeSchema.parse(input.window);
+  // Snapshot and run windows have no topic range cap.
+  const window = parseTimeWindow(input.window, {
+    maxSpanMs: NO_PRACTICAL_TIME_WINDOW_CAP_MS,
+  });
   const readOptions = {
     ...READ_OPTIONS,
     projectId: input.projectId,
@@ -1297,12 +1306,13 @@ export async function getTopicFacetFlowCounts(input: {
     .where((eb) =>
       eb.or(
         facets.map((facet) => {
-          const { from, to } = topicTimeRangeSchema.parse(facet.window);
+          const window = parseTimeWindow(facet.window, {
+            maxSpanMs: NO_PRACTICAL_TIME_WINDOW_CAP_MS,
+          });
           return eb.and([
             eb("a.facet_id", "=", facet.facetId),
             eb("a.clustering_run_id", "=", facet.runId),
-            eb("a.unit_start_time", ">=", from),
-            eb("a.unit_start_time", "<", to),
+            ...withinConditions(eb, column("a.unit_start_time"), window),
           ]);
         }),
       ),

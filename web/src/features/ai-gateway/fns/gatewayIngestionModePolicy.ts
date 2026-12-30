@@ -30,3 +30,6 @@ export function getCapturingGatewayIngestionModes() {
     (mode) => getEffectiveGatewayIngestionMode(mode) !== "NONE",
   );
 }
+
+export const GATEWAY_INGESTION_PROJECT_TRANSFER_MESSAGE =
+  "This project is the organization's AI Gateway ingestion project. Select another ingestion project in AI Gateway settings before transferring it.";
