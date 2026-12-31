@@ -1424,9 +1424,9 @@ export const getExperimentItemsFromEvents = async (
   );
 
   // ========== QUERY 2: Fetch data for ALL experiments ==========
-  // total_cost is summed across the item's full observation subtree via a
-  // window function - the root span itself usually carries no cost of its
-  // own, so reading e.total_cost directly would just return 0. WHERE only
+  // The window sums recorded totals across the item's full observation subtree.
+  // A missing total reads as zero through e.total_cost, so check the map key
+  // to preserve null when the subtree contains no recorded total. WHERE only
   // scopes to project/experiment/item; root-row selection happens in
   // ORDER BY/LIMIT BY below, so the window function still sees sibling rows.
   // The partition includes trace_id so items with multiple repetitions
@@ -1445,7 +1445,7 @@ export const getExperimentItemsFromEvents = async (
       "e.experiment_id as experiment_id",
       "e.level as level",
       "e.start_time as start_time",
-      "sum(e.total_cost) OVER (PARTITION BY e.experiment_item_id, e.experiment_id, e.trace_id) as total_cost",
+      "sumIfOrNull(e.total_cost, mapContains(e.cost_details, 'total')) OVER (PARTITION BY e.experiment_item_id, e.experiment_id, e.trace_id) as total_cost",
       EVENTS_LATENCY_MS_SQL,
       "e.span_id as observation_id",
       "e.trace_id as trace_id",
