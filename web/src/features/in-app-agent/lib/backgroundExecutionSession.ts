@@ -561,18 +561,23 @@ export class BackgroundExecutionSessionController implements BackgroundExecution
 
   private setView(view: BackgroundExecutionView): void {
     this.view = view;
-    // Snapshot reads stay current. Listeners see the last write of the turn so
-    // a burst of AG-UI events cannot nested-update React past its limit.
+    // Snapshot reads stay current. AG-UI apply() uses concatMap(async), so a
+    // watch replay is one event per microtask. Notify on a macrotask so the
+    // whole burst is one React update — a microtask flush still nested-updates
+    // past React's 50-update limit.
     if (this.notifyScheduled) {
       return;
     }
     this.notifyScheduled = true;
-    queueMicrotask(() => {
-      this.notifyScheduled = false;
-      this.listeners.forEach((listener) => {
-        listener();
-      });
-    });
+    setTimeout(() => {
+      try {
+        this.listeners.forEach((listener) => {
+          listener();
+        });
+      } finally {
+        this.notifyScheduled = false;
+      }
+    }, 0);
   }
 }
 
