@@ -9,10 +9,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type ComponentProps, type ReactNode } from "react";
 import { vi } from "vitest";
 
+import { EditDatasetItemDialog } from "./EditDatasetItemDialog";
 import { NewDatasetItemForm } from "./NewDatasetItemForm";
 import { NewDatasetItemFromExistingObjectDialogController } from "./NewDatasetItemFromExistingObjectDialogController";
 
-const { query, generateExample, createItems } = vi.hoisted(() => ({
+const { query, generateExample, createItems, updateItem } = vi.hoisted(() => ({
   query: {
     data: undefined as
       | {
@@ -28,12 +29,16 @@ const { query, generateExample, createItems } = vi.hoisted(() => ({
   },
   generateExample: vi.fn<(schema: { default: string }) => Promise<string>>(),
   createItems: vi.fn(),
+  updateItem: vi.fn(),
 }));
 
 vi.mock("@/src/utils/api", () => ({
   api: {
     datasets: {
       allDatasetMeta: { useQuery: () => query },
+      updateDatasetItem: {
+        useMutation: () => ({ mutate: updateItem, isPending: false }),
+      },
       createManyDatasetItems: {
         useMutation: () => ({ mutateAsync: createItems, isPending: false }),
       },
@@ -71,16 +76,21 @@ vi.mock("@/src/components/editor/CodeMirrorEditor", () => ({
 vi.mock("@/src/components/editor/mediaTagWidget", () => ({
   useMediaTagChips: () => ({ extension: [], portals: null }),
 }));
+vi.mock("@/src/features/rbac/utils/checkProjectAccess", () => ({
+  useHasProjectAccess: () => true,
+}));
 vi.mock("../hooks/useDatasetItemMediaUpload", () => ({
   useDatasetItemMediaUpload: () => ({
     uploadFile: vi.fn(),
     pendingUploads: [],
+    resetPendingUploads: vi.fn(),
   }),
 }));
 vi.mock("./DatasetItemMediaAttachments", () => ({
   createMediaDropPasteExtension: () => [],
   DatasetItemFieldToolbar: () => <span />,
   DatasetItemFormMediaAttachments: () => <span />,
+  DatasetItemSavedMediaAttachments: () => <span />,
   insertMediaReferenceAtCursor: vi.fn(),
 }));
 vi.mock("./DatasetSchemaHoverCard", () => ({
@@ -174,6 +184,51 @@ function renderForm(
     wrapper,
   });
 }
+
+it("saves only edited fields so a stale dialog cannot overwrite other changes", async () => {
+  render(
+    <EditDatasetItemDialog
+      open
+      onOpenChange={vi.fn()}
+      projectId="project"
+      dataset={null}
+      datasetItem={{
+        id: "item",
+        projectId: "project",
+        datasetId: "dataset",
+        input: "original",
+        expectedOutput: "shipped",
+        metadata: { tag: "old" },
+        status: "ACTIVE",
+        sourceTraceId: null,
+        sourceObservationId: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        validFrom: new Date(),
+      }}
+    />,
+  );
+
+  const output = await screen.findByLabelText("Expected output");
+  fireEvent.change(output, { target: { value: '"draft"' } });
+  fireEvent.change(output, { target: { value: '"shipped"' } });
+  fireEvent.change(screen.getByLabelText("Input"), {
+    target: { value: '"edited"' },
+  });
+  fireEvent.change(screen.getByLabelText("Metadata"), {
+    target: { value: "" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+  await waitFor(() => expect(updateItem).toHaveBeenCalledOnce());
+  expect(updateItem.mock.calls[0][0]).toStrictEqual({
+    projectId: "project",
+    datasetId: "dataset",
+    datasetItemId: "item",
+    input: '"edited"',
+    metadata: "",
+  });
+});
 
 describe("NewDatasetItemForm schema defaults", () => {
   beforeEach(() => {
