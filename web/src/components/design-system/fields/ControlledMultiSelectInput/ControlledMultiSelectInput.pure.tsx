@@ -116,6 +116,9 @@ export function ControlledMultiSelectInput<V extends string>({
                     <button
                       type="button"
                       aria-pressed={allSelected}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") event.stopPropagation();
+                      }}
                       onClick={() =>
                         onValueChange(
                           allSelected
