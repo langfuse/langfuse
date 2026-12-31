@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   PID_TID_SORTING_TABLE,
+  buildBlockNewReplicatedMergesQuery,
   buildDisableSharedMergeTreeMergesQuery,
   buildDropScratchTableQuery,
+  buildEnableSharedMergeTreeMergesQuery,
   buildFreezeReplicatedMergesQuery,
+  buildResetReplicatedMergesQuery,
+  buildStartMergesQuery,
   buildStopMergesQuery,
   buildSyncReplicaQuery,
   onClusterClause,
@@ -36,6 +40,9 @@ describe("V4 backfill DDL", () => {
     expect(buildSyncReplicaQuery(NON_DEFAULT)).toBe(
       "SYSTEM SYNC REPLICA ON CLUSTER `default` `langfuse`.`observations_pid_tid_sorting` STRICT",
     );
+    expect(buildStartMergesQuery(NON_DEFAULT)).toBe(
+      "SYSTEM START MERGES ON CLUSTER `default` `langfuse`.`observations_pid_tid_sorting`",
+    );
   });
 
   it("qualifies the merge-freeze and cleanup statements", () => {
@@ -46,6 +53,18 @@ describe("V4 backfill DDL", () => {
     expect(buildDisableSharedMergeTreeMergesQuery(NON_DEFAULT)).toBe(
       "ALTER TABLE `langfuse`.`observations_pid_tid_sorting` " +
         "MODIFY SETTING shared_merge_tree_disable_merges_and_mutations_assignment = 1",
+    );
+    expect(buildEnableSharedMergeTreeMergesQuery(NON_DEFAULT)).toBe(
+      "ALTER TABLE `langfuse`.`observations_pid_tid_sorting` " +
+        "MODIFY SETTING shared_merge_tree_disable_merges_and_mutations_assignment = 0",
+    );
+    expect(buildResetReplicatedMergesQuery(NON_DEFAULT)).toBe(
+      "ALTER TABLE `langfuse`.`observations_pid_tid_sorting` ON CLUSTER `default` " +
+        "RESET SETTING max_replicated_merges_in_queue, always_fetch_merged_part",
+    );
+    expect(buildBlockNewReplicatedMergesQuery(NON_DEFAULT)).toBe(
+      "ALTER TABLE `langfuse`.`observations_pid_tid_sorting` ON CLUSTER `default` " +
+        "MODIFY SETTING max_replicated_merges_in_queue = 0",
     );
     expect(buildDropScratchTableQuery(PID_TID_SORTING_TABLE, NON_DEFAULT)).toBe(
       "DROP TABLE IF EXISTS `langfuse`.`observations_pid_tid_sorting` ON CLUSTER `default` SYNC",
