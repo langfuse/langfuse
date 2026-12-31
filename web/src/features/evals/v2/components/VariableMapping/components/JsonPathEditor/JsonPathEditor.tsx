@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { type KeyboardEvent, useMemo, useState } from "react";
 import { Check, X } from "@langfuse/icons";
 
 import { Button } from "@/src/components/ui/button";
@@ -12,6 +12,11 @@ import {
 
 // Long suggestion lists are unusable in a menu; the input filters the rest.
 const MAX_VISIBLE_SUGGESTIONS = 50;
+
+function handleButtonKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+  // Let Enter click the focused button without selecting a command.
+  if (event.key === "Enter") event.stopPropagation();
+}
 
 /** A focused JSONPath editor with optional paths suggested from sample data. */
 export function JsonPathEditor({
@@ -59,6 +64,7 @@ export function JsonPathEditor({
           variant="ghost"
           size="icon-xs"
           title="Apply JSONPath"
+          onKeyDown={handleButtonKeyDown}
           onClick={() => apply(query)}
         >
           <Check size="sm" color="default" />
@@ -68,6 +74,7 @@ export function JsonPathEditor({
           variant="ghost"
           size="icon-xs"
           title="Cancel"
+          onKeyDown={handleButtonKeyDown}
           onClick={onCancel}
         >
           <X size="sm" color="default" />
