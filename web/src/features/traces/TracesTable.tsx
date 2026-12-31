@@ -73,7 +73,8 @@ import { BatchExportTableButton } from "@/src/components/BatchExportTableButton"
 import { BreakdownTooltip } from "@/src/features/traces/components/BreakdownTooltip";
 import { InfoIcon, Trash2 } from "@langfuse/icons";
 import { useHasEntitlement } from "@/src/features/entitlements/hooks";
-import { TableActionMenu } from "@/src/features/table/components/TableActionMenu";
+import { useTableActionMenu } from "@/src/features/table/components/TableActionMenu";
+import { TableActionMenuDialog } from "@/src/features/table/components/TableActionMenuDialog";
 import { useSelectAll } from "@/src/features/table/hooks/useSelectAll";
 import { TableSelectionManager } from "@/src/features/table/components/TableSelectionManager";
 import type { TableAction } from "@/src/features/table/types";
@@ -1496,8 +1497,6 @@ function TracesTableInternal({
     [selectedRows, traces.data?.traces],
   );
 
-  const selectedTraceCount = selectAll ? totalCount : selectedTraceIds.length;
-
   const refreshConfig = {
     onRefresh: handleRefresh,
     isRefreshing:
@@ -1507,6 +1506,34 @@ function TracesTableInternal({
     interval: refreshInterval,
     setInterval: setRefreshInterval,
   };
+
+  const openAnnotationQueue = useRef<(() => void) | null>(null);
+  const traceActions = useTableActionMenu({
+    projectId,
+    actions: tableActions,
+    tableName: BatchExportTableName.Traces,
+    selectionScope: "crossPage",
+    selection: {
+      selectAll,
+      onSelectAll: () => setSelectAll(true),
+      selectedCount: selectedTraceIds.length,
+      pageSelectedCount: selectedTraceIds.length,
+      pageSize: paginationState.pageSize,
+      pageIndex: paginationState.pageIndex,
+      totalCount,
+      hasNextPage: false,
+      isApproximate: false,
+    },
+    onClearSelection: () => {
+      setSelectedRows({});
+      setSelectAll(false);
+    },
+    onCustomAction: (actionType) => {
+      if (actionType === ActionId.TraceAddToAnnotationQueue) {
+        openAnnotationQueue.current?.();
+      }
+    },
+  });
 
   return (
     <DataTableControlsProvider tableName={tracesFilterConfig.tableName}>
@@ -1561,39 +1588,6 @@ function TracesTableInternal({
                   currentSearchQuery={searchQuery ?? ""}
                   columnsWithCustomSelect={["traceName", "traceTags"]}
                   actionButtons={[
-                    selectedTraceIds.length > 0 || selectAll ? (
-                      <ConnectedAddTracesToAnnotationQueueDialogController
-                        key="traces-multi-select-actions"
-                        projectId={projectId}
-                        onSuccess={() => {
-                          setSelectedRows({});
-                          setSelectAll(false);
-                        }}
-                        description={`Add ${displayCount} selected traces to an annotation queue.`}
-                        onAddToQueue={handleAddToAnnotationQueue}
-                      >
-                        {({ openDialog }) => (
-                          <TableActionMenu
-                            projectId={projectId}
-                            actions={tableActions}
-                            tableName={BatchExportTableName.Traces}
-                            selectedCount={selectedTraceCount}
-                            onClearSelection={() => {
-                              setSelectedRows({});
-                              setSelectAll(false);
-                            }}
-                            onCustomAction={(actionType) => {
-                              if (
-                                actionType ===
-                                ActionId.TraceAddToAnnotationQueue
-                              ) {
-                                openDialog();
-                              }
-                            }}
-                          />
-                        )}
-                      </ConnectedAddTracesToAnnotationQueueDialogController>
-                    ) : null,
                     hasBatchExportAccess ? (
                       <BatchExportTableButton
                         {...{
@@ -1623,14 +1617,6 @@ function TracesTableInternal({
                   refreshConfig={
                     showControlsInPageHeader ? undefined : refreshConfig
                   }
-                  multiSelect={{
-                    selectAll,
-                    setSelectAll,
-                    selectedRowIds: selectedTraceIds,
-                    setRowSelection: setSelectedRows,
-                    totalCount,
-                    ...paginationState,
-                  }}
                 />
               </div>
             )
@@ -1645,69 +1631,92 @@ function TracesTableInternal({
           )}
 
           <div className="flex flex-1 flex-col overflow-hidden">
-            <DataTable
-              columns={columns}
-              hidePagination={hideControls}
-              isFetching={refreshConfig.isRefreshing}
-              data={
-                traces.isPending || isViewLoading
-                  ? { isLoading: true, isError: false }
-                  : traces.isError
-                    ? {
-                        isLoading: false,
-                        isError: true,
-                        error: traces.error.message,
+            <ConnectedAddTracesToAnnotationQueueDialogController
+              projectId={projectId}
+              onSuccess={() => {
+                setSelectedRows({});
+                setSelectAll(false);
+              }}
+              description={`Add ${displayCount} selected traces to an annotation queue.`}
+              onAddToQueue={handleAddToAnnotationQueue}
+            >
+              {({ openDialog }) => {
+                openAnnotationQueue.current = openDialog;
+                return (
+                  <>
+                    {traceActions.dialogProps ? (
+                      <TableActionMenuDialog {...traceActions.dialogProps} />
+                    ) : null}
+                    <DataTable
+                      selectionBar={traceActions.selectionBar}
+                      columns={columns}
+                      hidePagination={hideControls}
+                      isFetching={refreshConfig.isRefreshing}
+                      data={
+                        traces.isPending || isViewLoading
+                          ? { isLoading: true, isError: false }
+                          : traces.isError
+                            ? {
+                                isLoading: false,
+                                isError: true,
+                                error: traces.error.message,
+                              }
+                            : {
+                                isLoading: false,
+                                isError: false,
+                                data: rows,
+                              }
                       }
-                    : {
-                        isLoading: false,
-                        isError: false,
-                        data: rows,
+                      pagination={
+                        limitRows
+                          ? undefined
+                          : {
+                              totalCount,
+                              isTotalCountLoading: totalCountQuery.isPending,
+                              onChange: (updater) => {
+                                const next =
+                                  typeof updater === "function"
+                                    ? updater(paginationState)
+                                    : updater;
+                                // Leaving page 1 freezes both bounds at the newest row
+                                // still on screen. Later pages pass their own top row;
+                                // the hook keeps the page-1 snapshot.
+                                pinOnLeavingFirstPage(
+                                  next.pageIndex,
+                                  rows[0]?.timestamp,
+                                );
+                                setPaginationState(next);
+                              },
+                              state: paginationState,
+                              options: TRACING_PAGE_SIZE_OPTIONS,
+                            }
                       }
-              }
-              pagination={
-                limitRows
-                  ? undefined
-                  : {
-                      totalCount,
-                      isTotalCountLoading: totalCountQuery.isPending,
-                      onChange: (updater) => {
-                        const next =
-                          typeof updater === "function"
-                            ? updater(paginationState)
-                            : updater;
-                        // Leaving page 1 freezes both bounds at the newest row
-                        // still on screen. Later pages pass their own top row;
-                        // the hook keeps the page-1 snapshot.
-                        pinOnLeavingFirstPage(
-                          next.pageIndex,
-                          rows[0]?.timestamp,
-                        );
-                        setPaginationState(next);
-                      },
-                      state: paginationState,
-                      options: TRACING_PAGE_SIZE_OPTIONS,
-                    }
-              }
-              setOrderBy={handleOrderByChange}
-              orderBy={orderByState}
-              rowSelection={selectedRows}
-              highlightAllRows={selectAll}
-              setRowSelection={setSelectedRows}
-              columnVisibility={columnVisibility}
-              onColumnVisibilityChange={handleColumnVisibilityChange}
-              columnOrder={columnOrder}
-              onColumnOrderChange={handleColumnOrderChange}
-              rowHeight={rowHeight}
-              customRowHeightPx={
-                hideControls ? undefined : rowHeights.activeHeightPx
-              }
-              onCustomRowHeightChange={
-                hideControls ? undefined : rowHeights.setCustomPx
-              }
-              onSelectRowHeight={hideControls ? undefined : setRowHeight}
-              peekView={peekConfig}
-              tableName="traces"
-            />
+                      setOrderBy={handleOrderByChange}
+                      orderBy={orderByState}
+                      rowSelection={selectedRows}
+                      highlightAllRows={selectAll}
+                      setRowSelection={setSelectedRows}
+                      columnVisibility={columnVisibility}
+                      onColumnVisibilityChange={handleColumnVisibilityChange}
+                      columnOrder={columnOrder}
+                      onColumnOrderChange={handleColumnOrderChange}
+                      rowHeight={rowHeight}
+                      customRowHeightPx={
+                        hideControls ? undefined : rowHeights.activeHeightPx
+                      }
+                      onCustomRowHeightChange={
+                        hideControls ? undefined : rowHeights.setCustomPx
+                      }
+                      onSelectRowHeight={
+                        hideControls ? undefined : setRowHeight
+                      }
+                      peekView={peekConfig}
+                      tableName="traces"
+                    />
+                  </>
+                );
+              }}
+            </ConnectedAddTracesToAnnotationQueueDialogController>
           </div>
         </SearchableTableFilterLayout>
         {peekConfig && (

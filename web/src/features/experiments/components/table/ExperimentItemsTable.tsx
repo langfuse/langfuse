@@ -16,7 +16,8 @@ import {
 import { useExperimentLaunchStatus } from "@/src/features/experiments/hooks/useExperimentLaunchStatus";
 import { LightbulbIcon, ListFilter } from "@langfuse/icons";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import { TableActionMenu } from "@/src/features/table/components/TableActionMenu";
+import { useTableActionMenu } from "@/src/features/table/components/TableActionMenu";
+import { TableActionMenuDialog } from "@/src/features/table/components/TableActionMenuDialog";
 import type { TableAction } from "@/src/features/table/types";
 import { TableSelectionManager } from "@/src/features/table/components/TableSelectionManager";
 import { useSelectAll } from "@/src/features/table/hooks/useSelectAll";
@@ -1931,298 +1932,302 @@ export default function ExperimentItemsTable({
       ]
     : [];
 
+  const itemActions = useTableActionMenu({
+    projectId,
+    actions: tableActions,
+    tableName: BatchExportTableName.Sessions,
+    selectionScope: "crossPage",
+    selection: {
+      selectAll,
+      onSelectAll: () => setSelectAll(true),
+      selectedCount: selectedItemCount,
+      pageSelectedCount: selectedItemCount,
+      pageSize: paginationState.pageSize,
+      pageIndex: paginationState.pageIndex,
+      totalCount: totalCount ?? null,
+      hasNextPage: false,
+      isApproximate: false,
+    },
+    onClearSelection: () => {
+      setSelectedRows({});
+      setSelectAll(false);
+    },
+    onCustomAction: (actionId) => {
+      if (
+        actionId === ActionId.ObservationBatchEvaluation &&
+        !isBatchEvaluationDisabled
+      ) {
+        setShowRunEvaluationDialog(true);
+      }
+    },
+  });
+
   return (
-    <DataTableControlsProvider
-      tableName={experimentItemsFilterConfig.tableName}
-    >
-      <div className="flex h-full w-full flex-col">
-        <SearchableTableFilterLayout
-          search={
-            <TableSearchBar
-              size="large"
-              key={`${projectId}:${viewControllers.filterEditorResetKey}:${queryFilter.draftResetKey}`}
-              projectId={projectId}
-              tableName="experiment-items"
-              registry={searchRegistry}
-              filterState={queryFilter.searchBarFilterState}
-              setFilterState={queryFilter.setFilterState}
-              observed={toObservedOptions(
-                scoreFilterOptions,
-                isFilterOptionsLoading,
-              )}
-              isV4={true}
-            />
-          }
-          toolbar={
-            <>
-              <DataTableToolbar
-                columns={columns}
-                filterState={queryFilter.filterState}
-                viewConfig={{
-                  tableName: TableViewPresetTableName.ExperimentItems,
-                  projectId,
-                  controllers: viewControllers,
-                }}
-                tableName={experimentItemsFilterConfig.tableName}
+    <>
+      {itemActions.dialogProps ? (
+        <TableActionMenuDialog {...itemActions.dialogProps} />
+      ) : null}
+      <DataTableControlsProvider
+        tableName={experimentItemsFilterConfig.tableName}
+      >
+        <div className="flex h-full w-full flex-col">
+          <SearchableTableFilterLayout
+            search={
+              <TableSearchBar
+                size="large"
+                key={`${projectId}:${viewControllers.filterEditorResetKey}:${queryFilter.draftResetKey}`}
+                projectId={projectId}
+                tableName="experiment-items"
+                registry={searchRegistry}
+                filterState={queryFilter.searchBarFilterState}
+                setFilterState={queryFilter.setFilterState}
+                observed={toObservedOptions(
+                  scoreFilterOptions,
+                  isFilterOptionsLoading,
+                )}
                 isV4={true}
-                onColumnGroupToggle={handleColumnGroupToggle}
-                columnsWithCustomSelect={["datasetItemId"]}
-                columnVisibility={columnVisibility}
-                setColumnVisibility={handleColumnVisibilityChange}
-                columnOrder={columnOrder}
-                setColumnOrder={handleColumnOrderChange}
-                orderByState={orderByState}
-                rowHeight={rowHeight}
-                setRowHeight={setRowHeight}
-                customRowHeight={customRowHeightMenu(adjustableRowHeight)}
-                toolbarSettings={toolbarSettings}
-                multiSelect={{
-                  selectAll,
-                  setSelectAll,
-                  selectedRowIds:
-                    Object.keys(selectedRows).filter((itemId) =>
-                      items.rows
-                        ?.map((item: ExperimentItemsTableRow) => item.itemId)
-                        .includes(itemId),
-                    ) ?? [],
-                  setRowSelection: setSelectedRows,
-                  totalCount,
-                  pageSize: paginationState.pageSize,
-                  pageIndex: paginationState.pageIndex,
-                }}
-                actionButtons={
-                  queuedEvaluation.status.kind === "started" ||
-                  ((selectAll || selectedItemCount > 0) &&
-                    tableActions.length > 0)
-                    ? [
-                        queuedEvaluation.status.kind === "started" ? (
-                          <QueuedEvaluationStatus
-                            key="queued-evaluation-status"
-                            ref={queuedEvaluation.setStatusRef}
-                            projectId={projectId}
-                            label={queuedEvaluation.status.label}
-                            onDismiss={queuedEvaluation.dismiss}
-                            onPauseReset={queuedEvaluation.onPauseReset}
-                            onResumeReset={queuedEvaluation.onResumeReset}
-                          />
-                        ) : null,
-                        (selectAll || selectedItemCount > 0) &&
-                        tableActions.length > 0 ? (
-                          <TableActionMenu
-                            key="experiment-items-multi-select-actions"
-                            projectId={projectId}
-                            actions={tableActions}
-                            tableName={BatchExportTableName.Sessions}
-                            selectedCount={
-                              selectAll ? totalCount : selectedItemCount
-                            }
-                            onClearSelection={() => {
-                              setSelectedRows({});
-                              setSelectAll(false);
-                            }}
-                            onCustomAction={(actionId) => {
-                              if (
-                                actionId ===
-                                  ActionId.ObservationBatchEvaluation &&
-                                !isBatchEvaluationDisabled
-                              ) {
-                                setShowRunEvaluationDialog(true);
-                              }
-                            }}
-                          />
-                        ) : null,
-                      ]
-                    : undefined
-                }
               />
-
-              {/* Score comparison filters — evaluated over the loaded page */}
-              {scoreComparisonPills.length > 0 && (
-                <ScoreComparisonFilterPills
-                  pills={scoreComparisonPills}
-                  onRemove={removeScoreComparisonFilter}
-                />
-              )}
-
-              {groupedFilters.error && (
-                <p role="alert" className="text-destructive px-2 py-2 text-sm">
-                  {groupedFilters.error}
-                </p>
-              )}
-              {filterOptionsError && (
-                <div
-                  role="alert"
-                  className="flex items-center gap-2 px-2 py-2 text-sm"
-                >
-                  <span className="text-destructive">{filterOptionsError}</span>
-                  <Button
-                    text="Retry filter options"
-                    variant="secondary"
-                    size="sm"
-                    onClick={retryFilterOptions}
-                  />
-                </div>
-              )}
-            </>
-          }
-        >
-          <ExperimentFilterSidebar
-            key={`${viewControllers.filterEditorResetKey}:${queryFilter.draftResetKey}`}
-            filters={queryFilter.filterState}
-            onChange={queryFilter.setFilterState}
-            onClearAll={queryFilter.clearAll}
-            targets={(searchRegistry.targeting?.targets ?? []).map(
-              (target) => ({
-                ...target,
-                label: target.displayLabel ?? target.label,
-              }),
-            )}
-            options={sidebarScoreOptions}
-            legacyDefaultTarget={
-              searchRegistry.targeting?.legacyDefaultTarget ?? "baseline"
             }
-            optionsError={filterOptionsError}
-            onRetryOptions={retryFilterOptions}
-          />
-
-          <div className="flex flex-1 flex-col overflow-hidden">
-            {layout === "matrix" ? (
-              hasSelectedRuns ? (
-                <ExperimentScoreMatrix
-                  rows={unfilteredRows}
-                  scoreRows={matrixScoreRows}
-                  experiments={matrixExperiments}
-                  colorExperimentIds={colorExperimentIds}
-                  isLoading={items.status === "loading" || isViewLoading}
-                  pagination={pagination}
-                />
-              ) : (
-                <div className="flex flex-1 items-center justify-center">
-                  <span className="text-muted-foreground text-sm">
-                    Please select a baseline experiment.
-                  </span>
-                </div>
-              )
-            ) : layout === "grid" ? (
-              hasSelectedRuns ? (
-                <ExperimentGridView
-                  projectId={projectId}
-                  baselineExperimentId={baselineId}
-                  comparisonExperimentIds={
-                    baselineId ? comparisonIds : allExperimentIds
+            toolbar={
+              <>
+                <DataTableToolbar
+                  columns={columns}
+                  filterState={queryFilter.filterState}
+                  viewConfig={{
+                    tableName: TableViewPresetTableName.ExperimentItems,
+                    projectId,
+                    controllers: viewControllers,
+                  }}
+                  tableName={experimentItemsFilterConfig.tableName}
+                  isV4={true}
+                  onColumnGroupToggle={handleColumnGroupToggle}
+                  columnsWithCustomSelect={["datasetItemId"]}
+                  columnVisibility={columnVisibility}
+                  setColumnVisibility={handleColumnVisibilityChange}
+                  columnOrder={columnOrder}
+                  setColumnOrder={handleColumnOrderChange}
+                  orderByState={orderByState}
+                  rowHeight={rowHeight}
+                  setRowHeight={setRowHeight}
+                  customRowHeight={customRowHeightMenu(adjustableRowHeight)}
+                  toolbarSettings={toolbarSettings}
+                  actionButtons={
+                    queuedEvaluation.status.kind === "started" ||
+                    ((selectAll || selectedItemCount > 0) &&
+                      tableActions.length > 0)
+                      ? [
+                          queuedEvaluation.status.kind === "started" ? (
+                            <QueuedEvaluationStatus
+                              key="queued-evaluation-status"
+                              ref={queuedEvaluation.setStatusRef}
+                              projectId={projectId}
+                              label={queuedEvaluation.status.label}
+                              onDismiss={queuedEvaluation.dismiss}
+                              onPauseReset={queuedEvaluation.onPauseReset}
+                              onResumeReset={queuedEvaluation.onResumeReset}
+                            />
+                          ) : null,
+                          null,
+                        ]
+                      : undefined
                   }
-                  useExperimentColors={hasBaseline}
-                  showDiff={showComparisonDiff}
+                />
+
+                {/* Score comparison filters — evaluated over the loaded page */}
+                {scoreComparisonPills.length > 0 && (
+                  <ScoreComparisonFilterPills
+                    pills={scoreComparisonPills}
+                    onRemove={removeScoreComparisonFilter}
+                  />
+                )}
+
+                {groupedFilters.error && (
+                  <p
+                    role="alert"
+                    className="text-destructive px-2 py-2 text-sm"
+                  >
+                    {groupedFilters.error}
+                  </p>
+                )}
+                {filterOptionsError && (
+                  <div
+                    role="alert"
+                    className="flex items-center gap-2 px-2 py-2 text-sm"
+                  >
+                    <span className="text-destructive">
+                      {filterOptionsError}
+                    </span>
+                    <Button
+                      text="Retry filter options"
+                      variant="secondary"
+                      size="sm"
+                      onClick={retryFilterOptions}
+                    />
+                  </div>
+                )}
+              </>
+            }
+          >
+            <ExperimentFilterSidebar
+              key={`${viewControllers.filterEditorResetKey}:${queryFilter.draftResetKey}`}
+              filters={queryFilter.filterState}
+              onChange={queryFilter.setFilterState}
+              onClearAll={queryFilter.clearAll}
+              targets={(searchRegistry.targeting?.targets ?? []).map(
+                (target) => ({
+                  ...target,
+                  label: target.displayLabel ?? target.label,
+                }),
+              )}
+              options={sidebarScoreOptions}
+              legacyDefaultTarget={
+                searchRegistry.targeting?.legacyDefaultTarget ?? "baseline"
+              }
+              optionsError={filterOptionsError}
+              onRetryOptions={retryFilterOptions}
+            />
+
+            <div className="flex flex-1 flex-col overflow-hidden">
+              {layout === "matrix" ? (
+                hasSelectedRuns ? (
+                  <ExperimentScoreMatrix
+                    rows={unfilteredRows}
+                    scoreRows={matrixScoreRows}
+                    experiments={matrixExperiments}
+                    colorExperimentIds={colorExperimentIds}
+                    isLoading={items.status === "loading" || isViewLoading}
+                    pagination={pagination}
+                  />
+                ) : (
+                  <div className="flex flex-1 items-center justify-center">
+                    <span className="text-muted-foreground text-sm">
+                      Please select a baseline experiment.
+                    </span>
+                  </div>
+                )
+              ) : layout === "grid" ? (
+                hasSelectedRuns ? (
+                  <ExperimentGridView
+                    projectId={projectId}
+                    baselineExperimentId={baselineId}
+                    comparisonExperimentIds={
+                      baselineId ? comparisonIds : allExperimentIds
+                    }
+                    useExperimentColors={hasBaseline}
+                    showDiff={showComparisonDiff}
+                    rows={rows}
+                    isLoading={items.status === "loading" || isViewLoading}
+                    ioLoading={ioLoading}
+                    rowHeight={rowHeight}
+                    customRowHeightPx={activeHeightPx}
+                    onCustomRowHeightChange={setCustomPx}
+                    onSelectRowHeight={setRowHeight}
+                    showExpectedOutput={showExpectedOutput}
+                    pagination={pagination}
+                    observationScoreOrder={observationScoreOrder}
+                    traceScoreOrder={traceScoreOrder}
+                    showScoreLevelLabels={showScoreLevelLabels}
+                    peekView={peekConfig}
+                    columnVisibility={columnVisibility}
+                    selectActionColumn={selectActionColumn}
+                    selectionBar={itemActions.selectionBar}
+                    rowSelection={selectedRows}
+                    setRowSelection={setSelectedRows}
+                    highlightAllRows={selectAll}
+                    noResultsMessage={
+                      scoreComparisonEmptyMessage ? (
+                        <span className="text-muted-foreground text-sm">
+                          {scoreComparisonEmptyMessage}
+                        </span>
+                      ) : undefined
+                    }
+                  />
+                ) : (
+                  <div className="flex flex-1 items-center justify-center">
+                    <span className="text-muted-foreground text-sm">
+                      Please select a baseline experiment.
+                    </span>
+                  </div>
+                )
+              ) : (
+                <ExperimentCompareTable
+                  dataUpdatedAt={dataUpdatedAt}
+                  columns={columns}
                   rows={rows}
                   isLoading={items.status === "loading" || isViewLoading}
-                  ioLoading={ioLoading}
+                  isError={items.status === "error"}
+                  pagination={pagination}
+                  selectionBar={itemActions.selectionBar}
+                  rowSelection={selectedRows}
+                  setRowSelection={setSelectedRows}
+                  setOrderBy={handleOrderByChange}
+                  orderBy={orderByState}
+                  columnOrder={columnOrder}
+                  onColumnOrderChange={handleColumnOrderChange}
+                  columnVisibility={columnVisibility}
+                  onColumnVisibilityChange={handleColumnVisibilityChange}
                   rowHeight={rowHeight}
                   customRowHeightPx={activeHeightPx}
                   onCustomRowHeightChange={setCustomPx}
                   onSelectRowHeight={setRowHeight}
-                  showExpectedOutput={showExpectedOutput}
-                  pagination={pagination}
-                  observationScoreOrder={observationScoreOrder}
-                  traceScoreOrder={traceScoreOrder}
-                  showScoreLevelLabels={showScoreLevelLabels}
                   peekView={peekConfig}
-                  columnVisibility={columnVisibility}
-                  selectActionColumn={selectActionColumn}
-                  rowSelection={selectedRows}
-                  setRowSelection={setSelectedRows}
-                  highlightAllRows={selectAll}
                   noResultsMessage={
-                    scoreComparisonEmptyMessage ? (
+                    !hasSelectedRuns ? (
+                      <span className="text-muted-foreground text-sm">
+                        Please select a baseline experiment.
+                      </span>
+                    ) : scoreComparisonEmptyMessage ? (
                       <span className="text-muted-foreground text-sm">
                         {scoreComparisonEmptyMessage}
                       </span>
                     ) : undefined
                   }
+                  highlightAllRows={selectAll}
                 />
-              ) : (
-                <div className="flex flex-1 items-center justify-center">
-                  <span className="text-muted-foreground text-sm">
-                    Please select a baseline experiment.
-                  </span>
-                </div>
-              )
-            ) : (
-              <ExperimentCompareTable
-                dataUpdatedAt={dataUpdatedAt}
-                columns={columns}
-                rows={rows}
-                isLoading={items.status === "loading" || isViewLoading}
-                isError={items.status === "error"}
-                pagination={pagination}
-                rowSelection={selectedRows}
-                setRowSelection={setSelectedRows}
-                setOrderBy={handleOrderByChange}
-                orderBy={orderByState}
-                columnOrder={columnOrder}
-                onColumnOrderChange={handleColumnOrderChange}
-                columnVisibility={columnVisibility}
-                onColumnVisibilityChange={handleColumnVisibilityChange}
-                rowHeight={rowHeight}
-                customRowHeightPx={activeHeightPx}
-                onCustomRowHeightChange={setCustomPx}
-                onSelectRowHeight={setRowHeight}
-                peekView={peekConfig}
-                noResultsMessage={
-                  !hasSelectedRuns ? (
-                    <span className="text-muted-foreground text-sm">
-                      Please select a baseline experiment.
-                    </span>
-                  ) : scoreComparisonEmptyMessage ? (
-                    <span className="text-muted-foreground text-sm">
-                      {scoreComparisonEmptyMessage}
-                    </span>
-                  ) : undefined
-                }
-                highlightAllRows={selectAll}
-              />
-            )}
-          </div>
-        </SearchableTableFilterLayout>
+              )}
+            </div>
+          </SearchableTableFilterLayout>
 
-        {/* Peek view panel */}
-        {peekConfig && (
-          <TablePeekViewExperimentItemDetail
-            {...peekConfig}
-            projectId={projectId}
-          />
-        )}
+          {/* Peek view panel */}
+          {peekConfig && (
+            <TablePeekViewExperimentItemDetail
+              {...peekConfig}
+              projectId={projectId}
+            />
+          )}
 
-        {/* Run Evaluation Dialog */}
-        {showRunEvaluationDialog && !isBatchEvaluationDisabled && (
-          <RunEvaluationDialog
-            projectId={projectId}
-            selectedObservationIds={selectedObservationIds}
-            query={batchActionQuery}
-            selectAll={selectAll}
-            totalCount={
-              selectAll
-                ? (totalCount ?? 0) * allExperimentIds.length
-                : selectedItemCount
-            }
-            onClose={() => {
-              setShowRunEvaluationDialog(false);
-            }}
-            onCloseAutoFocus={queuedEvaluation.onDialogCloseAutoFocus}
-            onSuccess={(summary) => {
-              setSelectedRows({});
-              setSelectAll(false);
-              if (summary) {
-                queuedEvaluation.markStarted({
-                  label: formatQueuedEvaluationMessage(summary),
-                });
+          {/* Run Evaluation Dialog */}
+          {showRunEvaluationDialog && !isBatchEvaluationDisabled && (
+            <RunEvaluationDialog
+              projectId={projectId}
+              selectedObservationIds={selectedObservationIds}
+              query={batchActionQuery}
+              selectAll={selectAll}
+              totalCount={
+                selectAll
+                  ? (totalCount ?? 0) * allExperimentIds.length
+                  : selectedItemCount
               }
-            }}
-            experimentCount={allExperimentIds.length}
-            exampleObservation={exampleObservation}
-            sourceTable="experiment-items"
-          />
-        )}
-      </div>
-    </DataTableControlsProvider>
+              onClose={() => {
+                setShowRunEvaluationDialog(false);
+              }}
+              onCloseAutoFocus={queuedEvaluation.onDialogCloseAutoFocus}
+              onSuccess={(summary) => {
+                setSelectedRows({});
+                setSelectAll(false);
+                if (summary) {
+                  queuedEvaluation.markStarted({
+                    label: formatQueuedEvaluationMessage(summary),
+                  });
+                }
+              }}
+              experimentCount={allExperimentIds.length}
+              exampleObservation={exampleObservation}
+              sourceTable="experiment-items"
+            />
+          )}
+        </div>
+      </DataTableControlsProvider>
+    </>
   );
 }

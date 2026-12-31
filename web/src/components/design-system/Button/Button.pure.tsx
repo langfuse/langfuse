@@ -88,6 +88,8 @@ type ButtonProps = {
       disabled?: boolean;
       form?: string;
       icon?: IconComponent;
+      /** Icon tone. Outline actions in a selection bar use muted icons with foreground labels. */
+      iconColor?: "inherit" | "muted";
       loading?: boolean;
       onClick?: MouseEventHandler<HTMLButtonElement>;
       onAnalyticsEvent?: never;
@@ -107,6 +109,12 @@ type ButtonProps = {
     >)
 );
 
+function resolveIconColor(props: ButtonProps): "inherit" | "muted" | "default" {
+  if (props.href === undefined && props.iconColor) return props.iconColor;
+  if (props.variant === "ghost") return "default";
+  return "inherit";
+}
+
 export function Button(props: ButtonProps) {
   const className = buttonVariants({
     variant: props.variant,
@@ -114,7 +122,7 @@ export function Button(props: ButtonProps) {
     width: props.shouldFill ? "full" : undefined,
     className: props.href === undefined ? "relative" : undefined,
   });
-  const iconColor = props.variant === "ghost" ? "default" : "inherit";
+  const iconColor = resolveIconColor(props);
 
   if (props.href !== undefined) {
     const Icon = props.icon;

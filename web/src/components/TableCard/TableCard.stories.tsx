@@ -1,4 +1,4 @@
-import { expect, fn } from "storybook/test";
+import { fn } from "storybook/test";
 
 import preview from "../../../.storybook/preview";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
@@ -35,43 +35,5 @@ export const Default = meta.story({
     columns,
     data: { status: "success", data: members },
     pagination,
-  },
-});
-
-export const AllPageRowsSelected = meta.story({
-  args: {
-    ...Default.input.args,
-    multiSelect: {
-      selectAll: false,
-      setSelectAll: fn(),
-      selectedRowIds: members.map((member) => member.id),
-      setRowSelection: fn(),
-      pageSize: 3,
-      pageIndex: 0,
-      totalCount: 25,
-    },
-  },
-});
-
-export const AllMatchingRowsSelected = meta.story({
-  args: {
-    ...AllPageRowsSelected.input.args,
-    multiSelect: {
-      ...AllPageRowsSelected.input.args.multiSelect,
-      selectAll: true,
-    },
-  },
-});
-
-export const SelectAllAcrossPages = meta.story({
-  name: "(Test) Selects all across pages",
-  args: AllPageRowsSelected.input.args,
-  play: async ({ args, canvas, userEvent }) => {
-    await userEvent.click(
-      canvas.getByRole("button", {
-        name: "Select all 25 items across 9 pages",
-      }),
-    );
-    await expect(args.multiSelect?.setSelectAll).toHaveBeenCalledWith(true);
   },
 });

@@ -70,7 +70,8 @@ import type { RouterOutput } from "@/src/utils/types";
 import { default as TagList } from "@/src/features/tag/components/TagList";
 import { cn } from "@/src/utils/tailwind";
 import { BatchExportTableButton } from "@/src/components/BatchExportTableButton";
-import { TableActionMenu } from "@/src/features/table/components/TableActionMenu";
+import { useTableActionMenu } from "@/src/features/table/components/TableActionMenu";
+import { TableActionMenuDialog } from "@/src/features/table/components/TableActionMenuDialog";
 import type { TableAction } from "@/src/features/table/types";
 import { useSelectAll } from "@/src/features/table/hooks/useSelectAll";
 import { TableSelectionManager } from "@/src/features/table/components/TableSelectionManager";
@@ -1204,9 +1205,27 @@ export default function ScoresTable({
     [selectedRows, scores.data?.scores],
   );
 
-  const selectedScoreCount = selectAll
-    ? totalCount
-    : visibleSelectedScoreIds.length;
+  const scoreActions = useTableActionMenu({
+    projectId,
+    actions: tableActions,
+    tableName: BatchExportTableName.Scores,
+    selectionScope: "crossPage",
+    selection: {
+      selectAll,
+      onSelectAll: () => setSelectAll(true),
+      selectedCount: visibleSelectedScoreIds.length,
+      pageSelectedCount: visibleSelectedScoreIds.length,
+      pageSize: paginationState.pageSize,
+      pageIndex: paginationState.pageIndex,
+      totalCount,
+      hasNextPage: false,
+      isApproximate: false,
+    },
+    onClearSelection: () => {
+      setSelectedRows({});
+      setSelectAll(false);
+    },
+  });
 
   if (
     insetToolbar &&
@@ -1291,19 +1310,6 @@ export default function ScoresTable({
                     }
               }
               actionButtons={[
-                visibleSelectedScoreIds.length > 0 || selectAll ? (
-                  <TableActionMenu
-                    key="scores-multi-select-actions"
-                    projectId={projectId}
-                    actions={tableActions}
-                    tableName={BatchExportTableName.Scores}
-                    selectedCount={selectedScoreCount}
-                    onClearSelection={() => {
-                      setSelectedRows({});
-                      setSelectAll(false);
-                    }}
-                  />
-                ) : null,
                 hasBatchExportAccess ? (
                   <BatchExportTableButton
                     {...{
@@ -1337,14 +1343,6 @@ export default function ScoresTable({
                   />
                 ) : undefined
               }
-              multiSelect={{
-                selectAll,
-                setSelectAll,
-                selectedRowIds: visibleSelectedScoreIds,
-                setRowSelection: setSelectedRows,
-                totalCount,
-                ...paginationState,
-              }}
               hideMobileFilterControls
             />
           }
@@ -1411,67 +1409,73 @@ export default function ScoresTable({
                 onConfigChange={setChartConfig}
               />
             ) : (
-              <DataTable
-                tableName="scores"
-                // The strip above carries the section line.
-                topRule={
-                  chartEnabled && chartTimeRange && !chartActive
-                    ? "hairline"
-                    : undefined
-                }
-                columns={columns}
-                getRowClassName={(row) =>
-                  pendingDeletedScoreIds.has(row.id)
-                    ? "opacity-50 line-through"
-                    : ""
-                }
-                noResultsMessage={
-                  <div className="flex flex-col items-center">
-                    <span>No scores found.</span>
-                    <a
-                      href="https://langfuse.com/faq/all/what-are-scores"
-                      className="text-primary pointer-events-auto italic underline"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      What are scores?
-                    </a>
-                  </div>
-                }
-                data={
-                  scores.isPending || isViewLoading
-                    ? { isLoading: true, isError: false }
-                    : scores.isError
-                      ? {
-                          isLoading: false,
-                          isError: true,
-                          error: scores.error.message,
-                        }
-                      : {
-                          isLoading: false,
-                          isError: false,
-                          data: enrichedScores ?? [],
-                        }
-                }
-                pagination={{
-                  totalCount,
-                  onChange: setPaginationState,
-                  state: paginationState,
-                }}
-                setOrderBy={handleOrderByChange}
-                orderBy={orderByState}
-                rowSelection={selectedRows}
-                highlightAllRows={selectAll}
-                setRowSelection={setSelectedRows}
-                columnVisibility={columnVisibility}
-                onColumnVisibilityChange={handleColumnVisibilityChange}
-                columnOrder={columnOrder}
-                onColumnOrderChange={handleColumnOrderChange}
-                rowHeight={rowHeight}
-                customRowHeightPx={rowHeights.activeHeightPx}
-                onCustomRowHeightChange={rowHeights.setCustomPx}
-                onSelectRowHeight={setRowHeight}
-              />
+              <>
+                {scoreActions.dialogProps ? (
+                  <TableActionMenuDialog {...scoreActions.dialogProps} />
+                ) : null}
+                <DataTable
+                  selectionBar={scoreActions.selectionBar}
+                  tableName="scores"
+                  // The strip above carries the section line.
+                  topRule={
+                    chartEnabled && chartTimeRange && !chartActive
+                      ? "hairline"
+                      : undefined
+                  }
+                  columns={columns}
+                  getRowClassName={(row) =>
+                    pendingDeletedScoreIds.has(row.id)
+                      ? "opacity-50 line-through"
+                      : ""
+                  }
+                  noResultsMessage={
+                    <div className="flex flex-col items-center">
+                      <span>No scores found.</span>
+                      <a
+                        href="https://langfuse.com/faq/all/what-are-scores"
+                        className="text-primary pointer-events-auto italic underline"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        What are scores?
+                      </a>
+                    </div>
+                  }
+                  data={
+                    scores.isPending || isViewLoading
+                      ? { isLoading: true, isError: false }
+                      : scores.isError
+                        ? {
+                            isLoading: false,
+                            isError: true,
+                            error: scores.error.message,
+                          }
+                        : {
+                            isLoading: false,
+                            isError: false,
+                            data: enrichedScores ?? [],
+                          }
+                  }
+                  pagination={{
+                    totalCount,
+                    onChange: setPaginationState,
+                    state: paginationState,
+                  }}
+                  setOrderBy={handleOrderByChange}
+                  orderBy={orderByState}
+                  rowSelection={selectedRows}
+                  highlightAllRows={selectAll}
+                  setRowSelection={setSelectedRows}
+                  columnVisibility={columnVisibility}
+                  onColumnVisibilityChange={handleColumnVisibilityChange}
+                  columnOrder={columnOrder}
+                  onColumnOrderChange={handleColumnOrderChange}
+                  rowHeight={rowHeight}
+                  customRowHeightPx={rowHeights.activeHeightPx}
+                  onCustomRowHeightChange={rowHeights.setCustomPx}
+                  onSelectRowHeight={setRowHeight}
+                />
+              </>
             )}
           </div>
         </SearchableTableFilterLayout>

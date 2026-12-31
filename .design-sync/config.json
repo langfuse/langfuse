@@ -272,7 +272,7 @@
       "cardMode": "single",
       "primaryStory": "MixedPageControls"
     },
-    "OverviewSelectionBar": {
+    "SelectionBar": {
       "cardMode": "single",
       "primaryStory": "Default"
     },

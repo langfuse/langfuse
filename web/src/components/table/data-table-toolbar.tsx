@@ -4,11 +4,8 @@ import React, {
   type Dispatch,
   type ReactNode,
   type SetStateAction,
-  useLayoutEffect,
-  useRef,
   useState,
 } from "react";
-import { createPortal } from "react-dom";
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import {
   DataTableColumnVisibilityFilter,
@@ -26,7 +23,6 @@ import {
   type TracingSearchType,
 } from "@langfuse/shared";
 import {
-  type RowSelectionState,
   type ColumnOrderState,
   type VisibilityState,
 } from "@tanstack/react-table";
@@ -39,12 +35,6 @@ import {
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { TableTimeRangePicker } from "@/src/components/table/TableTimeRangePicker";
 import { type TimeRange } from "@/src/utils/date-range-utils";
-import { DataTableSelectAllBanner } from "@/src/components/table/data-table-multi-select-actions/DataTableSelectAllBanner";
-import { isSelectAllBannerVisible } from "@/src/components/table/data-table-multi-select-actions/isSelectAllBannerVisible";
-import {
-  findSelectAllBannerSlot,
-  subscribeSelectAllBannerSlots,
-} from "@/src/components/table/selectAllBannerSlot";
 import { cn } from "@/src/utils/tailwind";
 import DocPopup, { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
 import {
@@ -74,24 +64,6 @@ import {
   SearchBarDraftCacheContext,
   useSearchBarDraftCache,
 } from "@/src/features/search-bar/hooks/useEventsSearchBar";
-
-export interface MultiSelect {
-  selectAll: boolean;
-  setSelectAll: Dispatch<SetStateAction<boolean>>;
-  selectedRowIds: string[];
-  setRowSelection: Dispatch<SetStateAction<RowSelectionState>>;
-  pageSize: number;
-  pageIndex: number;
-  totalCount: number | null;
-  // Tables that only compute totalCount lazily (e.g. v4 events, where counting
-  // is expensive and runs once select-all is active) pass this keyset-pagination
-  // signal instead, so the select-all banner can show while the count is unknown.
-  hasNextPage?: boolean;
-  // When the displayed row count does not equal the number of affected entities
-  // (e.g. datasets where a folder row expands to many datasets on delete), the
-  // select-all banner drops the precise number and says "matching" instead.
-  approximateCount?: boolean;
-}
 
 interface SearchConfig {
   metadataSearchFields?: string[];
@@ -161,7 +133,6 @@ interface DataTableToolbarProps<TData, TValue> {
   timeRange?: TimeRange;
   setTimeRange?: (timeRange: TimeRange) => void;
   refreshConfig?: RefreshConfig;
-  multiSelect?: MultiSelect;
   environmentFilter?: {
     values: string[];
     onValueChange: (values: string[]) => void;
@@ -412,7 +383,6 @@ export function DataTableToolbar<TData, TValue>({
   timeRange,
   setTimeRange,
   refreshConfig,
-  multiSelect,
   environmentFilter,
   className,
   rowClassName,
@@ -467,27 +437,6 @@ export function DataTableToolbar<TData, TValue>({
   const showSearchTypeSelector = Boolean(
     searchConfig?.setSearchType && searchConfig.tableAllowsFullTextSearch,
   );
-  const allVisibleRowsSelected = Boolean(
-    multiSelect && isSelectAllBannerVisible(multiSelect),
-  );
-  const toolbarRootRef = useRef<HTMLDivElement>(null);
-  const [selectAllBannerSlot, setSelectAllBannerSlot] =
-    useState<HTMLElement | null>(null);
-  // The slot lives on the table header, which is a sibling of this toolbar.
-  // Portal the banner there so it sits on the header instead of above the
-  // metric strip. Fall back to inline when a table has no slot.
-  useLayoutEffect(() => {
-    if (!allVisibleRowsSelected) {
-      setSelectAllBannerSlot(null);
-      return;
-    }
-    const update = () => {
-      const host = toolbarRootRef.current;
-      setSelectAllBannerSlot(host ? findSelectAllBannerSlot(host) : null);
-    };
-    update();
-    return subscribeSelectAllBannerSlots(update);
-  }, [allVisibleRowsSelected]);
 
   const submitSearch = (query: string) => {
     if (
@@ -509,16 +458,9 @@ export function DataTableToolbar<TData, TValue>({
 
   // Only show the toggle button when we're using the new sidebar
   const hasNewSidebar = !filterColumnDefinition && filterState !== undefined;
-  const selectAllBanner =
-    multiSelect && allVisibleRowsSelected ? (
-      <DataTableSelectAllBanner {...multiSelect} />
-    ) : null;
 
   return (
-    <div
-      ref={toolbarRootRef}
-      className={cn("grid h-fit w-full gap-0 px-2", className)}
-    >
+    <div className={cn("grid h-fit w-full gap-0 px-2", className)}>
       <div
         className={cn(
           "@container my-2 flex flex-wrap items-center gap-2",
@@ -735,10 +677,6 @@ export function DataTableToolbar<TData, TValue>({
           {actionButtons}
         </div>
       </div>
-      {selectAllBanner &&
-        (selectAllBannerSlot
-          ? createPortal(selectAllBanner, selectAllBannerSlot)
-          : selectAllBanner)}
     </div>
   );
 }

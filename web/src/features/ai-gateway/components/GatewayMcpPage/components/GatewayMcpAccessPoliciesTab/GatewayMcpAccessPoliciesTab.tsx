@@ -85,11 +85,11 @@ export function GatewayMcpAccessPoliciesTab({
             })
           }
         >
-          {({ selectColumn, multiSelect, onDeleteRow }) => (
+          {({ selectColumn, onDeleteRow, selectionBar }) => (
             <GatewayMcpAccessPoliciesTable
+              selectionBar={selectionBar}
               data={toAsyncTableData(policies, rows)}
               selectColumn={selectColumn}
-              multiSelect={multiSelect}
               search={table.search}
               pagination={{
                 mode: "offset",

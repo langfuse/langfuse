@@ -1,12 +1,49 @@
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
-import type { ComponentProps } from "react";
+import { useState, type ComponentProps } from "react";
 import preview from "../../../../../../../../../.storybook/preview";
-import { RulesOverviewSelectionBarView } from "./RulesOverviewSelectionBarView";
+import { SelectionBar } from "@/src/components/design-system/SelectionBar/SelectionBar";
+import { RulesOverviewDeleteDialog } from "./RulesOverviewDeleteDialog";
+import {
+  rulesOverviewSelectionBarProps,
+  type RulesOverviewSelectionBarViewProps,
+} from "./RulesOverviewSelectionBarView";
+
+function RulesOverviewSelectionBarView(
+  props: RulesOverviewSelectionBarViewProps,
+) {
+  const [deleteRequest, setDeleteRequest] = useState<number | null>(null);
+  const selectionBar = rulesOverviewSelectionBarProps({
+    ...props,
+    onDelete: () => setDeleteRequest(props.selectedCount),
+  });
+  return (
+    <>
+      {selectionBar ? <SelectionBar {...selectionBar} /> : null}
+      <RulesOverviewDeleteDialog
+        deleteRequest={deleteRequest}
+        onRequestConsumed={() => setDeleteRequest(null)}
+        deletePending={props.deletePending}
+        onConfirmDelete={props.onConfirmDelete}
+      />
+    </>
+  );
+}
 
 const meta = preview.meta({ component: RulesOverviewSelectionBarView });
 
 const defaultArgs = {
   selectedCount: 3,
+  selection: {
+    selectAll: false,
+    onSelectAll: fn(),
+    selectedCount: 3,
+    pageSelectedCount: 3,
+    pageSize: 50,
+    pageIndex: 0,
+    totalCount: 3,
+    hasNextPage: false,
+    isApproximate: false,
+  },
   hasWriteAccess: true,
   statusChangePending: false,
   deletePending: false,

@@ -1,3 +1,4 @@
+import type { SelectionBarProps } from "@/src/components/design-system/SelectionBar/SelectionBar";
 import { Pencil, Trash2 } from "@langfuse/icons";
 
 import type { PaginationBarProps } from "@/src/components/design-system/PaginationBar/PaginationBar";
@@ -5,10 +6,7 @@ import type { AsyncTableData } from "@/src/components/design-system/table/Table"
 import { createBadgeListTableColumn } from "@/src/components/design-system/table/columns/createBadgeListTableColumn";
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
-import {
-  TableCard,
-  type TableCardProps,
-} from "@/src/components/TableCard/TableCard";
+import { TableCard } from "@/src/components/TableCard/TableCard";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import {
   GATEWAY_RATE_LIMIT_CALLER_SCOPE_LABELS,
@@ -21,11 +19,11 @@ import type { GatewayRateLimitRow } from "@/src/features/ai-gateway/types/gatewa
 export type GatewayRateLimitsTableProps = {
   data: AsyncTableData<GatewayRateLimitRow[]>;
   selectColumn: LangfuseColumnDef<GatewayRateLimitRow>;
-  multiSelect?: TableCardProps<GatewayRateLimitRow>["multiSelect"];
   search: { value: string; onChange: (value: string) => void };
   pagination: PaginationBarProps;
   onEditRateLimit: (rateLimit: GatewayRateLimitRow) => void;
   onDeleteRateLimit: (rateLimit: GatewayRateLimitRow) => void;
+  selectionBar?: SelectionBarProps | null;
 };
 
 type RateLimitBadge = {
@@ -105,11 +103,11 @@ const appliesToColumn = createGatewayAppliesToColumn<GatewayRateLimitRow>({
 export function GatewayRateLimitsTable({
   data,
   selectColumn,
-  multiSelect,
   search,
   pagination,
   onEditRateLimit,
   onDeleteRateLimit,
+  selectionBar,
 }: GatewayRateLimitsTableProps) {
   const isFiltered = search.value.trim().length > 0;
   const handleRowClick = createGatewayTableRowClickHandler(onEditRateLimit);
@@ -134,6 +132,7 @@ export function GatewayRateLimitsTable({
 
   return (
     <TableCard
+      selectionBar={selectionBar}
       tableName="gateway-rate-limits"
       height="fill"
       columns={[
@@ -152,7 +151,6 @@ export function GatewayRateLimitsTable({
         placeholder: "Search rate limits",
       }}
       pagination={pagination}
-      multiSelect={multiSelect}
       noResultsMessage={
         isFiltered
           ? "No rate limits match your search."

@@ -1,19 +1,13 @@
 import { Pause, Play, Trash2 } from "@langfuse/icons";
-import { OverviewSelectionBar } from "@/src/components/table/OverviewSelectionBar/OverviewSelectionBar";
-import { Button } from "@/src/components/ui/button";
-import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
+import { type SelectionBarProps } from "@/src/components/design-system/SelectionBar/SelectionBar";
+import {
+  resolveSelectionBarState,
+  type CrossPageSelection,
+} from "@/src/components/table/data-table-multi-select-actions/resolveSelectionBarState";
 
-export function RulesOverviewSelectionBarView({
-  selectedCount,
-  hasWriteAccess,
-  statusChangePending,
-  deletePending,
-  onClear,
-  onEnable,
-  onDisable,
-  onConfirmDelete,
-}: {
+export type RulesOverviewSelectionBarViewProps = {
   selectedCount: number;
+  selection: CrossPageSelection;
   hasWriteAccess: boolean;
   statusChangePending: boolean;
   deletePending: boolean;
@@ -21,51 +15,42 @@ export function RulesOverviewSelectionBarView({
   onEnable: () => void;
   onDisable: () => void;
   onConfirmDelete: () => Promise<unknown>;
-}) {
-  return (
-    <ConfirmationDialogController<number>
-      title="Delete evaluation rules?"
-      text={(count) =>
-        `This permanently deletes ${count} rule${count === 1 ? "" : "s"} and its evaluator assignments.`
-      }
-      confirmLabel="Delete"
-      variant="destructive"
-      loading={deletePending}
-      onConfirm={async () => {
-        await onConfirmDelete();
-      }}
-    >
-      {({ openDialog }) => (
-        <OverviewSelectionBar selectedCount={selectedCount} onClear={onClear}>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={!hasWriteAccess || statusChangePending}
-            onClick={onEnable}
-          >
-            <Play size="base" color="default" __rawClassName="mr-2" /> Enable
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={!hasWriteAccess || statusChangePending}
-            onClick={onDisable}
-          >
-            <Pause size="base" color="default" __rawClassName="mr-2" /> Disable
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={!hasWriteAccess}
-            onClick={() => openDialog(selectedCount)}
-          >
-            <Trash2 size="base" color="default" __rawClassName="mr-2" /> Delete
-          </Button>
-        </OverviewSelectionBar>
-      )}
-    </ConfirmationDialogController>
-  );
+};
+
+export function rulesOverviewSelectionBarProps(
+  props: RulesOverviewSelectionBarViewProps & { onDelete: () => void },
+): SelectionBarProps | null {
+  const resolved = resolveSelectionBarState(props.selection);
+  if (!resolved) return null;
+  return {
+    ...resolved,
+    onClear: props.onClear,
+    actions: [
+      {
+        id: "enable",
+        label: "Enable",
+        icon: Play,
+        isDisabled: !props.hasWriteAccess || props.statusChangePending,
+        disabledReason: null,
+        onClick: props.onEnable,
+      },
+      {
+        id: "disable",
+        label: "Disable",
+        icon: Pause,
+        isDisabled: !props.hasWriteAccess || props.statusChangePending,
+        disabledReason: null,
+        onClick: props.onDisable,
+      },
+      {
+        id: "delete",
+        label: "Delete",
+        icon: Trash2,
+        tone: "destructive",
+        isDisabled: !props.hasWriteAccess,
+        disabledReason: null,
+        onClick: props.onDelete,
+      },
+    ],
+  };
 }

@@ -1,12 +1,10 @@
 import { useMemo } from "react";
+import type { SelectionBarProps } from "@/src/components/design-system/SelectionBar/SelectionBar";
 import { Pencil, Trash2 } from "@langfuse/icons";
 
 import type { PaginationBarProps } from "@/src/components/design-system/PaginationBar/PaginationBar";
 import type { AsyncTableData } from "@/src/components/design-system/table/Table";
-import {
-  TableCard,
-  type TableCardProps,
-} from "@/src/components/TableCard/TableCard";
+import { TableCard } from "@/src/components/TableCard/TableCard";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import { createGatewayAppliesToColumn } from "@/src/features/ai-gateway/fns/createGatewayAppliesToColumn";
 import { createGatewayPolicyNameColumn } from "@/src/features/ai-gateway/fns/createGatewayPolicyNameColumn";
@@ -25,11 +23,11 @@ export type GatewayAccessPoliciesTableProps<TRow extends AccessPolicyRow> = {
   selectColumn: LangfuseColumnDef<TRow>;
   middleColumns: LangfuseColumnDef<TRow>[];
   emptySubject: string;
-  multiSelect?: TableCardProps<TRow>["multiSelect"];
   search: { value: string; onChange: (value: string) => void };
   pagination: PaginationBarProps;
   onEditPolicy: (policy: TRow) => void;
   onDeletePolicy: (policy: TRow) => void;
+  selectionBar?: SelectionBarProps | null;
 };
 
 /** Shared table shell for model and MCP access policy tables. */
@@ -39,11 +37,11 @@ export function GatewayAccessPoliciesTable<TRow extends AccessPolicyRow>({
   selectColumn,
   middleColumns,
   emptySubject,
-  multiSelect,
   search,
   pagination,
   onEditPolicy,
   onDeletePolicy,
+  selectionBar,
 }: GatewayAccessPoliciesTableProps<TRow>) {
   const isFiltered = search.value.trim().length > 0;
   const handleRowClick = createGatewayTableRowClickHandler(onEditPolicy);
@@ -81,6 +79,7 @@ export function GatewayAccessPoliciesTable<TRow extends AccessPolicyRow>({
 
   return (
     <TableCard
+      selectionBar={selectionBar}
       tableName={tableName}
       height="fill"
       columns={columns}
@@ -89,7 +88,6 @@ export function GatewayAccessPoliciesTable<TRow extends AccessPolicyRow>({
       onRowClick={handleRowClick}
       search={{ ...search, placeholder: "Search policies" }}
       pagination={pagination}
-      multiSelect={multiSelect}
       noResultsMessage={
         isFiltered
           ? "No access policies match your search."

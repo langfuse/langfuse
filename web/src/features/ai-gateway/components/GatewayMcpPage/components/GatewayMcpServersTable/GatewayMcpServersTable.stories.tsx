@@ -2,6 +2,7 @@ import { fn } from "storybook/test";
 
 import preview from "@/.storybook/preview";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
+import type { CrossPageSelection } from "@/src/components/table/data-table-multi-select-actions/resolveSelectionBarState";
 import type { GatewayMcpServerRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import { GatewayMcpServersTable } from "./GatewayMcpServersTable";
 
@@ -103,6 +104,18 @@ const SAMPLE_SERVERS: GatewayMcpServerRow[] = [
   },
 ];
 
+const emptySelection: CrossPageSelection = {
+  selectAll: false,
+  onSelectAll: fn(),
+  selectedCount: 0,
+  pageSelectedCount: 0,
+  pageSize: 20,
+  pageIndex: 0,
+  totalCount: SAMPLE_SERVERS.length,
+  hasNextPage: false,
+  isApproximate: false,
+};
+
 const meta = preview.meta({
   component: GatewayMcpServersTable,
   args: {
@@ -111,15 +124,8 @@ const meta = preview.meta({
     data: { status: "success" as const, data: SAMPLE_SERVERS },
     search: { value: "", onChange: fn() },
     selectColumn,
-    multiSelect: {
-      selectAll: false,
-      setSelectAll: fn(),
-      selectedRowIds: [],
-      setRowSelection: fn(),
-      pageSize: 20,
-      pageIndex: 0,
-      totalCount: SAMPLE_SERVERS.length,
-    },
+    selection: emptySelection,
+    onClearSelection: fn(),
     pagination: {
       mode: "offset" as const,
       totalCount: SAMPLE_SERVERS.length,

@@ -2,6 +2,10 @@
 /* eslint-disable @repo/component-file-structure, @typescript-eslint/no-use-before-define */
 /* eslint-disable @repo/no-style-props */
 "use client";
+import {
+  SelectionBar,
+  type SelectionBarProps,
+} from "@/src/components/design-system/SelectionBar/SelectionBar";
 import { type OrderByState } from "@langfuse/shared";
 import React, {
   useState,
@@ -70,8 +74,6 @@ import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { useRouter } from "next/router";
 import { useColumnSizing } from "@/src/components/table/hooks/useColumnSizing";
-import { registerSelectAllBannerSlot } from "@/src/components/table/selectAllBannerSlot";
-
 import { useAnimatedBusy } from "@/src/hooks/useAnimatedBusy";
 import {
   type TableSelectionStoreLike,
@@ -171,6 +173,8 @@ interface DataTableProps<TData, TValue> {
   /** Line above the header row. Defaults to the surrounding layout's rule. */
   topRule?: TableTopRule;
   hidePagination?: boolean;
+  /** Attached above the header. Null when nothing is selected. */
+  selectionBar?: SelectionBarProps | null;
   tableName: string;
   getRowClassName?: (row: TData) => string;
   highlightAllRows?: boolean;
@@ -323,6 +327,7 @@ export function DataTable<TData extends object, TValue>({
   footer,
   topRule: topRuleProp,
   hidePagination = false,
+  selectionBar,
   tableName,
   getRowClassName,
   highlightAllRows = false,
@@ -541,35 +546,10 @@ export function DataTable<TData extends object, TValue>({
   // otherwise flash a single frame.
   // Cycle length matches the sweep, so a held refresh ends on a whole sweep.
   const refetchBar = useAnimatedBusy(isFetching, REFETCH_SWEEP_MS);
-  const selectAllBannerSlotRef = useRef<HTMLDivElement>(null);
-
-  useLayoutEffect(() => {
-    const slot = selectAllBannerSlotRef.current;
-    if (!slot) return;
-    return registerSelectAllBannerSlot(slot);
-  }, []);
-
-  // Width of the visible table, so a banner portaled into the header stays
-  // centered in the viewport when the columns scroll horizontally.
-  useLayoutEffect(() => {
-    const el = rowHeightScrollRef.current;
-    if (!el) return;
-    const apply = () => {
-      const style = getComputedStyle(el);
-      const paddingLeft = Number.parseFloat(style.paddingLeft) || 0;
-      const paddingRight = Number.parseFloat(style.paddingRight) || 0;
-      const width = Math.max(el.clientWidth - paddingLeft - paddingRight, 0);
-      el.style.setProperty("--select-all-banner-viewport", `${width}px`);
-    };
-    apply();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(apply);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
 
   const layoutTopRule = useContext(TableTopRuleContext);
   const topRule = topRuleProp ?? layoutTopRule;
+  const hasSelectionBar = selectionBar != null;
 
   const tableHeaders = shouldRenderGroupHeaders
     ? table.getHeaderGroups()
@@ -590,7 +570,7 @@ export function DataTable<TData extends object, TValue>({
           // some cursor room. Partial mitigation for LFE-10460: a maximized browser
           // still clamps the cursor at the screen edge.
           className={cn(
-            "relative min-h-full w-full overflow-auto border-t",
+            "relative min-h-full w-full overflow-auto border-t @container",
             topRule === "section" && "border-section",
             table.getVisibleLeafColumns().at(-1)?.getCanResize() && "pr-2",
             // Room for the last row's resize strip, which hangs 3px below the table.
@@ -610,8 +590,19 @@ export function DataTable<TData extends object, TValue>({
               active={refetchBar.active && !data.isLoading && !data.isError}
             />
           </div>
+          {hasSelectionBar ? (
+            <div className="sticky top-0 left-0 z-20">
+              <div className="w-[100cqw]">
+                <SelectionBar {...selectionBar} />
+              </div>
+            </div>
+          ) : null}
           <Table>
-            <TableHeader className="sticky top-0 z-20">
+            <TableHeader
+              className={
+                hasSelectionBar ? "sticky top-9 z-20" : "sticky top-0 z-20"
+              }
+            >
               {/* First row owns the fixed-layout column widths. The banner
                   row below is one spanning cell and must not be first, or the
                   browser divides that cell across every column. */}
@@ -645,27 +636,6 @@ export function DataTable<TData extends object, TValue>({
                       />
                     );
                   })}
-              </tr>
-              {/* The select-all banner portals into this row so it sticks with
-                  the header, under any metric strip rendered above the table.
-                  An empty slot collapses the row. */}
-              <tr className="[&:has([data-select-all-banner-slot]:empty)]:hidden">
-                <td
-                  colSpan={Math.max(table.getVisibleLeafColumns().length, 1)}
-                  className="bg-surface p-0"
-                >
-                  <div
-                    className="sticky left-0 max-w-full px-2"
-                    style={{
-                      width: "var(--select-all-banner-viewport, 100%)",
-                    }}
-                  >
-                    <div
-                      ref={selectAllBannerSlotRef}
-                      data-select-all-banner-slot=""
-                    />
-                  </div>
-                </td>
               </tr>
               {tableHeaders.map((headerGroup) => (
                 <TableRow key={headerGroup.id}>
@@ -1723,7 +1693,7 @@ function TableBodyComponent<TData>({
             <div
               className="sticky left-0 flex max-w-full justify-center px-4 py-8"
               style={{
-                width: "var(--select-all-banner-viewport, 100%)",
+                width: "100cqw",
               }}
             >
               <div className="w-full max-w-lg">
