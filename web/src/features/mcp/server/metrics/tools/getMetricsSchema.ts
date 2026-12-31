@@ -11,7 +11,7 @@ import { defineTool } from "../../../core/define-tool";
 import { runMcpTool } from "../../../core/run-mcp-tool";
 
 const HIGH_CARDINALITY_CONSTRAINT =
-  "When used in dimensions, requires explicit config.row_limit and orderBy descending on a measure selected in the query; incompatible with timeDimension and with combining entityDimension with an additional high-cardinality dimension. The default row_limit is applied after validation and does not satisfy this requirement. When used as entityDimension, requires a same-field '=' filter with a non-empty value or an 'any of' filter with 1-50 non-empty values.";
+  "When used in dimensions, returns top rows only: config.row_limit defaults to 100 and orderBy defaults to the first metric descending unless orderBy is given, and an orderBy that is only ascending is rejected. Incompatible with timeDimension and with combining entityDimension with an additional high-cardinality dimension. When used as entityDimension, requires a same-field '=' filter with a non-empty value or an 'any of' filter with 1-50 non-empty values.";
 
 // Unknown shared dimension types remain safe to ignore at runtime. The MCP
 // response test requires every declared, typed dimension to be mapped here.

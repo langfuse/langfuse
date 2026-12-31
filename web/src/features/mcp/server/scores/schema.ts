@@ -29,8 +29,22 @@ const McpScoreConfigCategoricalCategoriesSchema = z
   .any()
   .optional()
   .describe(
-    "Allowed categories for CATEGORICAL score configs as an array of { label, value } objects.",
+    "Allowed categories for CATEGORICAL score configs as an array of { label, value } objects. A JSON string encoding that array is also accepted.",
   );
+
+// Agents often send categories as a JSON-encoded string instead of an array.
+// A string that does not parse is passed through so the strict schema reports it.
+const parseStringifiedCategories = (categories: unknown) => {
+  if (typeof categories !== "string") {
+    return categories;
+  }
+
+  try {
+    return JSON.parse(categories) as unknown;
+  } catch {
+    return categories;
+  }
+};
 
 const normalizeMcpScoreConfigInput = <
   TInput extends {
@@ -53,7 +67,7 @@ const normalizeMcpScoreConfigInput = <
       ...scoreConfig,
       minValue: numericMinValue,
       maxValue: numericMaxValue,
-      categories: categoricalCategories,
+      categories: parseStringifiedCategories(categoricalCategories),
     }).filter(([, value]) => value !== undefined),
   );
 };
