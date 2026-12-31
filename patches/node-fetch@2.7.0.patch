@@ -1,7 +1,16 @@
 diff --git a/lib/index.es.js b/lib/index.es.js
-index aae9799c1a8798d5899ffed6deda4c98b7007b48..54870d285524a98162df90c13634791876b9f498 100644
+index aae9799c1a8798d5899ffed6deda4c98b7007b48..dcbd221e71f3f8ab5664daa6bcfb0675470a56e6 100644
 --- a/lib/index.es.js
 +++ b/lib/index.es.js
+@@ -1551,7 +1551,7 @@ function fetch(url, opts) {
+ 					// do not throw when options.redirect == manual
+ 					// let the user extract the errorneous redirect URL
+ 					if (request.redirect !== 'manual') {
+-						reject(new FetchError(`uri requested responds with an invalid redirect URL: ${location}`, 'invalid-redirect'));
++						reject(new FetchError('Invalid redirect URL', 'invalid-redirect'));
+ 						finalize();
+ 						return;
+ 					}
 @@ -1603,7 +1603,7 @@ function fetch(url, opts) {
  							size: request.size
  						};
@@ -12,9 +21,18 @@ index aae9799c1a8798d5899ffed6deda4c98b7007b48..54870d285524a98162df90c136347918
  								requestOpts.headers.delete(name);
  							}
 diff --git a/lib/index.js b/lib/index.js
-index 567ff5da58e83683bec0ea9e86221041ddf9435f..0c55fb1010c7362a0ea45dbd979613dc26aa9431 100644
+index 567ff5da58e83683bec0ea9e86221041ddf9435f..6aed7f7a8b032493baff909c3caa1e6f606f1324 100644
 --- a/lib/index.js
 +++ b/lib/index.js
+@@ -1555,7 +1555,7 @@ function fetch(url, opts) {
+ 					// do not throw when options.redirect == manual
+ 					// let the user extract the errorneous redirect URL
+ 					if (request.redirect !== 'manual') {
+-						reject(new FetchError(`uri requested responds with an invalid redirect URL: ${location}`, 'invalid-redirect'));
++						reject(new FetchError('Invalid redirect URL', 'invalid-redirect'));
+ 						finalize();
+ 						return;
+ 					}
 @@ -1607,7 +1607,7 @@ function fetch(url, opts) {
  							size: request.size
  						};
@@ -25,9 +43,18 @@ index 567ff5da58e83683bec0ea9e86221041ddf9435f..0c55fb1010c7362a0ea45dbd979613dc
  								requestOpts.headers.delete(name);
  							}
 diff --git a/lib/index.mjs b/lib/index.mjs
-index 2863dd9c318754a77c6bfb57ec5e7db8759abd8b..76f95678156ce88dbd5e478bce2f0e98e0a863d3 100644
+index 2863dd9c318754a77c6bfb57ec5e7db8759abd8b..a80b3855f65ebc752eb356a59f5f050f4673247f 100644
 --- a/lib/index.mjs
 +++ b/lib/index.mjs
+@@ -1549,7 +1549,7 @@ function fetch(url, opts) {
+ 					// do not throw when options.redirect == manual
+ 					// let the user extract the errorneous redirect URL
+ 					if (request.redirect !== 'manual') {
+-						reject(new FetchError(`uri requested responds with an invalid redirect URL: ${location}`, 'invalid-redirect'));
++						reject(new FetchError('Invalid redirect URL', 'invalid-redirect'));
+ 						finalize();
+ 						return;
+ 					}
 @@ -1601,7 +1601,7 @@ function fetch(url, opts) {
  							size: request.size
  						};

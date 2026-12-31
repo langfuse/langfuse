@@ -1,5 +1,5 @@
 diff --git a/src/index.js b/src/index.js
-index 7c4aee87b68f7b3613ce7dad4a570c17ec3630b9..77749a37b6a52fb8a666a9fd31596e77d52b7522 100644
+index 7c4aee87b68f7b3613ce7dad4a570c17ec3630b9..825afd21823be8666e10e6c1181888320226a836 100644
 --- a/src/index.js
 +++ b/src/index.js
 @@ -22,7 +22,6 @@ import {FetchError} from './errors/fetch-error.js';
@@ -10,6 +10,15 @@ index 7c4aee87b68f7b3613ce7dad4a570c17ec3630b9..77749a37b6a52fb8a666a9fd31596e77
  import {parseReferrerPolicyFromHeader} from './utils/referrer.js';
  import {
  	Blob,
+@@ -153,7 +152,7 @@ export default async function fetch(url, options_) {
+ 					// do not throw when options.redirect == manual
+ 					// let the user extract the errorneous redirect URL
+ 					if (request.redirect !== 'manual') {
+-						reject(new FetchError(`uri requested responds with an invalid redirect URL: ${location}`, 'invalid-redirect'));
++						reject(new FetchError('Invalid redirect URL', 'invalid-redirect'));
+ 						finalize();
+ 						return;
+ 					}
 @@ -197,23 +196,14 @@ export default async function fetch(url, options_) {
  							referrerPolicy: request.referrerPolicy
  						};
