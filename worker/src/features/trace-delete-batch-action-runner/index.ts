@@ -4,7 +4,7 @@ import {
   BatchExportTableName,
   TraceDeleteBatchActionConfigSchema,
 } from "@langfuse/shared";
-import { prisma } from "@langfuse/shared/src/db";
+import { Prisma, prisma } from "@langfuse/shared/src/db";
 import {
   logger,
   recordGauge,
@@ -188,29 +188,39 @@ export class TraceDeleteBatchActionRunner extends PeriodicExclusiveRunner {
   }
 
   private async getActiveWorkload(): Promise<ActiveTraceDeleteBatchActionWorkload> {
-    const [activeActionCount, batchAction] = await prisma.$transaction([
+    const now = new Date();
+    const [activeActionCount, readyActions] = await prisma.$transaction([
       prisma.batchAction.count({
         where: ACTIVE_TRACE_DELETE_BATCH_ACTION_WHERE,
       }),
-      prisma.batchAction.findFirst({
-        where: ACTIVE_TRACE_DELETE_BATCH_ACTION_WHERE,
-        orderBy: [{ updatedAt: "asc" }],
-        select: {
-          id: true,
-          projectId: true,
-          userId: true,
-          status: true,
-          processedCount: true,
-          failedCount: true,
-          updatedAt: true,
-          config: true,
-        },
-      }),
+      // Actions backing off after a failed pass stay active but are skipped
+      // until their retryAfter has passed.
+      prisma.$queryRaw<ActiveTraceDeleteBatchAction[]>`
+        SELECT
+          id,
+          project_id AS "projectId",
+          user_id AS "userId",
+          status,
+          processed_count AS "processedCount",
+          failed_count AS "failedCount",
+          updated_at AS "updatedAt",
+          config
+        FROM batch_actions
+        WHERE action_type = ${ActionId.TraceDelete}
+          AND table_name = ${BatchExportTableName.Traces}
+          AND status IN (${Prisma.join(ACTIVE_BATCH_ACTION_STATUSES)})
+          AND (
+            config->>'retryAfter' IS NULL
+            OR (config->>'retryAfter')::timestamptz <= ${now.toISOString()}::timestamptz
+          )
+        ORDER BY updated_at ASC
+        LIMIT 1
+      `,
     ]);
 
     return {
       activeActionCount,
-      batchAction,
+      batchAction: readyActions[0] ?? null,
     };
   }
 }

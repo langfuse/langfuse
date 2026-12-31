@@ -1,5 +1,8 @@
 import { auditLog } from "@/src/features/audit-logs/auditLog";
-import { generateBatchActionId } from "@/src/features/table/server/helpers";
+import {
+  generateBatchActionId,
+  isTraceDeleteBatchActionBackingOff,
+} from "@/src/features/table/server/helpers";
 import {
   ActionId,
   BatchActionStatus,
@@ -163,7 +166,30 @@ export const createBatchActionJob = async ({
         },
       });
 
-      if (reset.count === 0) {
+      if (reset.count > 0) {
+        return;
+      }
+
+      const existing = await tx.batchAction.findUnique({
+        where: { id: batchActionId },
+        select: { config: true, updatedAt: true },
+      });
+      if (!existing || !isTraceDeleteBatchActionBackingOff(existing.config)) {
+        throw activeTraceDeleteConflict;
+      }
+
+      // Matching updatedAt keeps the replacement from overwriting a change
+      // made after the row was read.
+      const replaced = await tx.batchAction.updateMany({
+        where: { id: batchActionId, updatedAt: existing.updatedAt },
+        data: {
+          finishedAt: null,
+          log: null,
+          ...batchActionData,
+        },
+      });
+
+      if (replaced.count === 0) {
         throw activeTraceDeleteConflict;
       }
     });

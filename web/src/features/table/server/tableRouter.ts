@@ -1,4 +1,7 @@
-import { generateBatchActionId } from "./helpers";
+import {
+  generateBatchActionId,
+  isTraceDeleteBatchActionBackingOff,
+} from "./helpers";
 import {
   createTRPCRouter,
   protectedProjectProcedure,
@@ -30,13 +33,17 @@ export const tableRouter = createTRPCRouter({
       );
       const batchAction = await prisma.batchAction.findUnique({
         where: { id: batchActionId },
-        select: { status: true },
+        select: { status: true, config: true },
       });
 
       if (
         batchAction &&
         ACTIVE_BATCH_ACTION_STATUSES.includes(
           batchAction.status as BatchActionStatus,
+        ) &&
+        !(
+          actionId === ActionId.TraceDelete &&
+          isTraceDeleteBatchActionBackingOff(batchAction.config)
         )
       ) {
         return true;

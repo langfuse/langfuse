@@ -216,6 +216,70 @@ describe("traces.deleteMany batch action", () => {
     });
   });
 
+  it("replaces a trace-delete BatchAction row that is backing off after failures", async () => {
+    const { projectId, session, caller } = await createCaller();
+    const batchActionId = `${projectId}-traces-trace-delete`;
+    const nextQuery = traceDeleteQuery(`next-user-${randomUUID()}`);
+
+    await prisma.batchAction.create({
+      data: {
+        id: batchActionId,
+        projectId,
+        userId: session.user!.id,
+        actionType: "trace-delete",
+        tableName: "traces",
+        status: BatchActionStatus.Processing,
+        query: {
+          ...traceDeleteQuery(`failing-user-${randomUUID()}`),
+          useEventsTable: false,
+        },
+        config: {
+          ...createTraceDeleteBatchActionConfig({
+            useEventsTable: false,
+            cutoffCreatedAt: new Date(Date.now() - 1_000),
+          }),
+          failureCount: 3,
+          retryAfter: new Date(Date.now() + 60 * 60_000).toISOString(),
+        },
+        totalCount: null,
+        processedCount: 4,
+        failedCount: 0,
+        log: "Trace delete batch action failure 3/30",
+      },
+    });
+
+    await expect(
+      caller.table.getIsBatchActionInProgress({
+        projectId,
+        actionId: ActionId.TraceDelete,
+        tableName: BatchExportTableName.Traces,
+      }),
+    ).resolves.toBe(false);
+
+    await caller.traces.deleteMany({
+      projectId,
+      traceIds: [randomUUID()],
+      isBatchAction: true,
+      query: nextQuery,
+    });
+
+    const batchAction = await prisma.batchAction.findUniqueOrThrow({
+      where: { id: batchActionId },
+    });
+    expect(batchAction).toMatchObject({
+      status: BatchActionStatus.Queued,
+      processedCount: 0,
+      log: null,
+    });
+    expect(batchAction.query).toMatchObject({
+      ...nextQuery,
+      useEventsTable: false,
+    });
+    expect(
+      TraceDeleteBatchActionConfigSchema.parse(batchAction.config),
+    ).toMatchObject({ failureCount: 0, retryAfter: null });
+  });
+
   it("resets a completed trace-delete BatchAction row exactly once", async () => {
     const { projectId, session, caller } = await createCaller();
     const batchActionId = `${projectId}-traces-trace-delete`;
