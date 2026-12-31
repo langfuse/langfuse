@@ -344,6 +344,8 @@ jobs:
         run: node --test scripts/ci/notify-slack-failure.test.mjs
       - name: release script tests
         run: bash scripts/release.test.sh
+      - name: Test Node code evaluator runner
+        run: node --test scripts/code-eval-runners/node/code-based-eval-handler.test.mjs
       - name: Load default env
         run: |
           cp .env.dev.example .env
