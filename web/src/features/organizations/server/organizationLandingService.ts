@@ -12,9 +12,14 @@ export class OrganizationLandingService {
    * non-demo org the user can open. Returns null when the user has no non-demo org.
    */
   landingPath(lastProjectId: string | null): string | null {
-    const organization = this.landingOrganization(lastProjectId);
-    if (!organization) return null;
-    return `/organization/${encodeURIComponent(organization.id)}`;
+    const organizationId = this.landingOrganizationId(lastProjectId);
+    if (!organizationId) return null;
+    return `/organization/${encodeURIComponent(organizationId)}`;
+  }
+
+  /** landingOrganizationId returns the id of the org landingPath opens, or null when the user has no non-demo org. */
+  landingOrganizationId(lastProjectId: string | null): string | null {
+    return this.landingOrganization(lastProjectId)?.id ?? null;
   }
 
   private landingOrganization(lastProjectId: string | null) {

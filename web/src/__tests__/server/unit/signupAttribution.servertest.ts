@@ -394,7 +394,11 @@ describe("app landing paths", () => {
   const notPages = /^(api\/.*|_app|_document|_error|404|500)$/;
   const sentinel = "sentinel-7f3a";
   // redirect on the server before any page renders; their tail is an app path
-  const forwarders = ["/demo/[[...path]]", "/project/~/[[...path]]"];
+  const forwarders = [
+    "/demo/[[...path]]",
+    "/project/~/[[...path]]",
+    "/organization/~/[[...path]]",
+  ];
 
   const pageRoutesInTree = () =>
     readdirSync(pagesDir, { recursive: true, encoding: "utf8" })
