@@ -18,6 +18,46 @@ const playgroundWindowRegistry = new Map<string, PlaygroundHandle>();
  */
 const playgroundEventBus = new EventTarget();
 
+/**
+ * Global repetitions setting shared by all playground windows, LangSmith-style:
+ * a single control next to "Run All" instead of per-window state. Stored at
+ * module level (like the window registry below) and read at execution time so
+ * submissions never capture a stale value.
+ */
+export const MAX_RUN_COUNT = 50;
+export const DEFAULT_RUN_COUNT = 1;
+
+let globalRunCount = DEFAULT_RUN_COUNT;
+const RUN_COUNT_CHANGE_EVENT = "playground:run-count-change";
+
+export const getGlobalRunCount = (): number => globalRunCount;
+
+export const setGlobalRunCount = (runCount: number): void => {
+  globalRunCount = Math.min(
+    Math.max(Math.round(runCount) || 1, 1),
+    MAX_RUN_COUNT,
+  );
+  playgroundEventBus.dispatchEvent(
+    new CustomEvent(RUN_COUNT_CHANGE_EVENT, {
+      detail: { runCount: globalRunCount },
+    }),
+  );
+};
+
+const subscribeToRunCount = (onChange: () => void) => {
+  playgroundEventBus.addEventListener(RUN_COUNT_CHANGE_EVENT, onChange);
+  return () =>
+    playgroundEventBus.removeEventListener(RUN_COUNT_CHANGE_EVENT, onChange);
+};
+
+/** Reactive view of the global repetitions setting. */
+export const useGlobalRunCount = (): number =>
+  useSyncExternalStore(
+    subscribeToRunCount,
+    getGlobalRunCount,
+    () => DEFAULT_RUN_COUNT,
+  );
+
 const WINDOW_CAPABILITY_EVENTS = [
   PLAYGROUND_EVENTS.WINDOW_REGISTERED,
   PLAYGROUND_EVENTS.WINDOW_UNREGISTERED,
