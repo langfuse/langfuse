@@ -1234,6 +1234,42 @@ describe("scores trpc", () => {
     });
   });
 
+  describe("scoreConfigs.update", () => {
+    it("rejects an invalid range without saving it and clears bounds sent as null", async () => {
+      const config = await prisma.scoreConfig.create({
+        data: {
+          projectId,
+          name: "numeric-range",
+          dataType: ScoreConfigDataType.NUMERIC,
+          minValue: 5,
+          maxValue: 10,
+        },
+      });
+
+      // An explicit `undefined` keeps the stored minimum of 5.
+      await expect(
+        caller.scoreConfigs.update({
+          projectId,
+          id: config.id,
+          minValue: undefined,
+          maxValue: 3,
+        }),
+      ).rejects.toThrow("Maximum value must be greater than Minimum value");
+      await expect(
+        prisma.scoreConfig.findUniqueOrThrow({ where: { id: config.id } }),
+      ).resolves.toMatchObject({ minValue: 5, maxValue: 10 });
+
+      await expect(
+        caller.scoreConfigs.update({
+          projectId,
+          id: config.id,
+          minValue: null,
+          maxValue: 3,
+        }),
+      ).resolves.toMatchObject({ minValue: null, maxValue: 3 });
+    });
+  });
+
   describe("scoreConfigs.appendCategory", () => {
     it("keeps both categories when two appends race", async () => {
       const config = await prisma.scoreConfig.create({

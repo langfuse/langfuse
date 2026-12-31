@@ -46,8 +46,9 @@ const ScoreConfigUpdateInput = z.object({
   isArchived: z.boolean().optional(),
   name: ScoreConfigNameSchema.optional(),
   description: z.string().nullish(),
-  minValue: z.number().optional(),
-  maxValue: z.number().optional(),
+  // `null` clears a bound; an omitted bound keeps its stored value
+  minValue: z.number().nullish(),
+  maxValue: z.number().nullish(),
   categories: z.array(ScoreConfigCategory).optional(),
 });
 
@@ -131,8 +132,15 @@ export const scoreConfigsRouter = createTRPCRouter({
         );
       }
 
-      // Merge the input with the existing config and verify schema compliance
-      const result = validateDbScoreConfigSafe({ ...existingConfig, ...input });
+      // Prisma leaves `undefined` fields unchanged, so drop them before merging.
+      // Otherwise validation would see a cleared field that the write keeps.
+      const definedInput = Object.fromEntries(
+        Object.entries(input).filter(([, value]) => value !== undefined),
+      );
+      const result = validateDbScoreConfigSafe({
+        ...existingConfig,
+        ...definedInput,
+      });
 
       if (!result.success) {
         throw new InvalidRequestError(
