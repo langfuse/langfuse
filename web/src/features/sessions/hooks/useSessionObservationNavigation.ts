@@ -33,7 +33,9 @@ export function useSessionObservationNavigation({
         return true;
       }
       const observation = Array.from(
-        feed.querySelectorAll<HTMLElement>("[data-session-observation-id]"),
+        feed.querySelectorAll<HTMLElement>(
+          `[data-session-row-index="${index}"] [data-session-observation-id]`,
+        ),
       ).find(
         (element) => element.dataset.sessionObservationId === observationId,
       );
