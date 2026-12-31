@@ -1094,6 +1094,7 @@ export async function getAuthOptions(
                 env.LANGFUSE_S3_BATCH_EXPORT_ENABLED === "false",
               publicSharingDisabledByInstance:
                 isPublicSharingDisabledByInstance(),
+              oauthServerEnabled: env.LANGFUSE_OAUTH_SERVER_ENABLED === "true",
             },
             user:
               dbUser !== null

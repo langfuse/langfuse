@@ -274,6 +274,92 @@ enum ApiKeyScope {
   USER
 }
 
+enum OAuthClientRegistration {
+  CIMD // client_id is the URL of the client's metadata document
+  BUILT_IN // one of Langfuse's own clients, defined in code
+}
+
+// A tool that may ask a user for access to Langfuse. Instance-wide. A client
+// gets a row when a user first approves it; its metadata is always read from
+// its document or, for a built-in client, from code, so the row only anchors
+// its grants.
+model OAuthClient {
+  id           String                  @id @default(cuid())
+  clientId     String                  @unique @map("client_id")
+  registration OAuthClientRegistration
+  name         String
+  createdAt    DateTime                @default(now()) @map("created_at")
+  updatedAt    DateTime                @default(now()) @updatedAt @map("updated_at")
+  grants       OAuthGrant[]
+
+  @@map("oauth_clients")
+}
+
+// One connection: a user allowed a client in one organization. Deleting it,
+// the client or the membership ends its tokens.
+model OAuthGrant {
+  id                     String                 @id
+  clientId               String                 @map("client_id")
+  client                 OAuthClient            @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  orgMembershipId        String                 @map("org_membership_id")
+  organizationMembership OrganizationMembership @relation(fields: [orgMembershipId], references: [id], onDelete: Cascade)
+  scopes                 String[]
+  // The APIs (token audiences) the grant covers.
+  resources              String[]
+  // The authorization server's record of the grant.
+  payload                Json
+  createdAt              DateTime               @default(now()) @map("created_at")
+  lastUsedAt             DateTime?              @map("last_used_at")
+  expiresAt              DateTime               @map("expires_at")
+  tokens                 OAuthToken[]
+
+  @@index([orgMembershipId, clientId])
+  @@index([expiresAt])
+  @@map("oauth_grants")
+}
+
+enum OAuthTokenType {
+  ACCESS
+  REFRESH
+}
+
+// An access or refresh token of a grant. Only a SHA-256 hash of the token is
+// stored.
+model OAuthToken {
+  id         String         @id
+  type       OAuthTokenType
+  grantId    String         @map("grant_id")
+  grant      OAuthGrant     @relation(fields: [grantId], references: [id], onDelete: Cascade)
+  // Access tokens: the one API they are for.
+  resource   String?
+  scopes     String[]
+  payload    Json
+  expiresAt  DateTime       @map("expires_at")
+  consumedAt DateTime?      @map("consumed_at")
+  createdAt  DateTime       @default(now()) @map("created_at")
+
+  @@index([grantId])
+  @@index([expiresAt])
+  @@map("oauth_tokens")
+}
+
+// What a sign-in needs for minutes: interactions, browser sessions with the
+// authorization server and authorization codes, which are stored hashed.
+model OAuthFlowState {
+  kind       String
+  id         String
+  uid        String?
+  payload    Json
+  expiresAt  DateTime  @map("expires_at")
+  consumedAt DateTime? @map("consumed_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@id([kind, id])
+  @@index([uid])
+  @@index([expiresAt])
+  @@map("oauth_flow_state")
+}
+
 model ApiKey {
   id                  String                    @id @unique @default(cuid())
   createdAt           DateTime                  @default(now()) @map("created_at")
@@ -1068,6 +1154,7 @@ model OrganizationMembership {
   updatedAt          DateTime            @default(now()) @updatedAt @map("updated_at")
   ProjectMemberships ProjectMembership[]
   groupMemberships   GroupMembership[]
+  oauthGrants        OAuthGrant[]
 
   @@unique([orgId, userId])
   @@index([userId])

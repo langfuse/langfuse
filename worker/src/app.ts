@@ -112,6 +112,7 @@ import {
 } from "./features/batch-data-retention-cleaner";
 import { MediaRetentionCleaner } from "./features/media-retention-cleaner";
 import { InAppAgentRetentionCleaner } from "./features/in-app-agent-retention-cleaner";
+import { OAuthCleaner } from "./features/oauth-cleanup";
 import { BatchTraceDeletionCleaner } from "./features/batch-trace-deletion-cleaner";
 import { BatchProjectMediaCleaner } from "./features/batch-project-media-cleaner";
 import { BatchProjectBlobCleaner } from "./features/batch-project-blob-cleaner";
@@ -843,6 +844,14 @@ export let inAppAgentRetentionCleaner: InAppAgentRetentionCleaner | null = null;
 if (env.LANGFUSE_IN_APP_AGENT_RETENTION_CLEANER_ENABLED === "true") {
   inAppAgentRetentionCleaner = new InAppAgentRetentionCleaner();
   inAppAgentRetentionCleaner.start();
+}
+
+// Runs whether or not the OAuth server is on, so rows left from when it was
+// on still expire.
+export let oauthCleaner: OAuthCleaner | null = null;
+if (env.LANGFUSE_OAUTH_CLEANER_ENABLED === "true") {
+  oauthCleaner = new OAuthCleaner();
+  oauthCleaner.start();
 }
 
 // Media retention cleaner for media files and blob storage
