@@ -2546,8 +2546,14 @@ export class OtelIngestionProcessor {
         return acc;
       }, {});
       return {
-        input: this.convertKeyPathToNestedObject(input, "gen_ai.prompt"),
-        output: this.convertKeyPathToNestedObject(output, "gen_ai.completion"),
+        input:
+          inputAttributes.length > 0
+            ? this.convertKeyPathToNestedObject(input, "gen_ai.prompt")
+            : null,
+        output:
+          outputAttributes.length > 0
+            ? this.convertKeyPathToNestedObject(output, "gen_ai.completion")
+            : null,
         filteredAttributes,
       };
     }
@@ -2569,14 +2575,17 @@ export class OtelIngestionProcessor {
         return acc;
       }, {});
       return {
-        input: this.convertKeyPathToNestedObject(
-          llmInput,
-          "llm.input_messages",
-        ),
-        output: this.convertKeyPathToNestedObject(
-          llmOutput,
-          "llm.output_messages",
-        ),
+        input:
+          llmInputAttributes.length > 0
+            ? this.convertKeyPathToNestedObject(llmInput, "llm.input_messages")
+            : null,
+        output:
+          llmOutputAttributes.length > 0
+            ? this.convertKeyPathToNestedObject(
+                llmOutput,
+                "llm.output_messages",
+              )
+            : null,
         filteredAttributes,
       };
     }
