@@ -96,8 +96,14 @@ fn provider_payload(
         .or_else(|| pydantic_payload(scope_name, attributes, parse_cache))
         .or_else(|| truthy_pair(attributes, TOOL_IO))
         .or_else(|| {
+            // Next to OpenTelemetry messages, `gen_ai.prompt.*` holds only provider extras
+            // (e.g. Azure `prompt_filter_results`), so leave those spans to `gen_ai_io`.
+            let has_messages = GEN_AI_IO[0]
+                .iter()
+                .any(|&key| attributes.get(key).is_some_and(is_js_truthy));
             FLATTENED_IO
                 .iter()
+                .skip(usize::from(has_messages))
                 .find_map(|&keys| flattened_pair(attributes, keys))
         })
         .or_else(|| gen_ai_io(attributes, parse_cache))
@@ -577,6 +583,24 @@ mod tests {
                 Some(json!(
                     r#"{"role":"assistant","content":"done","tool_calls":[{"name":"weather"}]}"#
                 )),
+            ),
+            (
+                "OpenTelemetry messages win over provider extras",
+                "other",
+                json!({
+                    "gen_ai.input.messages": "question",
+                    "gen_ai.output.messages": "answer",
+                    "gen_ai.prompt.prompt_filter_results": "[{}]",
+                }),
+                Some(json!("question")),
+                Some(json!("answer")),
+            ),
+            (
+                "Empty OpenTelemetry messages keep the flattened prompt",
+                "other",
+                json!({"gen_ai.input.messages": "", "gen_ai.prompt.0.content": "hi"}),
+                Some(json!([{"content": "hi"}])),
+                Some(json!({})),
             ),
             (
                 "Flattened input supplies an empty output object",
