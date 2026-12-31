@@ -19,6 +19,7 @@ type DatasetItemDialogState = {
   input: Prisma.JsonValue | null;
   output: Prisma.JsonValue | null;
   metadata: MetadataDomainClient;
+  sourceReviewed?: boolean;
 };
 
 export function NewDatasetItemFromExistingObjectDialogController(props: {
@@ -63,6 +64,8 @@ export function NewDatasetItemFromExistingObjectDialogController(props: {
             input={normalizePrefillValue(state.input)}
             output={normalizePrefillValue(state.output)}
             metadata={state.metadata}
+            fromTraceContext={Boolean(state.traceId) && !state.fromDatasetId}
+            sourceReviewed={state.sourceReviewed}
             onPendingChange={(pending) => {
               if (currentInstance.current === state.instance)
                 submissionPending.current = pending;

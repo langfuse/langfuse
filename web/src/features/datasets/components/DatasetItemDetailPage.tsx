@@ -140,6 +140,7 @@ export const DatasetItemDetailPage = ({
         input: JSON.stringify(item.data.input),
         output: JSON.stringify(item.data.expectedOutput),
         metadata: JSON.stringify(item.data.metadata),
+        sourceReviewed: item.data.sourceReviewed,
       }
     : null;
 

@@ -391,6 +391,9 @@ types:
       sourceObservationId:
         type: nullable<string>
         docs: The observation ID that sourced this dataset item
+      sourceReviewed:
+        type: boolean
+        docs: Whether expectedOutput is a trusted reference. Trace prefill stays false until the value is confirmed or edited. Existing items are treated as reviewed.
       datasetId: string
       datasetName: string
       createdAt: datetime

@@ -1334,6 +1334,7 @@ model DatasetItem {
   metadata            Json?
   sourceTraceId       String?        @map("source_trace_id")
   sourceObservationId String?        @map("source_observation_id")
+  sourceReviewed      Boolean        @default(true) @map("source_reviewed")
   datasetId           String         @map("dataset_id")
   dataset             Dataset        @relation(fields: [datasetId, projectId], references: [id, projectId], onDelete: Cascade)
   createdAt           DateTime       @default(now()) @map("created_at")

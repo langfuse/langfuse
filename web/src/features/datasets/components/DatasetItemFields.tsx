@@ -46,6 +46,7 @@ type DatasetItemFieldsProps = {
   ) => Promise<string | null>;
   // In-flight uploads (edit mode), shown as placeholders in the attachments.
   pendingUploads?: PendingMediaUpload[];
+  onExpectedOutputChange?: (value: string) => void;
 };
 
 /**
@@ -93,6 +94,7 @@ export const DatasetItemFields = ({
   control,
   onUploadMedia,
   pendingUploads,
+  onExpectedOutputChange,
 }: DatasetItemFieldsProps) => {
   const inputValue = values?.input ?? "";
   const expectedOutputValue = values?.expectedOutput ?? "";
@@ -174,7 +176,10 @@ export const DatasetItemFields = ({
                 schema={dataset?.expectedOutputSchema}
                 schemaType="expectedOutput"
                 editable={editable}
-                onChange={field.onChange}
+                onChange={(value) => {
+                  onExpectedOutputChange?.(value);
+                  field.onChange(value);
+                }}
                 errors={expectedOutputErrors}
                 showErrors={showErrors}
                 hasSchemas={validation.hasSchemas}

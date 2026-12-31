@@ -69,6 +69,8 @@ import {
   extractValueFromObject,
   validateEvaluatorFiltersForTarget,
   type EvalExecutionContext,
+  mappingUsesExpectedOutput,
+  resolveUnreviewedReferenceEvalSkip,
 } from "@langfuse/shared";
 import { isV4CutoffActive } from "@langfuse/shared/src/server/v4Cutoff";
 import { env } from "../../env";
@@ -1524,6 +1526,42 @@ export const evaluate = async ({
   const parsedVariableMapping = variableMappingList.parse(
     config.variableMapping,
   );
+
+  if (
+    job.jobInputDatasetItemId &&
+    mappingUsesExpectedOutput(parsedVariableMapping)
+  ) {
+    const snapshot = await prisma.datasetItem.findFirst({
+      select: { sourceReviewed: true },
+      where: {
+        id: job.jobInputDatasetItemId,
+        projectId: event.projectId,
+        ...(job.jobInputDatasetItemValidFrom
+          ? { validFrom: job.jobInputDatasetItemValidFrom }
+          : { validTo: null }),
+      },
+    });
+    if (
+      resolveUnreviewedReferenceEvalSkip({
+        experimentItemId: job.jobInputDatasetItemId,
+        experimentItemVersion: job.jobInputDatasetItemValidFrom,
+        variableMapping: parsedVariableMapping,
+        snapshot,
+      })
+    ) {
+      await prisma.jobExecution.update({
+        where: {
+          id: job.id,
+          projectId: event.projectId,
+        },
+        data: {
+          status: JobExecutionStatus.CANCELLED,
+          endTime: new Date(),
+        },
+      });
+      return;
+    }
+  }
 
   const extractedVariables = await extractVariablesFromTracingData({
     projectId: event.projectId,

@@ -26,6 +26,10 @@ import {
   DatasetItemDomainWithoutIO,
   type DatasetItemMediaField,
 } from "../../domain/dataset-items";
+import {
+  resolveCreateSourceReviewed,
+  resolveUpdateSourceReviewed,
+} from "../../domain/dataset-item-source-reviewed";
 
 import {
   parseClickhouseUTCDateTimeFormat,
@@ -142,6 +146,7 @@ function toDomainType<IncludeIO extends boolean = true>(
     status: item.status ?? "ACTIVE",
     sourceTraceId: item.sourceTraceId ?? null,
     sourceObservationId: item.sourceObservationId ?? null,
+    sourceReviewed: item.sourceReviewed,
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
     validFrom: item.validFrom,
@@ -173,6 +178,7 @@ function mergeItemData(
     metadata?: string | unknown | null;
     sourceTraceId?: string;
     sourceObservationId?: string;
+    sourceReviewed?: boolean;
     status?: DatasetStatus;
   },
 ) {
@@ -194,6 +200,12 @@ function mergeItemData(
       newData.sourceObservationId === undefined
         ? existingItem?.sourceObservationId
         : newData.sourceObservationId,
+    sourceReviewed: resolveUpdateSourceReviewed({
+      existingSourceReviewed: existingItem.sourceReviewed,
+      existingExpectedOutput: existingItem.expectedOutput,
+      incomingExpectedOutput: newData.expectedOutput,
+      incomingSourceReviewed: newData.sourceReviewed,
+    }),
     status:
       newData.status === undefined ? existingItem?.status : newData.status,
   };
@@ -215,6 +227,7 @@ export async function createDatasetItem(props: {
   metadata?: string | unknown | null;
   sourceTraceId?: string;
   sourceObservationId?: string;
+  sourceReviewed?: boolean;
   normalizeOpts?: {
     sanitizeControlChars?: boolean;
   };
@@ -233,6 +246,7 @@ export async function createDatasetItem(props: {
         metadata: props.metadata,
         sourceTraceId: props.sourceTraceId,
         sourceObservationId: props.sourceObservationId,
+        sourceReviewed: props.sourceReviewed,
       },
     ],
     normalizeOpts: props.normalizeOpts,
@@ -275,6 +289,7 @@ export async function upsertDatasetItem(
     metadata?: string | unknown | null;
     sourceTraceId?: string;
     sourceObservationId?: string;
+    sourceReviewed?: boolean;
     status?: DatasetStatus;
     normalizeOpts?: { sanitizeControlChars?: boolean };
     validateOpts: { normalizeUndefinedToNull?: boolean };
@@ -316,7 +331,13 @@ export async function upsertDatasetItem(
   // For fields where props value is undefined, use existing value
   const mergedItemData = existingItem
     ? mergeItemData(existingItem, props)
-    : props;
+    : {
+        ...props,
+        sourceReviewed: resolveCreateSourceReviewed({
+          expectedOutput: props.expectedOutput,
+          sourceReviewed: props.sourceReviewed,
+        }),
+      };
 
   // 4. Validate merged payload
   const validator = new DatasetItemValidator({
@@ -349,6 +370,11 @@ export async function upsertDatasetItem(
     metadata: itemPayload.metadata,
     sourceTraceId: mergedItemData.sourceTraceId,
     sourceObservationId: mergedItemData.sourceObservationId,
+    sourceReviewed:
+      itemPayload.expectedOutput === Prisma.DbNull ||
+      itemPayload.expectedOutput === null
+        ? false
+        : (mergedItemData.sourceReviewed ?? true),
     status: mergedItemData.status,
   };
 
@@ -637,6 +663,13 @@ export async function createManyDatasetItems(props: {
           metadata: result.metadata,
           sourceTraceId: item.sourceTraceId,
           sourceObservationId: item.sourceObservationId,
+          sourceReviewed: resolveCreateSourceReviewed({
+            expectedOutput:
+              result.expectedOutput === Prisma.DbNull
+                ? null
+                : result.expectedOutput,
+            sourceReviewed: item.sourceReviewed,
+          }),
         });
         preparedOriginalIndices.push(item.originalIndex);
       }
@@ -819,6 +852,7 @@ export type CreateManyItemsPayload = {
   metadata?: string | unknown | null;
   sourceTraceId?: string;
   sourceObservationId?: string;
+  sourceReviewed?: boolean;
 }[];
 
 export type CreateManyItemsInsert = {
@@ -831,6 +865,7 @@ export type CreateManyItemsInsert = {
   metadata: Prisma.NullTypes.DbNull | Prisma.InputJsonValue | undefined;
   sourceTraceId?: string;
   sourceObservationId?: string;
+  sourceReviewed: boolean;
 }[];
 
 /**
@@ -860,6 +895,7 @@ type QueryGetLatestDatasetItemRow = {
   metadata?: Prisma.JsonValue | null;
   source_trace_id: string | null;
   source_observation_id: string | null;
+  source_reviewed: boolean;
   status: DatasetStatus;
   created_at: Date;
   updated_at: Date;
@@ -1020,6 +1056,7 @@ function buildDatasetItemsAtVersionQuery(
       ${ioFields}
       di.source_trace_id,
       di.source_observation_id,
+      di.source_reviewed,
       di.status,
       di.created_at,
       di.updated_at
@@ -1126,6 +1163,7 @@ function convertLatestRowToDomain<
     datasetId: row.dataset_id,
     sourceTraceId: row.source_trace_id,
     sourceObservationId: row.source_observation_id,
+    sourceReviewed: row.source_reviewed,
     status: row.status ?? DatasetStatus.ACTIVE,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -1265,8 +1303,8 @@ export async function getDatasetItemById<
   const includeIO = (props.includeIO ?? true) as IncludeIO;
 
   const selectFields = includeIO
-    ? 'id, project_id AS "projectId", dataset_id AS "datasetId", input, expected_output AS "expectedOutput", metadata, source_trace_id AS "sourceTraceId", source_observation_id AS "sourceObservationId", status, created_at AS "createdAt", updated_at AS "updatedAt", valid_from AS "validFrom", is_deleted AS "isDeleted"'
-    : 'id, project_id AS "projectId", dataset_id AS "datasetId", source_trace_id AS "sourceTraceId", source_observation_id AS "sourceObservationId", status, created_at AS "createdAt", updated_at AS "updatedAt", valid_from AS "validFrom", is_deleted AS "isDeleted"';
+    ? 'id, project_id AS "projectId", dataset_id AS "datasetId", input, expected_output AS "expectedOutput", metadata, source_trace_id AS "sourceTraceId", source_observation_id AS "sourceObservationId", source_reviewed AS "sourceReviewed", status, created_at AS "createdAt", updated_at AS "updatedAt", valid_from AS "validFrom", is_deleted AS "isDeleted"'
+    : 'id, project_id AS "projectId", dataset_id AS "datasetId", source_trace_id AS "sourceTraceId", source_observation_id AS "sourceObservationId", source_reviewed AS "sourceReviewed", status, created_at AS "createdAt", updated_at AS "updatedAt", valid_from AS "validFrom", is_deleted AS "isDeleted"';
 
   const datasetFilter = props.datasetId
     ? Prisma.sql`AND dataset_id = ${props.datasetId}`

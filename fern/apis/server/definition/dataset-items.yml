@@ -68,6 +68,9 @@ types:
       metadata: optional<unknown>
       sourceTraceId: optional<string>
       sourceObservationId: optional<string>
+      sourceReviewed:
+        type: optional<boolean>
+        docs: Set false to keep a prefilled expected output unreviewed. Omit to treat a provided expected output as a deliberate reference. Clearing expected output resets this to false.
       id:
         type: optional<string>
         docs: Dataset items are upserted on their id. Id needs to be unique (project-level), cannot be reused across datasets, and must be at most 255 characters.

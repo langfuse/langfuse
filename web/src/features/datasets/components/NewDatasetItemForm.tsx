@@ -28,7 +28,7 @@ import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { type ReactCodeMirrorRef } from "@uiw/react-codemirror";
 import { CodeMirrorEditor } from "@/src/components/editor/CodeMirrorEditor";
 import { useMediaTagChips } from "@/src/components/editor/mediaTagWidget";
-import { type Prisma } from "@langfuse/shared";
+import { isClearedExpectedOutput, type Prisma } from "@langfuse/shared";
 import { cn } from "@/src/utils/tailwind";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { DatasetSchemaHoverCard } from "./DatasetSchemaHoverCard";
@@ -122,6 +122,8 @@ type NewDatasetItemFormProps = {
   onFormSuccess?: () => void;
   onPendingChange?: (pending: boolean) => void;
   currentDatasetId?: string;
+  fromTraceContext?: boolean;
+  sourceReviewed?: boolean;
 };
 
 const schemaFields = ["input", "expectedOutput"] as const;
@@ -246,6 +248,17 @@ function InitializedNewDatasetItemForm({
   });
   const editedFields = useRef(new Set<SchemaField>());
   const selectionVersion = useRef(0);
+  const [expectedOutputReviewed, setExpectedOutputReviewedState] = useState(
+    () => {
+      if (props.fromTraceContext) return false;
+      return props.sourceReviewed ?? true;
+    },
+  );
+  const expectedOutputReviewedRef = useRef(expectedOutputReviewed);
+  const setExpectedOutputReviewed = (reviewed: boolean) => {
+    expectedOutputReviewedRef.current = reviewed;
+    setExpectedOutputReviewedState(reviewed);
+  };
 
   // Only `datasetIds` is watched at the form level: it changes on dataset
   // selection (rare), not per keystroke. The input/expectedOutput/metadata
@@ -381,6 +394,9 @@ function InitializedNewDatasetItemForm({
           metadata: values.metadata,
           sourceTraceId: props.traceId,
           sourceObservationId: props.observationId,
+          sourceReviewed:
+            !isClearedExpectedOutput(values.expectedOutput) &&
+            expectedOutputReviewedRef.current,
         })),
       },
       submit: createManyDatasetItemsMutation.mutateAsync,
@@ -392,6 +408,9 @@ function InitializedNewDatasetItemForm({
         selectionVersion.current += 1;
         editedFields.current.clear();
         form.reset();
+        setExpectedOutputReviewed(
+          props.fromTraceContext ? false : (props.sourceReviewed ?? true),
+        );
         props.onFormSuccess?.();
       },
       onError: setFormError,
@@ -557,6 +576,16 @@ function InitializedNewDatasetItemForm({
                         disabled={isPending}
                         onSelectFile={handleFileUpload(expectedOutputEditorRef)}
                       />
+                      {!expectedOutputReviewed &&
+                      !isClearedExpectedOutput(field.value) ? (
+                        <DesignSystemButton
+                          type="button"
+                          text="Use as expected"
+                          variant="secondary"
+                          disabled={isPending}
+                          onClick={() => setExpectedOutputReviewed(true)}
+                        />
+                      ) : null}
                     </div>
                     <FormControl>
                       <CodeMirrorEditor
@@ -565,6 +594,9 @@ function InitializedNewDatasetItemForm({
                         value={field.value}
                         onChange={(value) => {
                           editedFields.current.add("expectedOutput");
+                          setExpectedOutputReviewed(
+                            !isClearedExpectedOutput(value),
+                          );
                           field.onChange(value);
                         }}
                         editorRef={expectedOutputEditorRef}
