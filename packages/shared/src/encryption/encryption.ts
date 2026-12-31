@@ -3,6 +3,8 @@ import { env } from "../env";
 
 const ENCRYPTION_KEY: string | undefined = env.ENCRYPTION_KEY; // Must be 256 bits (32 bytes, 64 hex characters)
 const IV_LENGTH = 12; // For AES-GCM, this is always 12
+const AUTH_TAG_LENGTH = 16; // 128-bit GCM authentication tag
+const HEX_PATTERN = /^[0-9a-f]*$/i;
 
 // Alternatively: openssl rand -hex 32
 export function keyGen() {
@@ -37,8 +39,19 @@ export function decrypt(text: string): string {
   if (!ENCRYPTION_KEY) {
     throw new Error("Missing environment variable: `ENCRYPTION_KEY`");
   }
-  const [ivHex, encryptedHex, authTagHex] = text.split(":");
-  if (!ivHex || !encryptedHex || !authTagHex) {
+  const parts = text.split(":");
+  if (parts.length !== 3) {
+    throw new Error("Invalid or corrupted cipher format");
+  }
+  const [ivHex, encryptedHex, authTagHex] = parts;
+  if (
+    !ivHex ||
+    !authTagHex ||
+    encryptedHex.length % 2 !== 0 ||
+    !HEX_PATTERN.test(ivHex) ||
+    !HEX_PATTERN.test(encryptedHex) ||
+    !HEX_PATTERN.test(authTagHex)
+  ) {
     throw new Error("Invalid or corrupted cipher format");
   }
 
@@ -46,10 +59,15 @@ export function decrypt(text: string): string {
   const encryptedText = Buffer.from(encryptedHex, "hex");
   const authTag = Buffer.from(authTagHex, "hex");
 
+  if (iv.length !== IV_LENGTH || authTag.length !== AUTH_TAG_LENGTH) {
+    throw new Error("Invalid or corrupted cipher format");
+  }
+
   const decipher = crypto.createDecipheriv(
     "aes-256-gcm",
     new Uint8Array(Buffer.from(ENCRYPTION_KEY, "hex")),
     new Uint8Array(iv),
+    { authTagLength: AUTH_TAG_LENGTH },
   );
   decipher.setAuthTag(new Uint8Array(authTag));
 
