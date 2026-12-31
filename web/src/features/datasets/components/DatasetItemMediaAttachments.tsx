@@ -88,21 +88,20 @@ export function getMediaReferenceInsertRange(
 /**
  * Inserts a media reference as a JSON string literal. Wrapping in quotes makes
  * it a valid value when inserted in a value slot; the form's JSON validation
- * surfaces misplacement otherwise. Inserts at `anchor` (the drop position) when
- * given, else at the current selection.
+ * surfaces misplacement otherwise.
  */
 function insertMediaReferenceIntoView(
   view: EditorView,
   referenceString: string,
-  anchor?: number,
+  { from, to } = view.state.selection.main,
 ): void {
   const insert = JSON.stringify(referenceString);
-  // Clamp the drop anchor: the document may have shrunk during an async upload.
-  const pos =
-    anchor != null ? Math.min(anchor, view.state.doc.length) : undefined;
-  const { from, to } =
-    pos != null ? { from: pos, to: pos } : view.state.selection.main;
-  const range = getMediaReferenceInsertRange(view.state.doc, from, to);
+  const { doc } = view.state;
+  const range = getMediaReferenceInsertRange(
+    doc,
+    Math.min(from, doc.length),
+    Math.min(to, doc.length),
+  );
   view.dispatch({
     changes: { ...range, insert },
     selection: { anchor: range.from + insert.length },
@@ -142,23 +141,23 @@ export function createMediaDropPasteExtension({
   const uploadAndInsert = async (
     view: EditorView,
     files: File[],
-    anchor?: number,
+    target = view.state.selection.main,
   ) => {
-    // Anchor the first insert to the drop position; later files follow the
-    // cursor moved by the previous insert, preserving drop order.
-    let nextAnchor = anchor;
+    const { doc } = view.state;
+    let nextTarget = target;
     for (const file of files) {
       const referenceString = await onUploadMedia(file);
-      if (referenceString) {
-        insertMediaReferenceIntoView(view, referenceString, nextAnchor);
-        nextAnchor = undefined;
-      }
+      if (!referenceString) continue;
+      // A saved selection can point at different text after an edit.
+      if (!nextTarget.empty && view.state.doc !== doc) return;
+      insertMediaReferenceIntoView(view, referenceString, nextTarget);
+      nextTarget = view.state.selection.main;
     }
   };
 
   return createFileDropPasteExtension({
-    onFiles: (files, view, anchor) => {
-      uploadAndInsert(view, files, anchor).catch(() => {});
+    onFiles: (files, view, target) => {
+      uploadAndInsert(view, files, target).catch(() => {});
     },
   });
 }

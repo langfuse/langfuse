@@ -1,5 +1,9 @@
 import { EditorView } from "@uiw/react-codemirror";
-import { type Extension } from "@codemirror/state";
+import {
+  EditorSelection,
+  type Extension,
+  type SelectionRange,
+} from "@codemirror/state";
 
 /**
  * Collects files from a drop/paste transfer, falling back to `items` for
@@ -24,12 +28,12 @@ export function extractTransferFiles(
 
 /**
  * CodeMirror extension that forwards dropped/pasted files to `onFiles` with the
- * insert position (drop coords / paste caret). Plain text is left to the editor.
+ * drop position or paste selection. Plain text is left to the editor.
  */
 export function createFileDropPasteExtension({
   onFiles,
 }: {
-  onFiles: (files: File[], view: EditorView, anchor?: number) => void;
+  onFiles: (files: File[], view: EditorView, target?: SelectionRange) => void;
 }): Extension {
   return EditorView.domEventHandlers({
     drop(event, view) {
@@ -37,15 +41,18 @@ export function createFileDropPasteExtension({
       if (files.length === 0) return false;
       event.preventDefault();
       const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
-      onFiles(files, view, pos ?? undefined);
+      onFiles(
+        files,
+        view,
+        pos == null ? undefined : EditorSelection.cursor(pos),
+      );
       return true;
     },
     paste(event, view) {
       const files = extractTransferFiles(event.clipboardData);
       if (files.length === 0) return false;
       event.preventDefault();
-      // Freeze the caret at paste time so an async upload can't drift the insert.
-      onFiles(files, view, view.state.selection.main.from);
+      onFiles(files, view, view.state.selection.main);
       return true;
     },
   });
