@@ -10,6 +10,7 @@ import { type RowHeight } from "@/src/components/table/data-table-row-height-swi
 import { createBadgeTableColumn } from "@/src/components/design-system/table/columns/createBadgeTableColumn";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
+import { MODEL_LAST_USED_WINDOW_DAYS } from "@/src/features/models/modelLastUsed";
 import { type GetModelResult } from "@/src/features/models/validation";
 import {
   type ModelMaintainer,
@@ -39,7 +40,7 @@ const modelConfigDescriptions = {
     "Who maintains the model. When several models match a generation, project models win over organization models, which win over Langfuse defaults. Clone a model to override it.",
   overridden:
     "A higher-precedence model has the same name. It applies instead wherever its match pattern also matches.",
-  lastUsed: "Start time of the latest generation using this model",
+  lastUsed: `Start time of the latest generation using this model. In events-only mode, only the last ${MODEL_LAST_USED_WINDOW_DAYS} days are included.`,
 } as const;
 
 export function ModelDefinitionsTable({

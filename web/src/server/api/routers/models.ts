@@ -1,7 +1,10 @@
 import { z } from "zod";
 
+import { getModelsLastUsedAtFromEvents } from "@langfuse/shared/src/server";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { queryClickhouse } from "@langfuse/shared/src/server";
+import { env } from "@/src/env.mjs";
+import { MODEL_LAST_USED_WINDOW_DAYS } from "@/src/features/models/modelLastUsed";
 import {
   deleteModelDefinition,
   getModelDefinition,
@@ -60,6 +63,20 @@ export const modelRouter = createTRPCRouter({
       const { projectId, modelIds } = input;
 
       if (modelIds.length === 0) return {};
+
+      if (env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "events_only") {
+        const rows = await getModelsLastUsedAtFromEvents({
+          projectId,
+          modelIds,
+          since: new Date(
+            Date.now() - MODEL_LAST_USED_WINDOW_DAYS * 86_400_000,
+          ),
+        });
+
+        return Object.fromEntries(
+          rows.map(({ modelId, lastUsedAt }) => [modelId, lastUsedAt]),
+        );
+      }
 
       const lastUsedQuery = `
         SELECT
