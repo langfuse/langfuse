@@ -23,7 +23,7 @@ The first screen a project without traces sees on Traces, Observations and Event
 
 ## State ownership
 
-- Server data stays in tRPC: the key list (`projectApiKeys.byProjectId`, read once, only when the user may create keys) and key creation (`projectApiKeys.create`). A failed read is its own state, never "no keys". A path picked while the list is still loading waits for it inside the pick's handler, then creates the key if there is none.
+- Server data stays in tRPC: the key list (`apiKeys.list` narrowed to the project, read once, only when the user may create keys) and key creation (`apiKeys.create`). A failed read is its own state, never "no keys". A path picked while the list is still loading waits for it inside the pick's handler, then creates the key if there is none.
 - `useSetupVisitStore` owns, per project and until a reload: the setup's progress (path, agent, ticks, how the prompt left), the keys made in this visit with their secret, whether the setup was shown, whether "first trace seen" went out, and whether the next step was dismissed. Progress changes go through its `dispatch`, which runs `tracingSetupReducer`; leaving the page and coming back shows the setup where it was, and switching back to a coding agent keeps the one picked.
 - The remembered Open in tool lives in local storage (`useOpenInAgent`).
 - Show secret is view state in the step components.

@@ -257,6 +257,11 @@ patchedDependencies:
   # Pointer segments. Keep until Ajv guards both lookups upstream.
   ajv@8.20.0: patches/ajv@8.20.0.patch
   next-auth@4.24.15: patches/next-auth@4.24.15.patch
+  # CVE-2026-146588: strip credentials when the redirect changes ports.
+  # v3 also handles redirect errors and chained request bodies
+  # without uncaught exceptions (CVE-2022-51037). No patched releases yet.
+  node-fetch@2.7.0: patches/node-fetch@2.7.0.patch
+  node-fetch@3.3.2: patches/node-fetch@3.3.2.patch
   # Document pointer handlers throw while a group is mid-drag or mid-hover:
   # setPointerCapture on a detached separator (InvalidStateError), pointerup
   # looking up a group that is already gone, and stacking-order comparison
