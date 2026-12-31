@@ -128,7 +128,7 @@ batch; dispatcher size distributions use the cumulative estimates.
 
 The dispatcher emits `estimated_serialized_event_bytes` distributions under `langfuse.events_dispatch`, tagged with `scope:trace|batch`. Batch totals require known estimates for every member; `estimates_unavailable` counts unknown traces and affected batches. Estimates stay out of queue payloads and job IDs. Dispatch retries can emit another sample.
 
-Events-dispatch read spans report the ingestion estimate alongside the input, output and metadata bytes actually read per batch.
+Events-dispatch read spans report the ingestion estimate alongside the input, output, metadata and tool bytes actually read per batch.
 
 ### Weight budgets and oversized traces
 

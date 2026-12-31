@@ -37,11 +37,15 @@ export function toTraceEventObservation(
   };
 }
 
-/** Logical UTF-8 payload size, excluding JSON transport and compression. */
+/** Logical UTF-8 size of the columns a dispatch read loads, excluding JSON transport and compression. */
 export function traceEventPayloadBytes(row: EventsDispatchEventRow): number {
   let bytes = Buffer.byteLength(row.input) + Buffer.byteLength(row.output);
   for (const [key, value] of Object.entries(row.metadata))
     bytes += Buffer.byteLength(key) + Buffer.byteLength(value);
+  for (const [name, definition] of Object.entries(row.tool_definitions))
+    bytes += Buffer.byteLength(name) + Buffer.byteLength(definition);
+  for (const value of [...row.tool_calls, ...row.tool_call_names])
+    bytes += Buffer.byteLength(value);
   return bytes;
 }
 

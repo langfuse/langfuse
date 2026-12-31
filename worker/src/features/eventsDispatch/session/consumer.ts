@@ -77,16 +77,6 @@ const inputStorage = createTranscriptStorage();
 const sessionKey = (projectId: string, sessionId: string) =>
   JSON.stringify([projectId, sessionId]);
 
-/** UTF-8 bytes of the columns a session transcript reads, tool columns included. */
-function sessionRowBytes(row: EventsDispatchEventRow): number {
-  let bytes = traceEventPayloadBytes(row);
-  for (const [name, definition] of Object.entries(row.tool_definitions))
-    bytes += Buffer.byteLength(name) + Buffer.byteLength(definition);
-  for (const value of [...row.tool_calls, ...row.tool_call_names])
-    bytes += Buffer.byteLength(value);
-  return bytes;
-}
-
 /**
  * Keeps sessions with an active recorded rule and, while the experiment is on,
  * experiment sessions; the rest end here, before ClickHouse.
@@ -334,7 +324,7 @@ async function readSessions(
       observationCount++;
       if (overflow) continue;
       current.push(row);
-      currentBytes += sessionRowBytes(row);
+      currentBytes += traceEventPayloadBytes(row);
       if (current.length > sessionDispatchConfig.maxSessionRows)
         overflow = "too_many_observations";
       else if (currentBytes > sessionDispatchConfig.maxSessionBytes)
