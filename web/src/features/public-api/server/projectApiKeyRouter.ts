@@ -56,7 +56,7 @@ export const projectApiKeysRouter = createTRPCRouter({
     .mutation(async ({ input, ctx }) => {
       return createApiKey({
         ctx,
-        input: { ...input, scope: "PROJECT", orgId: ctx.session.orgId },
+        input: { ...input, scope: "PROJECT" },
       });
     }),
   updateName: protectedProjectProcedure

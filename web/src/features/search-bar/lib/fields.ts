@@ -134,7 +134,8 @@ export type FieldRegistry = {
     | "monitors"
     | "gatewayModels"
     | "experimentItems"
-    | "datasetItems";
+    | "datasetItems"
+    | "apiKeys";
   defaultSearchType: readonly TracingSearchType[];
   searchScopes: Readonly<Record<string, SearchScope>>;
   fields: readonly FieldDef[];
