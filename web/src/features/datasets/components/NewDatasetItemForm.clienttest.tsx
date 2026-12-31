@@ -87,6 +87,18 @@ vi.mock("./DatasetSchemaHoverCard", () => ({
   DatasetSchemaHoverCard: () => <span />,
 }));
 vi.mock(
+  "@/src/components/design-system/CustomTooltip/CustomTooltip",
+  () => ({
+    CustomTooltip: ({
+      children,
+    }: {
+      children: (arg: {
+        getTriggerProps: () => Record<string, unknown>;
+      }) => ReactNode;
+    }) => <>{children({ getTriggerProps: () => ({}) })}</>,
+  }),
+);
+vi.mock(
   "@/src/components/design-system/fields/MultiSelectTagInput/MultiSelectTagInput",
   () => ({
     MultiSelectTagInput: ({
@@ -407,5 +419,86 @@ describe("NewDatasetItemForm schema defaults", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
     expect(createItems).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("NewDatasetItemForm pre-fill chip", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    query.data = datasets;
+    query.isPending = false;
+    query.isError = false;
+    generateExample.mockResolvedValue('"example"');
+    createItems.mockResolvedValue({ success: true });
+  });
+
+  it("shows the chip when the form is opened from a trace with output present", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <NewDatasetItemFromExistingObjectDialogController projectId="project">
+          {({ openDialog }) => (
+            <button
+              onClick={() =>
+                openDialog({
+                  traceId: "trace-1",
+                  output: "trace output",
+                  input: null,
+                  metadata: null,
+                })
+              }
+            >
+              Open
+            </button>
+          )}
+        </NewDatasetItemFromExistingObjectDialogController>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    expect(
+      await screen.findByText(/Pre-filled from trace/),
+    ).toBeInTheDocument();
+  });
+
+  it("hides the chip when copying a dataset item that retains a source trace ID", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <NewDatasetItemFromExistingObjectDialogController projectId="project">
+          {({ openDialog }) => (
+            <button
+              onClick={() =>
+                openDialog({
+                  traceId: "trace-1",
+                  fromDatasetId: "dataset-a",
+                  output: "curated output",
+                  input: null,
+                  metadata: null,
+                })
+              }
+            >
+              Open
+            </button>
+          )}
+        </NewDatasetItemFromExistingObjectDialogController>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await screen.findByLabelText("Expected output");
+    expect(
+      screen.queryByText(/Pre-filled from trace/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("hides the chip when no trace context is involved", async () => {
+    renderForm({ output: "manual output" });
+    await screen.findByLabelText("Expected output");
+    expect(
+      screen.queryByText(/Pre-filled from trace/),
+    ).not.toBeInTheDocument();
   });
 });

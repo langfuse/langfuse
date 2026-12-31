@@ -14,7 +14,8 @@ import {
   FormMessage,
 } from "@/src/components/ui/form";
 import { api } from "@/src/utils/api";
-import { Plus } from "@langfuse/icons";
+import { Info, Plus } from "@langfuse/icons";
+import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import {
   useState,
   useMemo,
@@ -122,6 +123,7 @@ type NewDatasetItemFormProps = {
   onFormSuccess?: () => void;
   onPendingChange?: (pending: boolean) => void;
   currentDatasetId?: string;
+  fromTraceContext?: boolean;
 };
 
 const schemaFields = ["input", "expectedOutput"] as const;
@@ -323,6 +325,8 @@ function InitializedNewDatasetItemForm({
   );
 
   const hasInitialValues = hasSourceValues(props);
+  const hasPrefilledOutput =
+    props.fromTraceContext === true && props.output !== undefined;
 
   // Track if fields have been touched or modified
   const { touchedFields, dirtyFields } = form.formState;
@@ -541,6 +545,27 @@ function InitializedNewDatasetItemForm({
                   <FormItem className="flex flex-col gap-2">
                     <div className="flex items-center gap-2">
                       <FormLabel>Expected output</FormLabel>
+                      {hasPrefilledOutput && (
+                        <CustomTooltip
+                          content={
+                            <span>
+                              Pre-filled from trace output — review before
+                              saving
+                            </span>
+                          }
+                          placement="top"
+                        >
+                          {({ getTriggerProps }) => (
+                            <span
+                              {...getTriggerProps()}
+                              className="inline-flex cursor-default items-center gap-1 rounded-xs border border-transparent bg-yellow-50 px-1.5 py-0.5 font-mono text-xs text-yellow-800 dark:bg-light-yellow/80 dark:text-dark-yellow"
+                            >
+                              <Info size="xs" aria-hidden />
+                              Pre-filled from trace
+                            </span>
+                          )}
+                        </CustomTooltip>
+                      )}
                       {hasOutputSchema &&
                         selectedDatasets
                           .filter((d) => d.expectedOutputSchema)
