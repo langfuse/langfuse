@@ -1,12 +1,45 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { cn } from "@/src/utils/tailwind";
 
 /** PermissionSection is a titled group of resources, each with the actions allowed on it. */
 export type PermissionSection = {
   label: string;
-  rows: { title: string; actions: string[] }[];
+  rows: {
+    title: string;
+    actions: string[];
+    /** missingLabels marks actions that are withheld, with the reason shown on hover. */
+    missingLabels?: Partial<Record<string, string>>;
+  }[];
+};
+
+/** PermissionBadge shows an action, dashed with a tooltip when it is missing. */
+const PermissionBadge = ({
+  action,
+  missingLabel,
+}: {
+  action: string;
+  missingLabel: string | undefined;
+}) => {
+  if (missingLabel === undefined)
+    return <Badge color="outline" size="sm" text={action} />;
+
+  return (
+    <Tooltip label={missingLabel}>
+      {({ getTriggerProps }) => (
+        <span
+          {...getTriggerProps()}
+          tabIndex={0}
+          aria-disabled
+          className="inline-flex outline-none"
+        >
+          <Badge color="outline" size="sm" text={action} disabled />
+        </span>
+      )}
+    </Tooltip>
+  );
 };
 
 /** SectionHeader adds a shadow while pinned. */
@@ -59,7 +92,11 @@ export const PermissionSections = ({
             </span>
             <div className="flex flex-wrap gap-1 px-4 pb-2 sm:pb-0 sm:pl-0">
               {row.actions.map((action) => (
-                <Badge key={action} color="outline" size="sm" text={action} />
+                <PermissionBadge
+                  key={action}
+                  action={action}
+                  missingLabel={row.missingLabels?.[action]}
+                />
               ))}
             </div>
           </div>

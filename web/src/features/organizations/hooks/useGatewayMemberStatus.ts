@@ -1,5 +1,5 @@
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
-import { isApiKeyExpired } from "@/src/features/apiKey/helpers/isApiKeyExpired";
+import { isApiKeyExpired } from "@/src/features/apiKeys/fns/isApiKeyExpired";
 import { type OrganizationSettingsTileState } from "@/src/features/organizations/components/OrganizationSettingsTile/OrganizationSettingsTile";
 import { api } from "@/src/utils/api";
 

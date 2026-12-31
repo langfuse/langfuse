@@ -85,6 +85,8 @@ export type TableCardProps<TData extends object> = Omit<
   };
   filters?: TableCardFilter[];
   emptyState?: ReactNode;
+  /** tableEmptyState shows under the column headers when there are no rows */
+  tableEmptyState?: TableProps<TData>["emptyState"];
   toolbarContent?: ReactNode;
   toolbarActions?: TableCardToolbarAction[];
   rowHeightControl?: {
@@ -129,6 +131,7 @@ export function TableCard<TData extends object>({
   search,
   filters,
   emptyState,
+  tableEmptyState,
   toolbarContent,
   toolbarActions,
   rowHeightControl,
@@ -305,6 +308,7 @@ export function TableCard<TData extends object>({
               onColumnVisibilityChange={setColumnVisibility}
               columnOrder={columnOrder}
               onColumnOrderChange={setColumnOrder}
+              emptyState={tableEmptyState}
               {...tableProps}
             />
             {pagination && <PaginationBar {...pagination} />}

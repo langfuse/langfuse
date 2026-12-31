@@ -2,6 +2,8 @@
 import {
   systemRoleAccessRights,
   type Action,
+  type OrganizationAction,
+  type ProjectAction,
   type SystemRolePolicy,
 } from "@langfuse/shared/rbac";
 import { type SystemRole } from "@langfuse/shared/src/db";
@@ -84,10 +86,13 @@ const entityLabels = {
 export const RolePermissionList = ({
   role,
   resourceKinds = resourceKindOrder,
+  limit,
 }: {
   role: RoleOrRoles;
   /** resourceKinds limits the list to the permission kinds that apply. */
   resourceKinds?: ResourceKind[];
+  /** limit marks the permissions it withholds as missing. */
+  limit?: PermissionLimit;
 }) => {
   const policies = rolePolicies(role, resourceKinds);
 
@@ -100,14 +105,27 @@ export const RolePermissionList = ({
 
   const sections = resourceKindOrder
     .filter((kind) => resourceKinds.includes(kind))
-    .map((kind) => ({
-      label: resourceKindLabels[kind],
-      rows: groupByEntity(
-        policies
-          .filter((policy) => policy.resourceKind === kind)
-          .flatMap((policy) => policy.actions),
-      ),
-    }))
+    .map((kind) => {
+      const kindPolicies = policies.filter(
+        (policy) => policy.resourceKind === kind,
+      );
+      const missing = missingScopes(kindPolicies, limit);
+      return {
+        label: resourceKindLabels[kind],
+        rows: groupByEntity(
+          kindPolicies.flatMap((policy) => policy.actions),
+        ).map((group) => ({
+          title: group.title,
+          actions: group.actions,
+          missingLabels: Object.fromEntries(
+            group.actions.map((action) => [
+              action,
+              missingLabel(missing, toScope(group.entity, action), limit),
+            ]),
+          ),
+        })),
+      };
+    })
     .filter((section) => section.rows.length > 0);
 
   return <PermissionSections sections={sections} />;
@@ -129,6 +147,36 @@ const groupByEntity = (scopes: string[]): EntityGroup[] => {
     title: entityLabel(entity),
     actions: [...actions].sort(compareActions),
   }));
+};
+
+/** toScope rejoins an entity and action that groupByEntity split. */
+const toScope = (entity: string, action: string): string => {
+  if (entity === action) return action;
+  return `${entity}:${action}`;
+};
+
+/** missingLabel is the limit's label for a missing scope. */
+const missingLabel = (
+  missing: ReadonlySet<string>,
+  scope: string,
+  limit: PermissionLimit | undefined,
+): string | undefined => {
+  if (!missing.has(scope)) return undefined;
+  return limit?.label;
+};
+
+/** missingScopes lists the actions of the policies that the limit withholds. */
+const missingScopes = (
+  policies: SystemRolePolicy[],
+  limit: PermissionLimit | undefined,
+): Set<string> => {
+  if (!limit) return new Set();
+  return new Set(
+    policies
+      .flatMap(toPermissions)
+      .filter((permission) => !limit.isHeld(permission))
+      .map((permission) => permission.action),
+  );
 };
 
 /** entityLabel is an entity's display name, falling back to its id. */
@@ -169,6 +217,31 @@ export const rolePermissionCount = (
     ),
   ).size;
 
+/** limitedPermissionCount counts the role's permissions the limit leaves, or all of them without one. */
+export const limitedPermissionCount = (
+  role: RoleOrRoles,
+  resourceKinds: ResourceKind[] | undefined,
+  limit: PermissionLimit | undefined,
+): number => {
+  if (!limit) return rolePermissionCount(role, resourceKinds);
+  return new Set(
+    rolePolicies(role, resourceKinds)
+      .flatMap(toPermissions)
+      .filter((permission) => limit.isHeld(permission))
+      .map((permission) => `${permission.resourceKind}/${permission.action}`),
+  ).size;
+};
+
+/** toPermissions pairs each of a policy's actions with its resource kind. */
+const toPermissions = (policy: SystemRolePolicy): Permission[] => {
+  if (policy.resourceKind === "organization")
+    return policy.actions.map((action) => ({
+      resourceKind: "organization",
+      action,
+    }));
+  return policy.actions.map((action) => ({ resourceKind: "project", action }));
+};
+
 /** rolePolicies is the policies of one or more roles, limited to the given resource kinds. */
 const rolePolicies = (
   role: RoleOrRoles,
@@ -184,6 +257,17 @@ export const toRoles = (role: RoleOrRoles): readonly SystemRole[] =>
 export type RoleOrRoles = SystemRole | readonly SystemRole[];
 
 export type ResourceKind = SystemRolePolicy["resourceKind"];
+
+/** Permission is one action of a resource kind. */
+export type Permission =
+  | { resourceKind: "organization"; action: OrganizationAction }
+  | { resourceKind: "project"; action: ProjectAction };
+
+/** PermissionLimit withholds the permissions isHeld rejects, explained by label. */
+export type PermissionLimit = {
+  isHeld: (permission: Permission) => boolean;
+  label: string;
+};
 
 /** PermissionEntity is the entity prefix of every action in the vocabulary. */
 type PermissionEntity = Action extends `${infer Entity}:${string}`

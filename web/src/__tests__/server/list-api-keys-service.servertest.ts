@@ -2,6 +2,10 @@ import { v4 as uuidv4 } from "uuid";
 
 import { type Role } from "@langfuse/shared";
 import { prisma, type SystemRole } from "@langfuse/shared/src/db";
+import {
+  createOrgMembership,
+  createProjectMembership,
+} from "@langfuse/shared/memberships";
 import { createApiKey } from "@langfuse/shared/src/server";
 import {
   OrganizationId,
@@ -60,6 +64,21 @@ describe("listApiKeys", () => {
 
     expect(service.apiKeys.map((key) => key.id)).toEqual([org.keys.alpha]);
     expect(user.apiKeys.map((key) => key.id)).toEqual([org.keys.bob]);
+  });
+
+  it("shows a project member, who only holds apiKeys:read, their project's keys", async () => {
+    const org = await createOrgWithKeys();
+    const ctx = asUser(org.bob.id, org, {
+      orgRole: "NONE",
+      projectRoles: { alpha: "MEMBER" },
+    });
+
+    const { apiKeys } = await listApiKeys({
+      ctx,
+      input: { orgId: org.id, scopes: ["ORGANIZATION", "PROJECT"] },
+    });
+
+    expect(apiKeys.map((key) => key.id)).toEqual([org.keys.alpha]);
   });
 
   it("shows a member without apiKeys:read only their own user keys", async () => {
@@ -143,6 +162,46 @@ describe("listApiKeys", () => {
     expect(last.totalCount).toBe(5);
   });
 
+  it("filters and searches within the keys the caller may see and counts only matches", async () => {
+    const org = await createOrgWithKeys();
+    const nameContains = (value: string) => [
+      {
+        column: "name",
+        type: "string" as const,
+        operator: "contains" as const,
+        value,
+      },
+    ];
+
+    const admin = await listApiKeys({
+      ctx: asUser(org.alice.id, org, { orgRole: "OWNER" }),
+      input: {
+        orgId: org.id,
+        scopes: [...allScopes],
+        searchQuery: "alpha",
+      },
+    });
+    const projectAdmin = await listApiKeys({
+      ctx: asUser(org.bob.id, org, {
+        orgRole: "NONE",
+        projectRoles: { alpha: "ADMIN" },
+      }),
+      input: {
+        orgId: org.id,
+        scopes: [...allScopes],
+        filter: nameContains("-"),
+      },
+    });
+
+    expect(admin.apiKeys.map((key) => key.id)).toEqual([org.keys.alpha]);
+    expect(admin.totalCount).toBe(1);
+    expect(projectAdmin.apiKeys.map((key) => key.id)).toEqual([
+      org.keys.alpha,
+      org.keys.bob,
+    ]);
+    expect(projectAdmin.totalCount).toBe(2);
+  });
+
   it("sorts by a requested column before the default order", async () => {
     const org = await createOrgWithKeys();
     const ctx = asUser(org.alice.id, org, { orgRole: "OWNER" });
@@ -223,6 +282,105 @@ describe("apiKeys.list", () => {
       org.keys.org,
       org.keys.alpha,
     ]);
+  });
+
+  it("caps each user key by the permissions its owner holds", async () => {
+    const org = await createOrgWithKeys();
+    await createOrgMembership(prisma, {
+      orgId: org.id,
+      userId: org.bob.id,
+      role: "VIEWER",
+    });
+    const adminKey = await createKey(org.id, UserId(org.bob.id), {
+      role: "ADMIN",
+    });
+    const caller = callerFor(org.alice.id, org, { orgRole: "OWNER" });
+
+    const { apiKeys } = await caller.apiKeys.list({
+      orgId: org.id,
+      scopes: ["USER"],
+    });
+    const effectiveActions = apiKeys.find(
+      (key) => key.id === adminKey,
+    )?.effectiveActions;
+
+    expect(effectiveActions).toContain("organizationSettings:read");
+    expect(effectiveActions).not.toContain("organizationMembers:CUD");
+  });
+
+  it("counts project actions the owner holds through one project's role", async () => {
+    const org = await createOrgWithKeys();
+    const membership = await createOrgMembership(prisma, {
+      orgId: org.id,
+      userId: org.bob.id,
+      role: "VIEWER",
+    });
+    await createProjectMembership(prisma, {
+      orgId: org.id,
+      orgMembershipId: membership.id,
+      projectId: org.beta,
+      userId: org.bob.id,
+      role: "ADMIN",
+    });
+    const adminKey = await createKey(org.id, UserId(org.bob.id), {
+      role: "ADMIN",
+    });
+    const caller = callerFor(org.alice.id, org, { orgRole: "OWNER" });
+
+    const { apiKeys } = await caller.apiKeys.list({
+      orgId: org.id,
+      scopes: ["USER"],
+    });
+    const effectiveActions = apiKeys.find(
+      (key) => key.id === adminKey,
+    )?.effectiveActions;
+
+    expect(effectiveActions).toContain("apiKeys:CUD");
+    expect(effectiveActions).not.toContain("organizationMembers:CUD");
+  });
+
+  it("caps a user key to nothing once its owner has left and leaves service keys uncapped", async () => {
+    const org = await createOrgWithKeys();
+    const caller = callerFor(org.alice.id, org, { orgRole: "OWNER" });
+
+    const { apiKeys } = await caller.apiKeys.list({
+      orgId: org.id,
+      scopes: ["ORGANIZATION", "USER"],
+    });
+
+    expect(
+      apiKeys.find((key) => key.id === org.keys.bob)?.effectiveActions,
+    ).toEqual([]);
+    const orgKey = apiKeys.find((key) => key.id === org.keys.org);
+    expect(orgKey).toBeDefined();
+    expect(orgKey?.effectiveActions).toBeUndefined();
+  });
+
+  it("rejects a secret key in the search text or a filter value", async () => {
+    const org = await createOrgWithKeys();
+    const caller = callerFor(org.alice.id, org, { orgRole: "OWNER" });
+
+    await expect(
+      caller.apiKeys.list({
+        orgId: org.id,
+        scopes: ["ORGANIZATION"],
+        searchQuery: "sk-lf-1234",
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(
+      caller.apiKeys.list({
+        orgId: org.id,
+        scopes: ["ORGANIZATION"],
+        filter: [
+          {
+            column: "name",
+            type: "string",
+            operator: "contains",
+            value: "sk-lf-1234",
+          },
+        ],
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 
   it("rejects a caller outside the organization", async () => {

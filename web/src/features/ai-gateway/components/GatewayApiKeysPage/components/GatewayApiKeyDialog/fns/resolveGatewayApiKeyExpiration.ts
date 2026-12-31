@@ -1,4 +1,4 @@
-import { resolveExpirationFromOptions } from "@/src/features/apiKey/fns/resolveApiKeyExpiration";
+import { resolveExpirationFromOptions } from "@/src/features/apiKeys/fns/resolveApiKeyExpiration";
 import {
   gatewayApiKeyExpirationOptions,
   type GatewayApiKeyExpirationPreset,
