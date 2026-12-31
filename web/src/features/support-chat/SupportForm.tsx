@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -32,7 +31,7 @@ import {
 } from "@/src/components/ui/form";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { Textarea } from "@/src/components/ui/textarea";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { Dropzone } from "@/src/components/design-system/Dropzone/Dropzone";
 import { Trash2 } from "@langfuse/icons";
@@ -174,6 +173,24 @@ function isSeveritySelectable(
   return true;
 }
 
+function getSubmitButtonContent(
+  isSubmitting: boolean,
+  messageIsShortAfterWarning: boolean,
+): ReactNode {
+  if (isSubmitting) {
+    return (
+      <span className="inline-flex items-center gap-2">
+        <Spinner size="sm" />
+        Submitting…
+      </span>
+    );
+  }
+  if (messageIsShortAfterWarning) {
+    return "Submit Anyways";
+  }
+  return "Submit";
+}
+
 export function SupportForm({
   canSelectHighSeverity,
   initialTopic,
@@ -229,28 +246,6 @@ export function SupportForm({
     }
   }, [selectedSeverity, canSelectHighSeverity, form]);
 
-  const handleFormSubmit = async (
-    values: SupportFormInput,
-    openConfirmationDialog: () => void,
-  ) => {
-    const parsed: SupportFormValues = SupportFormSchema.parse(values);
-    const msgLen = (parsed.message ?? "").trim().length;
-
-    if (msgLen < 50 && !warnedShortOnce) {
-      setWarnedShortOnce(true);
-      return;
-    }
-
-    // Sev-1 pages the on-call team — require explicit confirmation before
-    // submitting. The dialog's confirm action calls `submitForm` directly.
-    if (parsed.severity === SEVERITY_1) {
-      openConfirmationDialog();
-      return;
-    }
-
-    await submitForm(values);
-  };
-
   const submitForm = async (values: SupportFormInput) => {
     try {
       // Parse inside the try so a failure surfaces via form.setError below
@@ -294,8 +289,35 @@ export function SupportForm({
     }
   };
 
+  const handleFormSubmit = async (
+    values: SupportFormInput,
+    openConfirmationDialog: () => void,
+  ) => {
+    const parsed: SupportFormValues = SupportFormSchema.parse(values);
+    const msgLen = (parsed.message ?? "").trim().length;
+
+    if (msgLen < 50 && !warnedShortOnce) {
+      setWarnedShortOnce(true);
+      return;
+    }
+
+    // Sev-1 pages the on-call team — require explicit confirmation before
+    // submitting. The dialog's confirm action calls `submitForm` directly.
+    if (parsed.severity === SEVERITY_1) {
+      openConfirmationDialog();
+      return;
+    }
+
+    await submitForm(values);
+  };
+
   const messageIsShortAfterWarning =
     warnedShortOnce && (form.getValues("message") ?? "").trim().length < 50;
+
+  const submitButtonContent = getSubmitButtonContent(
+    isSubmittingLocal,
+    messageIsShortAfterWarning,
+  );
 
   return (
     <ConfirmationDialogController
@@ -564,16 +586,7 @@ export function SupportForm({
                 disabled={isSubmittingLocal}
                 className="w-full"
               >
-                {isSubmittingLocal ? (
-                  <span className="inline-flex items-center gap-2">
-                    <Spinner size="sm" />
-                    Submitting…
-                  </span>
-                ) : messageIsShortAfterWarning ? (
-                  "Submit Anyways"
-                ) : (
-                  "Submit"
-                )}
+                {submitButtonContent}
               </Button>
             </div>
 
