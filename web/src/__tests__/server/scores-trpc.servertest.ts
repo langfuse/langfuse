@@ -1197,6 +1197,59 @@ describe("scores trpc", () => {
     });
   });
 
+  describe("scoreConfigs.update", () => {
+    it("rejects an omitted bound that would make the stored range invalid", async () => {
+      const config = await prisma.scoreConfig.create({
+        data: {
+          projectId,
+          name: `update-range-${randomUUID().slice(0, 8)}`,
+          dataType: ScoreConfigDataType.NUMERIC,
+          minValue: 1,
+          maxValue: 5,
+        },
+      });
+
+      await expect(
+        caller.scoreConfigs.update({
+          projectId,
+          id: config.id,
+          minValue: 6,
+          maxValue: undefined,
+        }),
+      ).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+        message: "Maximum value must be greater than Minimum value",
+      });
+
+      const stored = await prisma.scoreConfig.findUniqueOrThrow({
+        where: { id: config.id },
+      });
+      expect(stored.minValue).toBe(1);
+      expect(stored.maxValue).toBe(5);
+    });
+
+    it("clears a bound sent as null", async () => {
+      const config = await prisma.scoreConfig.create({
+        data: {
+          projectId,
+          name: `update-clear-${randomUUID().slice(0, 8)}`,
+          dataType: ScoreConfigDataType.NUMERIC,
+          minValue: 1,
+          maxValue: 5,
+        },
+      });
+
+      await expect(
+        caller.scoreConfigs.update({
+          projectId,
+          id: config.id,
+          minValue: 6,
+          maxValue: null,
+        }),
+      ).resolves.toMatchObject({ minValue: 6, maxValue: null });
+    });
+  });
+
   describe("scoreConfigs.byId", () => {
     it("returns NOT_FOUND when the config is missing in the project", async () => {
       await expect(

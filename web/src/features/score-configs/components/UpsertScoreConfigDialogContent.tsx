@@ -191,7 +191,7 @@ export function UpsertScoreConfigDialogContent({
                           onChange={(e) => {
                             const value = e.target.value;
                             field.onChange(
-                              value === "" ? undefined : Number(value),
+                              value === "" ? null : Number(value),
                             );
                           }}
                           type="number"
@@ -214,7 +214,7 @@ export function UpsertScoreConfigDialogContent({
                           onChange={(e) => {
                             const value = e.target.value;
                             field.onChange(
-                              value === "" ? undefined : Number(value),
+                              value === "" ? null : Number(value),
                             );
                           }}
                           type="number"

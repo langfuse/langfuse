@@ -8,8 +8,8 @@ export const createConfigSchema = z.object({
   name: z.string().min(1).max(SCORE_CONFIG_NAME_MAX_LENGTH),
   description: z.string().optional(),
   dataType: z.enum(["CATEGORICAL", "NUMERIC", "BOOLEAN", "TEXT"]),
-  minValue: z.coerce.number().optional(),
-  maxValue: z.coerce.number().optional(),
+  minValue: z.coerce.number().nullish(),
+  maxValue: z.coerce.number().nullish(),
   categories: z.array(ScoreConfigCategory).optional(),
 });
 
