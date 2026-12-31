@@ -29,6 +29,7 @@ import {
   getScoresForExperiments,
   listScoresV3ForPublicApi,
   _handleGenerateScoresForPublicApi,
+  _handleGetScoresCountForPublicApi,
 } from "../index";
 import { FilterList } from "../queries/clickhouse-sql/index";
 
@@ -141,4 +142,28 @@ describe("public score lists without dedup", () => {
       "toDate(s.timestamp) desc",
     );
   });
+
+  it.each([
+    [false, false, true],
+    [false, true, true],
+    [true, false, false],
+    [true, true, true],
+  ])(
+    "v1/v2 count preserves dedup policy (skip=%s, trace join=%s)",
+    async (skipDedup, needsTraceJoin, expectsDedup) => {
+      mockShouldSkipScoresDedup.mockReturnValue(skipDedup);
+      await _handleGetScoresCountForPublicApi({
+        projectId: "proj-1",
+        scoresFilter: new FilterList([]),
+        tracesFilter: new FilterList([]),
+        scoreScope: "all",
+        includeTrace: false,
+        needsTraceJoin,
+      });
+      const { query } = mockQueryClickhouse.mock.calls[0][0];
+      expect(/LIMIT\s+1 BY s\.id, s\.project_id/.test(query)).toBe(
+        expectsDedup,
+      );
+    },
+  );
 });
