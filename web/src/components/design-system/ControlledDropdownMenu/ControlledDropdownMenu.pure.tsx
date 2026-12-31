@@ -68,6 +68,10 @@ const menuBodyVariants = cva(
         true: "before:top-7.5",
         false: "before:top-0",
       },
+      hasTitleLine: {
+        true: "before:top-10.25",
+        false: "",
+      },
     },
   },
 );
@@ -90,7 +94,7 @@ const menuItemVariants = cva(
   {
     variants: {
       noCapture: { true: "ph-no-capture" },
-      selected: { true: "bg-accent/50" },
+      selected: { true: "bg-accent" },
       height: { default: "h-8", auto: "h-auto" },
       radius: { default: "rounded-sm", tile: "rounded-md" },
       variant: {
@@ -115,7 +119,11 @@ const primaryActionVariants = cva(
   "flex min-w-0 flex-1 cursor-pointer items-center pr-2",
   {
     variants: {
-      inset: { default: "py-1.5 pl-2", tile: "py-2 pl-2" },
+      inset: {
+        default: "py-1.5 pl-2",
+        described: "pt-1.5 pb-2 pl-2",
+        tile: "py-2 pl-2",
+      },
     },
     defaultVariants: { inset: "default" },
   },
@@ -313,6 +321,8 @@ type DropdownMenuProps = {
   placement?: Placement;
   search?: { placeholder: string };
   title?: string;
+  /** Path of a small square image shown before the title; the title then gets a line under it. */
+  titleImageSrc?: string;
   /** Compact link at the right of the header; `tooltip` is also its accessible name. */
   headerAction?: {
     text: string;
@@ -404,12 +414,19 @@ function DropdownMenuNode({
   placement = "bottom-start",
   search,
   title,
+  titleImageSrc,
   activeItemId,
   onActiveItemChange,
   onOpenChange,
   open: isOpen,
 }: React.ComponentProps<typeof ControlledDropdownMenu>) {
   const hasHeader = Boolean(title) || internal || Boolean(headerAction);
+  // The search row already draws the line under the header.
+  const hasTitleLine = Boolean(titleImageSrc) && !search;
+  // A menu whose rows all carry a description reads as a list of things: bold titles, roomier rows.
+  const isDescribedList =
+    items.length > 0 &&
+    items.every((item) => item.type === "item" && Boolean(item.description));
   const HeaderActionIcon = headerAction?.icon;
   const [searchQuery, setSearchQuery] = React.useState("");
   const bodyItems = React.useMemo(() => {
@@ -752,6 +769,11 @@ function DropdownMenuNode({
 
     const ItemIcon = item.icon;
     const variant = item.type === "item" ? item.variant : undefined;
+    const isDescribedRow =
+      isDescribedList && item.type === "item" && Boolean(item.description);
+    let primaryActionInset: "default" | "described" | "tile" = "default";
+    if (item.type === "entity") primaryActionInset = "tile";
+    else if (isDescribedRow) primaryActionInset = "described";
     labelsRef.current[index] = item.title;
     const itemIconNode = ItemIcon ? (
       <ItemIcon
@@ -772,7 +794,7 @@ function DropdownMenuNode({
           <span
             className={clsx(
               "overflow-hidden text-ellipsis whitespace-nowrap",
-              item.type === "entity" && "font-bold",
+              (item.type === "entity" || isDescribedRow) && "font-bold",
             )}
             title={item.disabled?.reason ?? item.title}
           >
@@ -922,7 +944,7 @@ function DropdownMenuNode({
             aria-disabled={item.disabled ? "true" : undefined}
             tabIndex={item.disabled ? -1 : undefined}
             className={primaryActionVariants({
-              inset: item.type === "entity" ? "tile" : "default",
+              inset: primaryActionInset,
             })}
             onClick={(event) => {
               if (item.disabled) {
@@ -944,7 +966,7 @@ function DropdownMenuNode({
             disabled={Boolean(item.disabled)}
             data-primary-action=""
             className={primaryActionVariants({
-              inset: item.type === "entity" ? "tile" : "default",
+              inset: primaryActionInset,
             })}
             onClick={() => {
               if (item.onClick?.() !== false) {
@@ -1007,10 +1029,18 @@ function DropdownMenuNode({
                   className={clsx(
                     "bg-popover text-muted-foreground sticky top-0 z-1 px-3 pt-2.5 text-xs font-bold",
                     search && "pb-1",
+                    hasTitleLine && "border-b pb-2.5",
                   )}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
+                      {titleImageSrc ? (
+                        <img
+                          src={titleImageSrc}
+                          alt=""
+                          className="size-5 shrink-0"
+                        />
+                      ) : null}
                       {title}
                       {internal ? (
                         <FeatureReleaseStatus status="internal" />
@@ -1132,6 +1162,7 @@ function DropdownMenuNode({
               <div
                 className={menuBodyVariants({
                   hasTitle: hasHeader || Boolean(search),
+                  hasTitleLine,
                   showBottomGradient: bottom && !footerItems?.length,
                   showTopGradient: top,
                 })}

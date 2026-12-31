@@ -4,7 +4,11 @@ import { VERSION } from "@/src/constants/VERSION";
 type SelfHostedPlan = Extract<Plan, "oss" | `self-hosted:${string}`>;
 
 export type SidebarVersionState =
-  | { deployment: "cloud" }
+  | {
+      deployment: "cloud";
+      /** Plan of the organization on screen; absent outside an organization. */
+      plan?: Plan;
+    }
   | {
       deployment: "self-hosted";
       plan: SelfHostedPlan;
@@ -34,6 +38,11 @@ const selfHostedPlanLabels = {
   },
 } satisfies Record<SelfHostedPlan, { short: string; long: string }>;
 
+/** Cloud plans whose full label does not fit next to the version. */
+const cloudPlanShortLabels: Partial<Record<Plan, string>> = {
+  "cloud:enterprise-trial": "ENT trial",
+};
+
 /** What the version badge and its menu show for a deployment. */
 export function describeVersionState(
   state: SidebarVersionState,
@@ -53,9 +62,12 @@ export function describeVersionState(
     state.release.status === "update-available"
       ? state.release
       : null;
-  const versionText = `${version}${
-    selfHostedPlanLabel ? ` ${selfHostedPlanLabel.short}` : ""
-  }`;
+  const planLabel =
+    state.deployment === "cloud"
+      ? state.plan &&
+        (cloudPlanShortLabels[state.plan] ?? planLabels[state.plan])
+      : selfHostedPlanLabel?.short;
+  const versionText = planLabel ? `${version} ${planLabel}` : version;
   return {
     selfHostedPlanLabel,
     backgroundMigrationStatus,
