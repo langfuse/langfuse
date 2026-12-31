@@ -12,7 +12,7 @@ body:
   - type: textarea
     attributes:
       label: Steps to reproduce
-      description: Describe how to reproduce the bug. Please provide detailed steps, code snippets, a minimal reproduction repository, etc.
+      description: Describe your setup and the steps to reproduce the bug. Include relevant code snippets or error messages if available. A reproduction repository is optional.
     validations:
       required: true
   - type: dropdown
