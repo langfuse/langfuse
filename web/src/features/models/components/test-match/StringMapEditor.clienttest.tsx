@@ -39,6 +39,19 @@ describe("StringMapEditor", () => {
     expect(screen.getByDisplayValue("priority")).toBeInTheDocument();
   });
 
+  it("adds an unnamed attribute without shadowing an existing key", () => {
+    render(<TestEditor initialEntries={{ new_key: "priority" }} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Add Attribute" }));
+
+    const keys = screen.getAllByPlaceholderText("e.g. service_tier");
+    expect(keys[0]).toHaveValue("new_key");
+    expect(keys[1]).toHaveValue("");
+    fireEvent.change(keys[1], { target: { value: "region" } });
+    expect(screen.getByDisplayValue("priority")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("region")).toBeInTheDocument();
+  });
+
   it("preserves the row while replacing its key", () => {
     render(<TestEditor initialEntries={{ service_tier: "priority" }} />);
 

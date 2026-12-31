@@ -71,7 +71,7 @@ export function StringMapEditor({
       <Button
         type="button"
         variant="ghost"
-        onClick={() => updateRows([...entries, ["new_key", ""]])}
+        onClick={() => updateRows([...entries, ["", ""]])}
         className="w-full"
       >
         <PlusCircle size="base" color="default" __rawClassName="mr-2" />
