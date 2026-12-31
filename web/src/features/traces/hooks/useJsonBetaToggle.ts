@@ -22,8 +22,17 @@ export function useJsonBetaToggle(
   // TODO: Remove migration logic after 2025-01-26 (2 weeks) when user settings are migrated
   const [jsonBetaEnabled, setJsonBetaEnabled] = useLocalStorage<boolean>(
     "jsonBetaEnabled",
-    typeof window !== "undefined" &&
-      localStorage.getItem(JSON_VIEW_PREFERENCE_STORAGE_KEY) === '"json-beta"',
+    (() => {
+      if (typeof window === "undefined") return false;
+      try {
+        return (
+          localStorage.getItem(JSON_VIEW_PREFERENCE_STORAGE_KEY) ===
+          '"json-beta"'
+        );
+      } catch {
+        return false;
+      }
+    })(),
   );
 
   const selectedViewTab = jsonViewToggleTab(currentView);
