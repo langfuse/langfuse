@@ -1,5 +1,5 @@
 import { ScoreDataTypeEnum } from "@langfuse/shared";
-import { fn } from "storybook/test";
+import { expect, fn, within } from "storybook/test";
 
 import preview from "../../../../../../../../../../.storybook/preview";
 import { ScoreOutputSection } from "./ScoreOutputSection";
@@ -56,5 +56,25 @@ export const ReadOnly = meta.story({
     },
     onChange: fn(),
     readOnly: true,
+  },
+});
+
+export const TestEmptyCategoryPlaceholders = meta.story({
+  name: "(Test) Empty category placeholders",
+  args: {
+    state: {
+      dataType: ScoreDataTypeEnum.CATEGORICAL,
+      choices: [{ label: "" }, { label: "" }],
+      shouldAllowMultipleMatches: false,
+      minValue: "",
+      maxValue: "",
+    },
+    onChange: fn(),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getAllByLabelText("Warning: Category names cannot be empty."),
+    ).toHaveLength(2);
   },
 });
