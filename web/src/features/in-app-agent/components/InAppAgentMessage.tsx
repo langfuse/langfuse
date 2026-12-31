@@ -315,7 +315,7 @@ const MessageCard = forwardRef<
     <div
       ref={ref}
       className={cn(
-        "max-w-full overflow-hidden text-base wrap-break-word",
+        "ph-no-capture max-w-full overflow-hidden text-base wrap-break-word",
         isUser
           ? "bg-muted text-foreground rounded-2xl rounded-br-sm px-3.5 py-2.5"
           : "text-foreground",
@@ -516,7 +516,7 @@ function InAppAgentReasoningBlock({
           className={cn(
             // Vertical spacing is margin, not padding, so the left border
             // hugs the text instead of extending past it.
-            "border-border/70 text-muted-foreground mt-2 mb-1 border-l px-3 wrap-break-word whitespace-pre-wrap",
+            "ph-no-capture border-border/70 text-muted-foreground mt-2 mb-1 border-l px-3 wrap-break-word whitespace-pre-wrap",
             isCompact && "px-2.5 leading-4",
           )}
         >
@@ -664,7 +664,7 @@ function MessageFeedbackControls({
       {committedComment ? (
         <button
           type="button"
-          className="text-muted-foreground hover:text-foreground ml-1 min-w-0 flex-1 truncate text-left text-xs disabled:cursor-not-allowed disabled:opacity-60"
+          className="ph-no-capture text-muted-foreground hover:text-foreground ml-1 min-w-0 flex-1 truncate text-left text-xs disabled:cursor-not-allowed disabled:opacity-60"
           title={commentButtonText}
           disabled={isDisabled}
           onClick={() => {
