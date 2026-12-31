@@ -100,7 +100,8 @@ export function SelectDropdown<V extends string>({
   noCapture?: boolean;
   /** A single option after the regular ones, set apart by a separator and without a heading, e.g. "Custom". */
   customOption?: SelectOption<V>;
-  dropdownWidth?: "trigger" | "wide";
+  /** `medium` keeps room for secondary labels under a narrow trigger. */
+  dropdownWidth?: "trigger" | "medium" | "wide";
   openState: { open: boolean; onOpenChange: (open: boolean) => void };
   children: (
     controls: TriggerControls & { selectedLabel: string | undefined },
@@ -162,6 +163,7 @@ export function SelectDropdown<V extends string>({
               </SelectPrimitive.ItemText>
             }
             title={node.disabled ? node.disabledReason : node.label}
+            secondaryLabel={node.secondaryLabel}
             badges={node.badges}
             count={node.count}
           />
@@ -233,9 +235,7 @@ export function SelectDropdown<V extends string>({
         </RegisteredTrigger>
       </SelectPrimitive.Trigger>
       <SelectPrimitive.Portal container={container}>
-        <InputDropdown.Content
-          width={dropdownWidth === "wide" ? "select-wide" : "select-trigger"}
-        >
+        <InputDropdown.Content width={`select-${dropdownWidth}`}>
           <SelectPrimitive.Content
             position="popper"
             sideOffset={4}

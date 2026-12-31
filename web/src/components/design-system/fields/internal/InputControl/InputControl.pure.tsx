@@ -175,6 +175,7 @@ export function InputControl({
             trailingAction.appearance === "inline"
               ? "rounded-sm enabled:hover:bg-accent"
               : "bg-muted border-input border-l enabled:hover:bg-accent",
+            trailingAction.disabled && !disabled && "opacity-50",
           )}
           onClick={trailingAction.onClick}
         >

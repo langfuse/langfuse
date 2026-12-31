@@ -35,7 +35,7 @@ type SelectInputProps<V extends string> = Pick<
   /** Popup alignment for searchable selects. */
   align?: React.ComponentProps<typeof ControlledSelectInput<V>>["align"];
   dropdownWidth?: React.ComponentProps<
-    typeof ControlledSelectInput<V>
+    typeof SelectDropdown<V>
   >["dropdownWidth"];
   /** Keeps the portaled option list out of session replay. */
   noCapture?: boolean;
@@ -98,6 +98,7 @@ export function SelectInput<V extends string>({
         value={value}
         options={options}
         customOption={additionalOption}
+        dropdownWidth={dropdownWidth}
         openState={openState}
         onValueChange={onValueChange}
         emptyMessage={emptyMessage}

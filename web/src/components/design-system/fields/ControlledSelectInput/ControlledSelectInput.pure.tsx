@@ -78,7 +78,7 @@ export function ControlledSelectInput<V extends string>({
   };
   virtualized?: boolean;
   align?: "start" | "center" | "end";
-  dropdownWidth?: "trigger" | "wide";
+  dropdownWidth?: "trigger" | "medium" | "wide";
   error?: boolean;
   ref?: React.Ref<HTMLButtonElement>;
 }) {
@@ -220,9 +220,7 @@ export function ControlledSelectInput<V extends string>({
         </SelectControl>
       </PopoverPrimitive.Anchor>
       <PopoverPrimitive.Portal container={container}>
-        <InputDropdown.Content
-          width={dropdownWidth === "wide" ? "popover-wide" : "popover-trigger"}
-        >
+        <InputDropdown.Content width={`popover-${dropdownWidth}`}>
           <PopoverPrimitive.Content
             className={noCapture ? "ph-no-capture" : undefined}
             align={align}
