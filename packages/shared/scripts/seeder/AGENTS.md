@@ -36,7 +36,7 @@ pnpm run seed -- session-variety --sessions 120 --days 14  # many sessions for t
 pnpm run seed -- many-traces --count 100000 --days 14
 pnpm run seed -- agent-scope --count 1000000 --days 14 --names 1000  # native v4 rows: split/overlapping aliases, untagged descendants, short and 200-codepoint names
 pnpm run seed -- filter-variety --traces 1200 --names 240 --v4  # readable root names with common/rare counts, varied types/envs/tags/levels/models/users/sessions
-pnpm run seed -- outlier-traffic --days 90   # diurnal v4 traffic w/ cost/latency/token outliers (outlier chart strip)
+pnpm run seed -- outlier-traffic --days 90   # diurnal v4 traffic w/ cost/latency/token outliers and cached input (outlier chart strip)
 pnpm run seed -- scored-traces --traces 24 --v4   # scores w/ spaces in the name
 pnpm run seed -- score-distributions  # numeric distribution shapes: 0–1, 0.91–0.94, negative, near zero, span across zero
 pnpm run seed -- topics --batch all  # 12 discovery + 3 assignment traces for Topics; v4 on, no model calls

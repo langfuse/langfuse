@@ -3170,6 +3170,8 @@ paths:
 
         - `inputTokens` - Sum of input tokens consumed
 
+        - `cachedInputTokens` - Sum of input tokens read from the prompt cache
+
         - `outputTokens` - Sum of output tokens produced
 
         - `totalTokens` - Sum of all tokens consumed
@@ -3183,6 +3185,9 @@ paths:
         end)
 
         - `inputCost` - Input cost (USD)
+
+        - `cachedInputCost` - Cost of input tokens read from the prompt cache
+        (USD)
 
         - `outputCost` - Output cost (USD)
 

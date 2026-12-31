@@ -19,8 +19,8 @@
 // (only `events_traces`), `filterSql` raw WHERE parts, `aggregationFunction`
 // dimensions and the observations FINAL skip.
 //
-// `inputCost` / `outputCost` share the `inputTokens` template and have no
-// case.
+// `inputCost` / `outputCost` share the `inputTokens` template and
+// `cachedInputCost` the `cachedInputTokens` one; they have no case.
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { env } from "../../../env";
@@ -98,6 +98,8 @@ const MEASURES: ReadonlyArray<
   ["latency", "avg"],
   // placeholder inside a `mapFilter` lambda
   ["inputTokens", "sum"],
+  // placeholder in both the condition and the branch of an `if`
+  ["cachedInputTokens", "sum"],
   // `sumMap` placeholder followed by a map subscript
   ["totalTokens", "sum"],
   // two different placeholders

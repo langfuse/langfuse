@@ -1,4 +1,7 @@
-import { sumMapValuesWhereKeyContainsSql } from "../../utils/clickhouseMapSql";
+import {
+  sumCachedInputMapValuesSql,
+  sumMapValuesWhereKeyContainsSql,
+} from "../../utils/clickhouseMapSql";
 import { z } from "zod";
 import {
   type ViewVersion,
@@ -1728,6 +1731,16 @@ export const eventsObservationsView = {
       unit: "tokens",
       defaultAggregation: "sum",
     },
+    cachedInputTokens: {
+      sql: sumCachedInputMapValuesSql("@@AGG1@@(usage_details)"),
+      aggs: { agg1: "any" },
+      alias: "cachedInputTokens",
+      type: "integer",
+      description:
+        "Sum of input tokens the observation read from the prompt cache. Null when it reports no cached input.",
+      unit: "tokens",
+      defaultAggregation: "sum",
+    },
     outputTokens: {
       sql: sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output"),
       aggs: { agg1: "any" },
@@ -1782,6 +1795,16 @@ export const eventsObservationsView = {
       alias: "inputCost",
       type: "decimal",
       description: "Sum of input cost incurred by the observation.",
+      unit: "USD",
+      defaultAggregation: "sum",
+    },
+    cachedInputCost: {
+      sql: sumCachedInputMapValuesSql("@@AGG1@@(cost_details)"),
+      aggs: { agg1: "any" },
+      alias: "cachedInputCost",
+      type: "decimal",
+      description:
+        "Sum of cost incurred by the observation for input tokens read from the prompt cache. Null when it reports no cached input cost.",
       unit: "USD",
       defaultAggregation: "sum",
     },

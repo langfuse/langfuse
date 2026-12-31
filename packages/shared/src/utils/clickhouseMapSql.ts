@@ -10,3 +10,14 @@ export const sumMapValuesWhereKeyContainsSql = (
   needle: "input" | "output",
 ): string =>
   `arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, '${needle}') > 0, ${map})))`;
+
+const isCachedInputKeySql = (key: string): string =>
+  `(positionCaseInsensitive(${key}, 'cached') > 0 OR positionCaseInsensitive(${key}, 'cache_read') > 0)`;
+
+/**
+ * Raw-SQL twin of `cachedInputOf` (`events-predicate-fields.ts`): the sum of
+ * `map`'s cached-input entries, NULL when it has none. `map` is inlined
+ * verbatim, so pass only code-defined SQL.
+ */
+export const sumCachedInputMapValuesSql = (map: string): string =>
+  `if(mapExists((k, v) -> ${isCachedInputKeySql("k")}, ${map}), arraySum(mapValues(mapFilter(x -> ${isCachedInputKeySql("x.1")}, ${map}))), NULL)`;

@@ -30,6 +30,10 @@ import { countRows, escapeLike, tracesListLink } from "./verify";
  * carrying usage/cost + one TOOL child. Cost lives on the generation, not the
  * root — the shape the strip's root-filter-agnostic aggregation exists for.
  *
+ * Three of every four generations read part of their input from the prompt
+ * cache (`input_cached_tokens`, at a tenth of the input price); the fourth
+ * reports no cached input.
+ *
  * The outlier recipe is a pure function of the global trace index, so re-runs
  * with the same seed and flags rewrite identical data:
  *  - cost spike   (idx % 89 === 0):   usage ×30 on a premium-rate model
@@ -59,21 +63,26 @@ const MODELS = [
 const INCIDENT_HOURS = [14, 9, 19];
 
 const usageCost = (
-  usageInput: number,
+  totalInput: number,
+  cachedInput: number,
   usageOutput: number,
   rateMultiplier: number,
 ) => {
+  const usageInput = totalInput - cachedInput;
   const inputCost = usageInput * GEN_INPUT_PRICE * rateMultiplier;
+  const cachedInputCost = cachedInput * GEN_INPUT_PRICE * 0.1 * rateMultiplier;
   const outputCost = usageOutput * GEN_OUTPUT_PRICE * rateMultiplier;
   const usage = {
     input: usageInput,
+    ...(cachedInput > 0 ? { input_cached_tokens: cachedInput } : {}),
     output: usageOutput,
-    total: usageInput + usageOutput,
+    total: totalInput + usageOutput,
   };
   const cost = {
     input: inputCost,
+    ...(cachedInput > 0 ? { input_cached_tokens: cachedInputCost } : {}),
     output: outputCost,
-    total: inputCost + outputCost,
+    total: inputCost + cachedInputCost + outputCost,
   };
   return {
     provided_usage_details: usage,
@@ -223,6 +232,12 @@ const run = async (
         (200 + jitter(ctx.seed, g * 17 + 3, 5000)) * usageScale;
       const usageOutput =
         (100 + jitter(ctx.seed, g * 19 + 4, 2200)) * usageScale;
+      const cachedInput =
+        g % 4 === 3
+          ? 0
+          : Math.floor(
+              (usageInput * (20 + jitter(ctx.seed, g * 43 + 10, 60))) / 100,
+            );
       const model = costOutlier || megaCost ? "gpt-5.4" : MODELS[g % 4];
       const hasError = isIncident && g % 3 === 0;
 
@@ -316,7 +331,7 @@ const run = async (
         provided_model_name: model,
         internal_model_id: null,
         model_parameters: JSON.stringify({ temperature: 0.2 }),
-        ...usageCost(usageInput, usageOutput, rateMultiplier),
+        ...usageCost(usageInput, cachedInput, usageOutput, rateMultiplier),
         prompt_id: null,
         prompt_name: null,
         prompt_version: null,

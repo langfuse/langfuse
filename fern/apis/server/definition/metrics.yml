@@ -48,12 +48,14 @@ service:
         - `latency` - Observation latency (milliseconds)
         - `streamingLatency` - Generation latency from completion start to end (milliseconds)
         - `inputTokens` - Sum of input tokens consumed
+        - `cachedInputTokens` - Sum of input tokens read from the prompt cache
         - `outputTokens` - Sum of output tokens produced
         - `totalTokens` - Sum of all tokens consumed
         - `inputTokensPerSecond` - Input tokens per second (start to end)
         - `outputTokensPerSecond` - Output tokens per second (first token to end)
         - `tokensPerSecond` - Total tokens (input + output) per second (start to end)
         - `inputCost` - Input cost (USD)
+        - `cachedInputCost` - Cost of input tokens read from the prompt cache (USD)
         - `outputCost` - Output cost (USD)
         - `totalCost` - Total cost (USD)
         - `timeToFirstToken` - Time to first token (milliseconds)
