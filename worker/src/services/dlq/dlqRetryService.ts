@@ -5,6 +5,27 @@ import {
 } from "@langfuse/shared/src/server";
 import { getQueue } from "@langfuse/shared/src/server";
 
+/**
+ * Job payload timestamps are typed as `Date`, but BullMQ stores job data as
+ * JSON, so they arrive as ISO strings (or numbers from older producers).
+ *
+ * @internal
+ */
+export const getDlqRetryDelayMs = (
+  timestamp: unknown,
+  nowMs: number,
+): number | undefined => {
+  if (
+    typeof timestamp !== "number" &&
+    typeof timestamp !== "string" &&
+    !(timestamp instanceof Date)
+  ) {
+    return undefined;
+  }
+  const timestampMs = new Date(timestamp).getTime();
+  return Number.isFinite(timestampMs) ? nowMs - timestampMs : undefined;
+};
+
 export class DlqRetryService {
   private static retryQueues = [
     QueueName.ProjectDelete,
@@ -38,15 +59,15 @@ export class DlqRetryService {
       for (const job of failedJobs) {
         try {
           const projectId = job.data.payload.projectId;
-          const ts = job.data.timestamp;
+          const dlxDelay = getDlqRetryDelayMs(job.data.timestamp, Date.now());
 
-          const dlxDelay = Date.now() - ts;
-
-          recordHistogram("langfuse.dlq_retry_delay", dlxDelay, {
-            unit: "milliseconds",
-            projectId,
-            queueName,
-          });
+          if (dlxDelay !== undefined) {
+            recordHistogram("langfuse.dlq_retry_delay", dlxDelay, {
+              unit: "milliseconds",
+              projectId,
+              queueName,
+            });
+          }
 
           await job.retry();
           logger.info(
