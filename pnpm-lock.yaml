@@ -102,6 +102,8 @@ patchedDependencies:
   '@radix-ui/react-select@2.2.6': c82ebbf31f9b961dce52b75bdeb703852ddf4a1ecea0b96b284218f0c1c07f23
   ajv@8.20.0: 5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594
   next-auth@4.24.15: 298683aaa31566643f1899990a065b342ad777d8613f50a25ddc44dd46fb5b4d
+  node-fetch@2.7.0: 4b672fc9126cbcad0975dbd6032212f14808c5e799ab1c125da85f6a2bd9098d
+  node-fetch@3.3.2: f4dcd92203337a319657fdd9c854baad62d6a870d6f0f682afd35faa2ed2c53c
   react-resizable-panels@4.8.0: 5f2272750f29fd57f381259bac55b841f6f8c7257472c1c7204c92ba44e77140
 
 importers:
@@ -20675,7 +20677,7 @@ snapshots:
     dependencies:
       extend: 3.0.2
       https-proxy-agent: 7.0.6(supports-color@8.1.1)
-      node-fetch: 3.3.2
+      node-fetch: 3.3.2(patch_hash=f4dcd92203337a319657fdd9c854baad62d6a870d6f0f682afd35faa2ed2c53c)
     transitivePeerDependencies:
       - supports-color
 
@@ -20683,7 +20685,7 @@ snapshots:
     dependencies:
       extend: 3.0.2
       https-proxy-agent: 7.0.6(supports-color@8.1.1)
-      node-fetch: 3.3.2
+      node-fetch: 3.3.2(patch_hash=f4dcd92203337a319657fdd9c854baad62d6a870d6f0f682afd35faa2ed2c53c)
     transitivePeerDependencies:
       - supports-color
 
@@ -21414,7 +21416,7 @@ snapshots:
 
   isomorphic-fetch@3.0.0:
     dependencies:
-      node-fetch: 2.7.0
+      node-fetch: 2.7.0(patch_hash=4b672fc9126cbcad0975dbd6032212f14808c5e799ab1c125da85f6a2bd9098d)
       whatwg-fetch: 3.6.20
     transitivePeerDependencies:
       - encoding
@@ -22446,11 +22448,11 @@ snapshots:
 
   node-fetch-native@1.6.7: {}
 
-  node-fetch@2.7.0:
+  node-fetch@2.7.0(patch_hash=4b672fc9126cbcad0975dbd6032212f14808c5e799ab1c125da85f6a2bd9098d):
     dependencies:
       whatwg-url: 5.0.0
 
-  node-fetch@3.3.2:
+  node-fetch@3.3.2(patch_hash=f4dcd92203337a319657fdd9c854baad62d6a870d6f0f682afd35faa2ed2c53c):
     dependencies:
       data-uri-to-buffer: 4.0.1
       fetch-blob: 3.2.0
@@ -24235,7 +24237,7 @@ snapshots:
     dependencies:
       http-proxy-agent: 7.0.2(supports-color@8.1.1)
       https-proxy-agent: 7.0.6(supports-color@8.1.1)
-      node-fetch: 3.3.2
+      node-fetch: 3.3.2(patch_hash=f4dcd92203337a319657fdd9c854baad62d6a870d6f0f682afd35faa2ed2c53c)
       stream-events: 1.0.5
     transitivePeerDependencies:
       - supports-color

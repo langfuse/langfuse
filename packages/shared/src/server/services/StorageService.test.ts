@@ -6,9 +6,12 @@ import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import {
   createServer,
   type ClientRequest,
+  type RequestListener,
   type Server,
   type ServerResponse,
 } from "http";
+import { createRequire } from "node:module";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "os";
 import { join } from "path";
 import { PassThrough, Readable } from "stream";
@@ -41,6 +44,75 @@ vi.mock("@aws-sdk/lib-storage", () => ({
     }
   },
 }));
+
+describe("Storage SDK redirects", () => {
+  // Exercise the patched copies installed for each SDK, independent of hoisting.
+  function sdkFetch(sdk: string, transport: string) {
+    const fromSdk = createRequire(createRequire(__filename).resolve(sdk));
+    const fromTransport = createRequire(fromSdk.resolve(transport));
+    return (fromTransport("node-fetch") as { default: typeof fetch }).default;
+  }
+
+  const googleFetch = sdkFetch("@google-cloud/storage", "teeny-request");
+  const oracleFetch = sdkFetch("oci-common", "isomorphic-fetch");
+
+  async function listen(handler: RequestListener) {
+    const server = createServer(handler).listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const { port } = server.address() as AddressInfo;
+    return Object.assign(server, { url: `http://127.0.0.1:${port}` });
+  }
+
+  it.each([
+    ["Google", googleFetch],
+    ["Oracle", oracleFetch],
+  ] as const)(
+    "%s transport keeps credentials only on same-origin redirects",
+    async (_sdk, request) => {
+      const echo: RequestListener = ({ headers }, res) =>
+        res.end(JSON.stringify([headers.authorization, headers.cookie]));
+      await using other = await listen(echo);
+      await using origin = await listen((req, res) => {
+        if (req.url === "/echo") return echo(req, res);
+        const location = req.url === "/same" ? "/echo" : other.url;
+        res.writeHead(302, { location }).end();
+      });
+      const headers = { authorization: "Bearer test", cookie: "session=test" };
+      const same = await request(origin.url + "/same", { headers });
+      expect(await same.json()).toEqual([
+        headers.authorization,
+        headers.cookie,
+      ]);
+      const cross = await request(origin.url + "/cross", { headers });
+      expect(await cross.json()).toEqual([null, null]);
+    },
+  );
+
+  it("rejects a Google redirect with embedded credentials without leaking them", async () => {
+    await using origin = await listen((req, res) => {
+      const location = `http://user:secret@${req.headers.host}/`;
+      res.writeHead(302, { location }).end();
+    });
+    await expect(googleFetch(origin.url)).rejects.toMatchObject({
+      type: "invalid-redirect",
+      message: expect.not.stringContaining("secret"),
+    });
+  });
+
+  it("preserves a buffered Google request body across multiple redirects", async () => {
+    await using origin = await listen((req, res) => {
+      if (req.url === "/end") return req.pipe(res);
+      res
+        .writeHead(307, { location: req.url === "/" ? "/next" : "/end" })
+        .end();
+    });
+    const response = await googleFetch(origin.url, {
+      method: "PUT",
+      body: "test",
+    });
+    expect(await response.text()).toBe("test");
+  });
+});
 
 describe("S3StorageService region normalization", () => {
   it("configures a failing request timeout when requested", async () => {
