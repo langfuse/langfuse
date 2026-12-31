@@ -137,11 +137,15 @@ export const PromptDetail = ({
   const { isV4 } = useReadPath();
   const isMobile = useIsMobile();
 
-  const promptName =
-    promptNameProp ||
-    (router.query.promptName
-      ? decodeURIComponent(router.query.promptName as string)
-      : "");
+  let decodedPromptName = "";
+  if (typeof router.query.promptName === "string") {
+    try {
+      decodedPromptName = decodeURIComponent(router.query.promptName);
+    } catch {
+      decodedPromptName = router.query.promptName;
+    }
+  }
+  const promptName = promptNameProp || decodedPromptName;
   const [currentPromptVersion, setCurrentPromptVersion] = useQueryParam(
     "version",
     NumberParam,
