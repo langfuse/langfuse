@@ -38,6 +38,7 @@ import {
   type AppliedBucketingDimension,
   WITH_FILL_STEPS,
   assertKnownRelationTables,
+  assertNoMetadataDimension,
   applyBucketingDimension,
   mapDimensions,
   mapMetrics,
@@ -928,6 +929,7 @@ export async function buildSqlText(
 
   // Map dimensions and metrics
   const requestedDimensions = mapDimensions(query.dimensions, view);
+  assertNoMetadataDimension(requestedDimensions, view);
   const appliedMetrics = mapMetrics(query.metrics, view);
   const appliedBucketingDimension = applyBucketingDimension(
     query,

@@ -1,4 +1,8 @@
-import { type QueryType, type ViewVersion } from "./types";
+import {
+  METADATA_DIMENSION_FIELD,
+  type QueryType,
+  type ViewVersion,
+} from "./types";
 import { BILLABLE_UNITS_FILTER_COLUMNS, getViewDeclaration } from "./dataModel";
 
 /**
@@ -34,13 +38,24 @@ const MAX_ENTITY_DIMENSION_BOUND_VALUES = 50;
 export const MAX_TIME_SERIES_BREAKDOWN_VALUES = 10;
 
 function hasSameFieldBound(
-  filters: QueryType["filters"],
+  query: QueryType,
   field: string,
   maxValues: number,
 ): boolean {
-  return filters.some((filter) => {
+  const metadataKey = query.dimensions.find(
+    (d) => d.field === METADATA_DIMENSION_FIELD,
+  )?.key;
+  return query.filters.some((filter) => {
     if (filter.column !== field) {
       return false;
+    }
+
+    if (field === METADATA_DIMENSION_FIELD) {
+      return (
+        filter.type === "stringObject" &&
+        filter.key === metadataKey &&
+        filter.operator === "="
+      );
     }
 
     if (filter.type === "string") {
@@ -77,7 +92,11 @@ function getHighCardinalityDimensions(
 
   const view = getViewDeclaration(query.view, version);
   return query.dimensions
-    .filter((dim) => view.dimensions[dim.field]?.highCardinality)
+    .filter(
+      (dim) =>
+        dim.field === METADATA_DIMENSION_FIELD ||
+        view.dimensions[dim.field]?.highCardinality,
+    )
     .map((dim) => dim.field);
 }
 
@@ -133,7 +152,7 @@ function validateEntityDimension(
 
   if (
     dimension.highCardinality &&
-    !hasSameFieldBound(query.filters, field, MAX_ENTITY_DIMENSION_BOUND_VALUES)
+    !hasSameFieldBound(query, field, MAX_ENTITY_DIMENSION_BOUND_VALUES)
   ) {
     return {
       valid: false,
@@ -244,11 +263,7 @@ export function validateQuery(
   if (query.timeDimension) {
     const unbounded = highCardDims.filter(
       (field) =>
-        !hasSameFieldBound(
-          query.filters,
-          field,
-          MAX_TIME_SERIES_BREAKDOWN_VALUES,
-        ),
+        !hasSameFieldBound(query, field, MAX_TIME_SERIES_BREAKDOWN_VALUES),
     );
     if (unbounded.length === 0) return { valid: true };
     return {
