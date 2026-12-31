@@ -7,7 +7,7 @@ import {
   LangfuseNotFoundError,
   StringNoHTML,
 } from "@langfuse/shared";
-import { type SystemRole } from "@langfuse/shared/src/db";
+import { type ApiKeyScope, type SystemRole } from "@langfuse/shared/src/db";
 import * as apiKeyRepository from "@langfuse/shared/src/server/auth/apiKeys";
 import {
   ApiKeyId,
@@ -20,7 +20,7 @@ import {
   type OrganizationAction,
 } from "@langfuse/shared/rbac";
 
-import { apiKeyRolesOfferedForScope } from "@/src/features/apiKey/fns/apiKeyRolesOfferedForScope";
+import { apiKeyRolesOfferedForScope } from "@/src/features/apiKeys/fns/apiKeyRolesOfferedForScope";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { type Principal } from "@/src/features/auth/policy/types";
 import { type ServerContext } from "@/src/features/context/server";
@@ -33,54 +33,33 @@ const adminApiNotEntitled =
   "Unauthorized, user does not have access to entitlement: admin-api";
 const orgOwnershipAction: OrganizationAction = "organization:manageOwnership";
 
-const settings = {
-  name: StringNoHTML,
-  expiresAt: z
-    .date()
-    .nullable()
-    .refine((date) => date === null || date.getTime() > Date.now(), {
-      message: "Expiration date must be in the future",
+/** CreateApiKeyInputSchema names the project, organization, or user a new api key belongs to, its role, and its settings */
+export const CreateApiKeyInputSchema = z
+  .discriminatedUnion("scope", [
+    z.object({ scope: z.literal("PROJECT"), projectId: z.string() }),
+    z.object({ scope: z.literal("ORGANIZATION"), orgId: z.string() }),
+    z.object({
+      scope: z.literal("USER"),
+      orgId: z.string(),
+      userId: z.string(),
     }),
-};
-
-const projectRole = z.enum(apiKeyRolesOfferedForScope("project"));
-const organizationRole = z.enum(apiKeyRolesOfferedForScope("organization"));
-
-const projectOwner = z.object({
-  scope: z.literal("PROJECT"),
-  orgId: z.string(),
-  projectId: z.string(),
-});
-const organizationOwner = z.object({
-  scope: z.literal("ORGANIZATION"),
-  orgId: z.string(),
-});
-const userOwner = z.object({
-  scope: z.literal("USER"),
-  orgId: z.string(),
-  userId: z.string(),
-});
-
-/** CreateApiKeySchema names the project, organization, or user a new api key belongs to, its role, and its settings */
-export const CreateApiKeySchema = z.discriminatedUnion("scope", [
-  projectOwner.extend({ role: projectRole, ...settings }),
-  organizationOwner.extend({ role: organizationRole, ...settings }),
-  userOwner.extend({ role: organizationRole, ...settings }),
-]);
-
-/** CreateApiKeyInputSchema widens CreateApiKeySchema with the legacy roles, optional settings, and predefined keys the public REST routes send */
-const CreateApiKeyInputSchema = z
-  .discriminatedUnion("scope", [projectOwner, organizationOwner, userOwner])
+  ])
   .and(
     z.object({
-      name: z.string().optional(),
-      expiresAt: z.date().nullish(),
+      name: StringNoHTML.optional(),
       role: z.enum(getSystemRoles({ principal: "apiKey" })),
-      predefinedKeys: z
-        .object({ publicKey: z.string(), secretKey: z.string() })
-        .optional(),
+      expiresAt: z
+        .date()
+        .nullish()
+        .refine((date) => date == null || date.getTime() > Date.now(), {
+          message: "Expiration date must be in the future",
+        }),
     }),
-  );
+  )
+  .refine((input) => isOfferedRole(input.scope, input.role), {
+    message: "Role is not offered for this API key scope",
+    path: ["role"],
+  });
 
 /** createApiKey creates one api key of the project, organization, or user it claims, once the caller may, and audits it as the caller */
 export async function createApiKey({
@@ -88,14 +67,16 @@ export async function createApiKey({
   input,
 }: {
   ctx: ServerContext;
-  input: CreateApiKeyInput;
+  input: CreateApiKeyInput & { predefinedKeys?: PredefinedKeys };
 }) {
   assertRoleOfferedForScope(input);
-  authorizeCreate(ctx, input);
-  assertCanGrantOwnership(ctx, input);
+  assertCreateAccess(ctx, input);
   return withTransaction(ctx, async (txCtx, tx) => {
+    const orgId = await getOrgId(txCtx, input);
+    if (hasManageOwner(input.role))
+      assertAccess({ ctx: txCtx, action: orgOwnershipAction, orgId });
     const created = await apiKeyRepository.createApiKey(tx, {
-      tenant: OrganizationId(input.orgId),
+      tenant: OrganizationId(orgId),
       scope: toScopeId(input),
       role: SystemRoleId(input.role),
       createdBy: toCreatorId(txCtx.principal),
@@ -110,7 +91,7 @@ export async function createApiKey({
         resourceId: created.id,
         action: "create",
         after: { role: input.role, expiresAt: input.expiresAt ?? null },
-        orgId: input.orgId,
+        orgId,
         projectId: projectIdOf(input),
       },
     });
@@ -118,35 +99,26 @@ export async function createApiKey({
   });
 }
 
+/** isOfferedRole reports whether the settings page offers the role for an api key of the scope */
+function isOfferedRole(scope: ApiKeyScope, role: SystemRole): boolean {
+  const owner = scope.toLowerCase() as Lowercase<ApiKeyScope>;
+  return apiKeyRolesOfferedForScope(owner).includes(role);
+}
+
 /** assertRoleOfferedForScope throws a 400 for a role an api key of the input's scope cannot hold */
 function assertRoleOfferedForScope(input: CreateApiKeyInput) {
-  if (rolesForScope(input.scope).includes(input.role)) return;
+  const owner = input.scope.toLowerCase() as Lowercase<typeof input.scope>;
+  const roles = getSystemRoles({ owner, principal: "apiKey" });
+  if (roles.includes(input.role)) return;
   throw new InvalidRequestError(
-    `Role ${input.role} cannot be assigned to a ${input.scope.toLowerCase()} API key`,
+    `Role ${input.role} cannot be assigned to a ${owner} API key`,
   );
 }
 
-/** rolesForScope lists the roles an api key of a scope can be created with */
-function rolesForScope(scope: CreateApiKeyInput["scope"]): SystemRole[] {
-  switch (scope) {
-    case "PROJECT":
-      return getSystemRoles({ owner: "project", principal: "apiKey" });
-    case "ORGANIZATION":
-      return getSystemRoles({ owner: "organization", principal: "apiKey" });
-    case "USER":
-      return getSystemRoles({
-        owner: "organization",
-        principal: "apiKey",
-        legacy: false,
-      });
-  }
-}
-
-/** authorizeCreate throws a 401, 403, or 404 unless the caller may create the key */
-function authorizeCreate(ctx: ServerContext, input: CreateApiKeyInput) {
+/** assertCreateAccess throws a 401 or 403 unless the caller may create the key */
+function assertCreateAccess(ctx: ServerContext, input: CreateApiKeyInput) {
   switch (input.scope) {
     case "PROJECT":
-      assertProjectInOrg(ctx.principal, input);
       return assertAccess({
         ctx,
         action: "apiKeys:CUD",
@@ -164,31 +136,28 @@ function authorizeCreate(ctx: ServerContext, input: CreateApiKeyInput) {
   }
 }
 
-/** assertCanGrantOwnership requires organization:manageOwnership before granting a role that holds it */
-function assertCanGrantOwnership(ctx: ServerContext, input: CreateApiKeyInput) {
-  if (!grantsOrgOwnership(input.role)) return;
-  assertAccess({ ctx, action: orgOwnershipAction, orgId: input.orgId });
+/** getOrgId is the organization a new key belongs to, read from the project row for a project key */
+async function getOrgId(
+  ctx: ServerContext,
+  input: CreateApiKeyInput,
+): Promise<string> {
+  if (input.scope !== "PROJECT") return input.orgId;
+  const project = await ctx.prisma.project.findFirst({
+    where: { id: input.projectId, deletedAt: null },
+    select: { orgId: true },
+  });
+  if (!project) throw new LangfuseNotFoundError("Project not found");
+  return project.orgId;
 }
 
-/** grantsOrgOwnership reports whether a role's catalog policies allow organization:manageOwnership */
-function grantsOrgOwnership(role: SystemRole): boolean {
+/** hasManageOwner reports whether a role's catalog policies allow organization:manageOwnership */
+function hasManageOwner(role: SystemRole): boolean {
   return systemRoleAccessRights[role].policies.some(
     (policy) =>
       policy.resourceKind === "organization" &&
       policy.effect === "ALLOW" &&
       (policy.actions as readonly string[]).includes(orgOwnershipAction),
   );
-}
-
-/** assertProjectInOrg throws a 404 unless the project belongs to the claimed organization; admins reach every project */
-function assertProjectInOrg(
-  principal: Principal,
-  { orgId, projectId }: Extract<CreateApiKeyInput, { scope: "PROJECT" }>,
-) {
-  if (principal.kind === "admin") return;
-  const org = principal.organizations.find((org) => org.orgId === orgId);
-  if (org?.projectIds.includes(projectId)) return;
-  throw new LangfuseNotFoundError("Project not found");
 }
 
 /** assertAdminApiEntitlement throws a 403 unless the organization's plan includes organization-scoped keys */
@@ -210,15 +179,16 @@ function assertOwnUserKey(
     action: "organizationSettings:read",
     orgId: input.orgId,
   });
-  if (principalUserId(ctx.principal) === input.userId) return;
+  if (isUser(ctx, input.userId)) return;
   throw new ForbiddenError(userKeyOwnerOnly);
 }
 
-/** principalUserId is the user a signed-in or ephemeral principal acts as */
-function principalUserId(principal: Principal): string | undefined {
-  if (principal.kind === "user") return principal.user.id;
-  if (principal.kind === "ephemeral") return principal.userId;
-  return undefined;
+/** isUser reports whether a signed-in or ephemeral principal acts as the user */
+function isUser(ctx: ServerContext, userId: string): boolean {
+  const { principal } = ctx;
+  if (principal.kind === "user") return principal.user.id === userId;
+  if (principal.kind === "ephemeral") return principal.userId === userId;
+  return false;
 }
 
 /** toScopeId maps the input's scope to the repository's scope id */
@@ -247,5 +217,10 @@ function projectIdOf(input: CreateApiKeyInput): string | undefined {
   return undefined;
 }
 
-/** CreateApiKeyInput names the resource a new api key belongs to and its settings, as tRPC and the public REST routes send them */
+/** CreateApiKeyInput names the resource a new api key belongs to, its role, and its settings */
 export type CreateApiKeyInput = z.infer<typeof CreateApiKeyInputSchema>;
+
+/** PredefinedKeys is the key pair the public REST routes may supply instead of generating one */
+type PredefinedKeys = Parameters<
+  typeof apiKeyRepository.createApiKey
+>[1]["predefinedKeys"];
