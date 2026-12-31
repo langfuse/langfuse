@@ -644,7 +644,7 @@ export function SampleObservationSelectorBase(
         className={
           showTraceDetail
             ? "bg-card flex shrink-0 flex-col gap-2 rounded-lg border px-2.5 py-2"
-            : "flex flex-col gap-2"
+            : "relative z-10 flex flex-col gap-2"
         }
       >
         {showTraceDetail ? null : (
@@ -772,7 +772,7 @@ export function SampleObservationSelectorBase(
           />
           <div
             ref={reconcileSelection}
-            className="flex h-64 min-h-0 flex-col overflow-hidden rounded-md border"
+            className="isolate flex h-64 min-h-0 flex-col overflow-hidden rounded-md border"
           >
             <DataTable
               tableName={tableName}
