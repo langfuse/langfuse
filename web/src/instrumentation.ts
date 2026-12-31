@@ -12,6 +12,16 @@ export async function register() {
   // Enforce LANGFUSE_REQUIRE_FIPS before any init script connects, also on
   // secondary replicas that skip init and when entrypoint.sh is overridden.
   if (isNodeRuntime) {
+    // Register bundled IBM Plex Sans TTF faces with fontconfig before any
+    // request can trigger sharp/librsvg font initialization.
+    try {
+      const { configureBundledFontconfig } =
+        await import("./features/reports/server/fns/configureBundledFontconfig");
+      configureBundledFontconfig();
+    } catch (error) {
+      console.warn("Failed to configure bundled report fontconfig:", error);
+    }
+
     const { assertFipsMode } =
       await import("@langfuse/shared/src/server/ee/fips");
     try {

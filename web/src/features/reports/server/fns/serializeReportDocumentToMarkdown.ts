@@ -18,6 +18,7 @@ import {
 } from "../../schema";
 import { getReportProperties } from "../../fns/getReportProperties";
 import { isLiveTableProps } from "../../fns/isLiveTableProps";
+import { formatReportUtcRange } from "./formatReportUtcRange";
 import { renderReportChartSvg } from "./renderReportChartSvg";
 
 type InboxPropertyDisplay = z.output<typeof InboxPropertyDisplaySchema>;
@@ -391,18 +392,6 @@ function serializeTextBlockNode(
   return serializeInlineNode(node, links);
 }
 
-function formatUtcRange(timeRange: {
-  fromTimestamp: string;
-  toTimestamp: string;
-}): string {
-  const formatPart = (iso: string) => {
-    const date = new Date(iso);
-    if (Number.isNaN(date.getTime())) return iso;
-    return `${date.toISOString().slice(0, 16).replace("T", " ")} UTC`;
-  };
-  return `${formatPart(timeRange.fromTimestamp)} – ${formatPart(timeRange.toTimestamp)}`;
-}
-
 function formatChartValue(
   value: number | null,
   unit: string | undefined,
@@ -643,7 +632,7 @@ function serializeChartBlock(
 ): string {
   const title = block.props.config.title?.trim() || "Chart";
   const heading = `### ${escapeMarkdownSingleLine(title)}`;
-  const rangeLine = `_${formatUtcRange(block.props.timeRange)}_`;
+  const rangeLine = `_${formatReportUtcRange(block.props.timeRange)}_`;
   const resolved = context.resolvedBlocks[block.id];
 
   if (!resolved || resolved.kind !== "chart") {

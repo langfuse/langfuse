@@ -15,6 +15,7 @@ import { RateLimitService } from "@/src/features/public-api/server/RateLimitServ
 import { withMiddlewares } from "@/src/features/public-api/server/withMiddlewares";
 import { hasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { buildReportMarkdownExport } from "@/src/features/reports/server/fns/buildReportMarkdownExport";
+import { buildReportPdfExport } from "@/src/features/reports/server/fns/buildReportPdfExport";
 import {
   ReportDocumentIdSchema,
   ReportVersionSchema,
@@ -31,7 +32,7 @@ export const config = {
 const ExportQuerySchema = z.object({
   reportId: ReportDocumentIdSchema,
   projectId: z.string().min(1),
-  format: z.enum(["markdown"]).default("markdown"),
+  format: z.enum(["markdown", "pdf"]).default("markdown"),
   mode: z.enum(["download", "copy"]).default("download"),
   revision: z
     .string()
@@ -123,6 +124,10 @@ export default withMiddlewares({
     const { reportId, projectId, format, mode, revision, documentId } =
       parsed.data;
 
+    if (format === "pdf" && mode === "copy") {
+      throw new InvalidRequestError("PDF export only supports download mode.");
+    }
+
     if (
       !isReportsEnabled(session) ||
       !hasProjectAccess({ session, projectId, scope: "reports:read" })
@@ -203,7 +208,13 @@ export default withMiddlewares({
         });
       }
 
-      return buildReportMarkdownExport({ snapshot, mode });
+      if (format === "markdown") {
+        return buildReportMarkdownExport({ snapshot, mode });
+      }
+      if (format === "pdf") {
+        return buildReportPdfExport({ snapshot });
+      }
+      return assertUnreachable(format);
     });
 
     res.setHeader("Cache-Control", "private, no-store");
@@ -221,6 +232,12 @@ export default withMiddlewares({
         setAttachmentDisposition(res, artifact.filename);
       }
       return res.status(200).send(artifact.markdown);
+    }
+
+    if (artifact.kind === "pdf") {
+      res.setHeader("Content-Type", "application/pdf");
+      setAttachmentDisposition(res, artifact.filename);
+      return res.status(200).send(artifact.bytes);
     }
 
     return assertUnreachable(artifact);
