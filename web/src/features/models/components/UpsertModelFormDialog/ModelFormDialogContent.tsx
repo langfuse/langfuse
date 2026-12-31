@@ -28,6 +28,7 @@ import {
   buildFormValues,
   type ModelFormSource,
 } from "@/src/features/models/fns/buildFormValues";
+import { isGeneratedMatchPattern } from "@/src/features/models/fns/isGeneratedMatchPattern";
 import { matchPatternFor } from "@/src/features/models/fns/matchPatternFor";
 import {
   type FormUpsertModel,
@@ -183,7 +184,7 @@ export function ModelFormDialogContent({
                           const pattern = form.getValues("matchPattern");
                           if (
                             !pattern ||
-                            pattern === matchPatternFor(previousName)
+                            isGeneratedMatchPattern(pattern, previousName)
                           ) {
                             form.setValue(
                               "matchPattern",
