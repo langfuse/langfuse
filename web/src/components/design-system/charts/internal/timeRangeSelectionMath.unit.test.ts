@@ -148,4 +148,21 @@ describe("time range selection", () => {
       ),
     ).toBe("Jul 1, 3:04 PM – Jul 3, 9:12 AM");
   });
+
+  it("shows both years when a selection crosses a local year boundary", () => {
+    expect(
+      formatSelectionLabel(
+        Date.UTC(2026, 6, 1, 15, 4),
+        Date.UTC(2025, 6, 1, 15, 4),
+        "UTC",
+      ),
+    ).toBe("Jul 1, 2025, 3:04 PM – Jul 1, 2026, 3:04 PM");
+    expect(
+      formatSelectionLabel(
+        Date.UTC(2025, 0, 1, 7, 30),
+        Date.UTC(2025, 0, 1, 8, 30),
+        "America/Los_Angeles",
+      ),
+    ).toBe("Dec 31, 2024, 11:30 PM – Jan 1, 2025, 12:30 AM");
+  });
 });

@@ -21,16 +21,17 @@ export function TimeRangeSelectionBand({
   const left = Math.min(x0, x1);
   const width = Math.max(1, Math.abs(x1 - x0));
   const label = formatSelectionLabel(selection.startMs, selection.endMs);
-  const labelWidth = Math.min(
-    plot.width - 8,
-    Math.ceil(label.length * 6.4 + 16),
-  );
-  const labelHeight = 22;
+  const fullWidth = Math.ceil(label.length * 6.4 + 16);
+  const labelWidth = Math.min(plot.width - 8, fullWidth);
+  const [firstLine, secondLine] =
+    labelWidth < fullWidth ? label.split(" – ") : [label];
+  const labelHeight = secondLine ? 36 : 22;
   const labelX = Math.min(
     plot.left + plot.width - labelWidth - 4,
     Math.max(plot.left + 4, left + width / 2 - labelWidth / 2),
   );
   const labelY = plot.top + 6;
+  const labelCenterX = labelX + labelWidth / 2;
   return (
     <g pointerEvents="none" data-time-range-selection="">
       <rect
@@ -69,14 +70,19 @@ export function TimeRangeSelectionBand({
         stroke="hsl(var(--border))"
       />
       <text
-        x={labelX + labelWidth / 2}
-        y={labelY + labelHeight / 2 + 0.5}
+        x={labelCenterX}
+        y={labelY + 11.5}
         textAnchor="middle"
         dominantBaseline="middle"
         fill="hsl(var(--muted-foreground))"
         fontSize={11}
       >
-        {label}
+        {firstLine}
+        {secondLine && (
+          <tspan x={labelCenterX} dy={14}>
+            {` – ${secondLine}`}
+          </tspan>
+        )}
       </text>
     </g>
   );
