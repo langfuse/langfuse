@@ -452,18 +452,20 @@ scanner, ecosystem, severity, or unparsed package metadata.
      titles may not name the crate, so read each hit's `<crate-dir>/Cargo.lock`
      diff. Either kind of hit covers the crate when it moves the crate to the
      target version or higher.
-4. Walk the packages in input order: npm Dependabot alerts, then Rust
-   Dependabot alerts, then eligible Code Scanning alerts. Select the first package that is not already upgraded by an open PR
-   and has not been attempted in this run.
-5. Choose the lowest released version that fixes every alert in the group across
-   both feeds, staying in the installed major line when a fixed version exists
-   there. Do not upgrade to latest unless it is the lowest common fix. If no
-   patched version exists or the fix requires a major migration, mark the
-   package as attempted and continue with the next eligible package.
-6. Snyk rescans only after the next push to `main`, so a code-scanning alert can
-   outlive its fix. If `pnpm why -r <package>` on clean `origin/main` already
-   shows only versions at or above the required fix, the alert is stale: mark
-   the package as attempted without a PR and continue.
+4. Walk npm Dependabot alerts first, then Rust Dependabot alerts, then eligible
+   Code Scanning alerts. Skip groups already upgraded by an open PR or attempted
+   in this run. Only count alerts the PR diff addresses.
+5. For npm, compare the versions from `pnpm why -r <package>` on clean
+   `origin/main` with each advisory's affected ranges. Exclude individual
+   findings already fixed on main. Snyk can lag until the next push.
+6. Choose a released target across both feeds. If none qualifies, mark the
+   group as attempted and continue.
+   - For npm, stay within the installed major. Pick the version that fixes
+     the most remaining alerts, breaking ties with the lowest version.
+     Proceed if it fixes at least one alert, even when others require a
+     major upgrade or have no patch.
+   - For Rust, choose the lowest version that fixes every alert in the group
+     without a major migration.
 7. Run the upgrade loop for the selected dependency (the Rust upgrade loop for
    a Rust group), then repeat selection from
    step 4. Stop after requesting 10 PRs or when no eligible package remains.
@@ -474,8 +476,8 @@ scanner, ecosystem, severity, or unparsed package metadata.
 ## Upgrade loop
 
 1. Read `.agents/skills/pnpm-upgrade-package/SKILL.md` completely and follow it.
-2. For each selected dependency, start from clean `origin/main`. Resolve the
-   current version and common fixed target, then create branch
+2. For each selected dependency, start from clean `origin/main`. Identify
+   which alerts the selected target fixes, then create branch
    `deps/security-<dependency-slug>-<target-version>-${{ github.run_id }}`.
 3. Follow `pnpm-upgrade-package`. The workflow supplies the package and target,
    so do not ask for them. As the first upgrade command, run exactly once:
@@ -483,10 +485,15 @@ scanner, ecosystem, severity, or unparsed package metadata.
    Always allow the skill to add required `minimumReleaseAgeExclude` entries
    for the selected package and its exact required companions; this workflow
    pre-approves them, so do not ask. Keep the additions minimal. Never keep
-   unrelated churn.
+   unrelated churn. An existing parent-scoped override may advance within
+   its already installed major. Keep its scope unchanged and follow the
+   skill's parent-major rule for new overrides.
 4. Require all of these checks to pass:
    - `pnpm install --frozen-lockfile --ignore-scripts`
-   - `pnpm why -r <dependency>` proves only safe versions remain
+   - `pnpm why -r <dependency>` confirms the target is installed and no
+     installed version remains affected by any alert claimed as fixed.
+     The upgrade must fix at least one open alert without introducing a
+     new vulnerability.
    - `pnpm dedupe --check --ignore-scripts`
    - `git diff --check`
    - the diff contains only allowed dependency files and only changes needed
@@ -607,6 +614,9 @@ Use the same PR body for live and staged runs, including:
   versions and direct/transitive status, including the parent when transitive.
 - Every covered Dependabot alert/GHSA and Code Scanning alert URL/tool/rule,
   with CVE and image when available.
+- For partial npm fixes, list remaining alerts separately with each URL,
+  the reason it remains open, and the required version if known. Never use
+  closing keywords for these alerts.
 - Exact verification summaries and any pending image build/rescan. Never claim
   a check passed without output.
 - `https://github.com/langfuse/langfuse/actions/runs/${{ github.run_id }}`.
@@ -615,6 +625,9 @@ Call `create_pull_request` once per repair. Its generic stop instruction means
 do not modify or republish that branch; continue the loop with a fresh branch.
 
 ## Finish the run
+
+In the run summary, identify unresolved npm alerts even when the group
+was skipped or a PR fixes only some of them. Give the blocker and next step.
 
 Call `report_incomplete` exactly once if any selected repair
 failed because a required tool, network request, command, or source verification
