@@ -33,6 +33,13 @@ describe("buildDataWindowPermalink", () => {
     expect(link("observations")).toBeUndefined();
   });
 
+  it("keeps the base path when NEXTAUTH_URL ends in /api/auth", () => {
+    envMock.env.NEXTAUTH_URL = "https://example.com/langfuse/api/auth";
+    expect(link("observations")).toMatch(
+      /^https:\/\/example\.com\/langfuse\/project\/proj_01\/observations\?/,
+    );
+  });
+
   it("links an observations monitor to the observations table with its filters and all environments", () => {
     envMock.env.NEXTAUTH_URL = "https://cloud.langfuse.com";
     const filters: FilterState = [

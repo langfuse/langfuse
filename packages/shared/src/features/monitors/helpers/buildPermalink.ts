@@ -1,4 +1,5 @@
 import { env } from "../../../env";
+import { getProductBaseUrl } from "../../../server/utils/baseUrl";
 
 /** buildPermalink composes the absolute Langfuse URL for a monitor, or undefined when NEXTAUTH_URL is unset. */
 export function buildPermalink(
@@ -6,6 +7,5 @@ export function buildPermalink(
   monitorId: string,
 ): string | undefined {
   if (!env.NEXTAUTH_URL) return undefined;
-  const base = env.NEXTAUTH_URL.replace(/\/$/, "");
-  return `${base}/project/${projectId}/alerts/${monitorId}`;
+  return `${getProductBaseUrl().href}project/${projectId}/alerts/${monitorId}`;
 }
