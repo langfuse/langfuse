@@ -279,11 +279,12 @@ export function prepareTimeAxis(
 
   const count = timestamps.length;
   const bucketMs = inferBucketMs(timestamps);
+  const subDay = bucketMs > 0 && bucketMs < DAY;
   const minTs = Math.min(...timestamps);
   const maxTs = Math.max(...timestamps);
   const span = count >= 2 ? maxTs - minTs : 0;
   const mode: AxisMode =
-    span > 0 && span <= TIME_SCALE_MAX
+    subDay && span > 0 && span <= TIME_SCALE_MAX
       ? "time"
       : span >= MONTH_SCALE_MIN
         ? "month"
@@ -304,14 +305,12 @@ export function prepareTimeAxis(
   }
 
   const subHour = bucketMs > 0 && bucketMs < HOUR;
-  const subDay = bucketMs > 0 && bucketMs < DAY;
 
   // Buckets of a day or more are UTC-aligned, so their date/month labels use
   // UTC: a UTC-midnight bucket is not formatted as the previous local evening.
   // Sub-day buckets are instants and stay in the browser timezone, whether the
   // tick shows a time or the date above it.
-  const calendarTimeZone =
-    !options.utcLabels && (mode === "time" || subDay) ? undefined : "UTC";
+  const calendarTimeZone = !options.utcLabels && subDay ? undefined : "UTC";
 
   // Date ticks normally omit the year (one unit per scale), but show it when the
   // range straddles a year boundary so "Dec 29 → Jan 5" stays unambiguous. The
