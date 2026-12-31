@@ -113,7 +113,10 @@ async function resolveEvalSpans(props: EvalStreamProps) {
     filter: props.filter ?? [],
   });
   const { query, params } = orderBehind(queryBuilder, props.after)
-    .selectRaw("e.span_id AS id", "toString(e.start_time) AS start_time")
+    .selectRaw(
+      "e.span_id AS id",
+      "toString(toTimeZone(e.start_time, 'UTC')) AS start_time",
+    )
     .buildWithParams();
 
   return queryClickhouse<{ id: string; start_time: string }>({
@@ -134,7 +137,7 @@ function orderBehind(
   if (after) {
     // The plain start_time bound lets ClickHouse prune parts; the OR breaks ties.
     queryBuilder.whereRaw(
-      "e.start_time <= {afterStartTime: DateTime64(6)} AND (e.start_time < {afterStartTime: DateTime64(6)} OR e.span_id < {afterSpanId: String})",
+      "e.start_time <= {afterStartTime: DateTime64(6, 'UTC')} AND (e.start_time < {afterStartTime: DateTime64(6, 'UTC')} OR e.span_id < {afterSpanId: String})",
       { afterStartTime: after.startTime, afterSpanId: after.spanId },
     );
   }
@@ -171,7 +174,7 @@ function streamEvalPage(
   });
   if (spanPage) {
     queryBuilder.whereRaw(
-      "e.span_id IN {spanIds: Array(String)} AND e.start_time >= {pageStartTimeFrom: DateTime64(6)} AND e.start_time <= {pageStartTimeTo: DateTime64(6)}",
+      "e.span_id IN {spanIds: Array(String)} AND e.start_time >= {pageStartTimeFrom: DateTime64(6, 'UTC')} AND e.start_time <= {pageStartTimeTo: DateTime64(6, 'UTC')}",
       {
         spanIds: spanPage.ids,
         pageStartTimeFrom: spanPage.startTimeFrom,
@@ -183,7 +186,7 @@ function streamEvalPage(
     .selectFieldSet("eval")
     .selectIO(false)
     .selectFieldSet("metadata")
-    .selectRaw("toString(e.start_time) AS cursor_start_time")
+    .selectRaw("toString(toTimeZone(e.start_time, 'UTC')) AS cursor_start_time")
     .buildWithParams();
 
   type EvalEventRow = {
