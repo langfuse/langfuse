@@ -1095,4 +1095,53 @@ mod tests {
         assert!(normalized.metadata.is_empty());
         assert!(normalized.tools.tool_definitions.contains_key("weather"));
     }
+
+    #[test]
+    fn extracts_otel_genai_parts_tool_calls_and_skips_tool_call_responses() {
+        let output = json!([
+            {
+                "role": "assistant",
+                "parts": [
+                    { "type": "text", "content": "Checking weather." },
+                    {
+                        "type": "tool_call",
+                        "id": "call_1",
+                        "name": "get_weather",
+                        "arguments": { "city": "Amsterdam" }
+                    },
+                    {
+                        "type": "tool_call",
+                        "id": "call_2",
+                        "name": "get_time",
+                        "arguments": "{\"tz\":\"CET\"}"
+                    }
+                ],
+                "finish_reason": "tool_call"
+            },
+            {
+                "role": "tool",
+                "parts": [
+                    {
+                        "type": "tool_call_response",
+                        "id": "call_1",
+                        "response": { "temp": 18 }
+                    }
+                ]
+            }
+        ]);
+        let tools = normalize(None, Some(output), json!({})).tools;
+        assert_eq!(tools.tool_call_names, ["get_weather", "get_time"]);
+        let calls: Vec<_> = tools
+            .tool_calls
+            .iter()
+            .map(|call| Value::parse(call).unwrap())
+            .collect();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0]["id"], json!("call_1"));
+        assert_eq!(calls[0]["type"], json!("tool_call"));
+        assert_eq!(calls[0]["arguments"], json!(r#"{"city":"Amsterdam"}"#));
+        assert_eq!(calls[1]["id"], json!("call_2"));
+        assert_eq!(calls[1]["type"], json!("tool_call"));
+        assert_eq!(calls[1]["arguments"], json!(r#"{"tz":"CET"}"#));
+    }
 }

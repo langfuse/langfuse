@@ -165,9 +165,15 @@ impl<'a> ToolColumns<'a> {
             return Err(PropertyKeyTypeError);
         }
         if is_tool_call_like(object)
-            && !["role", "content", "tool_calls", "additional_kwargs"]
-                .iter()
-                .any(|key| object.contains_key(*key))
+            && ![
+                "role",
+                "content",
+                "parts",
+                "tool_calls",
+                "additional_kwargs",
+            ]
+            .iter()
+            .any(|key| object.contains_key(*key))
         {
             return self.call(value, false);
         }
@@ -196,21 +202,22 @@ impl<'a> ToolColumns<'a> {
                 }
             }
         }
-        for part in object
-            .get("content")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-        {
-            match part.get("type").and_then(Value::as_str) {
-                Some("tool_use") => self.call(part, true)?,
-                Some("tool-call") => self.call(part, false)?,
-                _ => {}
-            }
-        }
+        self.part_array(object.get("content"))?;
+        self.part_array(object.get("parts"))?;
         if top_level {
             if let Some(kwargs) = object.get("additional_kwargs").and_then(Value::as_object) {
                 self.call_array(kwargs, &["tool_calls"])?;
+            }
+        }
+        Ok(())
+    }
+
+    fn part_array(&mut self, value: Option<&Value>) -> Result<(), PropertyKeyTypeError> {
+        for part in value.and_then(Value::as_array).into_iter().flatten() {
+            match part.get("type").and_then(Value::as_str) {
+                Some("tool_use") => self.call(part, true)?,
+                Some("tool-call" | "tool_call") => self.call(part, false)?,
+                _ => {}
             }
         }
         Ok(())
@@ -359,7 +366,7 @@ fn first<'a>(object: &'a JsonObject, keys: &[&str]) -> Option<&'a Value> {
 
 fn is_tool_call_like(object: &JsonObject) -> bool {
     let kind = object.get("type").and_then(Value::as_str);
-    if kind == Some("tool-result") {
+    if matches!(kind, Some("tool-result" | "tool_call_response")) {
         return false;
     }
     let has = |key| object.contains_key(key);
@@ -379,7 +386,7 @@ fn is_tool_call_like(object: &JsonObject) -> bool {
                 || has("index")
                 || matches!(
                     kind,
-                    Some("function" | "function_call" | "tool-call" | "tool_use")
+                    Some("function" | "function_call" | "tool-call" | "tool_call" | "tool_use")
                 )))
 }
 
