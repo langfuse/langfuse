@@ -1,0 +1,72 @@
+diff --git a/lib/index.es.js b/lib/index.es.js
+index aae9799c1a8798d5899ffed6deda4c98b7007b48..7d48bbcd34125712d78953a797cbbdd9f6aa72a8 100644
+--- a/lib/index.es.js
++++ b/lib/index.es.js
+@@ -1403,8 +1403,8 @@ const URL$1 = Url.URL || whatwgUrl.URL;
+ const PassThrough$1 = Stream.PassThrough;
+ 
+ const isDomainOrSubdomain = function isDomainOrSubdomain(destination, original) {
+-	const orig = new URL$1(original).hostname;
+-	const dest = new URL$1(destination).hostname;
++	const orig = new URL$1(original).host;
++	const dest = new URL$1(destination).host;
+ 
+ 	return orig === dest || orig[orig.length - dest.length - 1] === '.' && orig.endsWith(dest);
+ };
+@@ -1551,7 +1551,7 @@ function fetch(url, opts) {
+ 					// do not throw when options.redirect == manual
+ 					// let the user extract the errorneous redirect URL
+ 					if (request.redirect !== 'manual') {
+-						reject(new FetchError(`uri requested responds with an invalid redirect URL: ${location}`, 'invalid-redirect'));
++						reject(new FetchError('Invalid redirect URL', 'invalid-redirect'));
+ 						finalize();
+ 						return;
+ 					}
+diff --git a/lib/index.js b/lib/index.js
+index 567ff5da58e83683bec0ea9e86221041ddf9435f..ce9791d63f66ae13c9ff29a0dc7ce35f0914bce5 100644
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -1407,8 +1407,8 @@ const URL$1 = Url.URL || whatwgUrl.URL;
+ const PassThrough$1 = Stream.PassThrough;
+ 
+ const isDomainOrSubdomain = function isDomainOrSubdomain(destination, original) {
+-	const orig = new URL$1(original).hostname;
+-	const dest = new URL$1(destination).hostname;
++	const orig = new URL$1(original).host;
++	const dest = new URL$1(destination).host;
+ 
+ 	return orig === dest || orig[orig.length - dest.length - 1] === '.' && orig.endsWith(dest);
+ };
+@@ -1555,7 +1555,7 @@ function fetch(url, opts) {
+ 					// do not throw when options.redirect == manual
+ 					// let the user extract the errorneous redirect URL
+ 					if (request.redirect !== 'manual') {
+-						reject(new FetchError(`uri requested responds with an invalid redirect URL: ${location}`, 'invalid-redirect'));
++						reject(new FetchError('Invalid redirect URL', 'invalid-redirect'));
+ 						finalize();
+ 						return;
+ 					}
+diff --git a/lib/index.mjs b/lib/index.mjs
+index 2863dd9c318754a77c6bfb57ec5e7db8759abd8b..4895350c3899865110d6c10a0905b74c80d1ad83 100644
+--- a/lib/index.mjs
++++ b/lib/index.mjs
+@@ -1401,8 +1401,8 @@ const URL$1 = Url.URL || whatwgUrl.URL;
+ const PassThrough$1 = Stream.PassThrough;
+ 
+ const isDomainOrSubdomain = function isDomainOrSubdomain(destination, original) {
+-	const orig = new URL$1(original).hostname;
+-	const dest = new URL$1(destination).hostname;
++	const orig = new URL$1(original).host;
++	const dest = new URL$1(destination).host;
+ 
+ 	return orig === dest || orig[orig.length - dest.length - 1] === '.' && orig.endsWith(dest);
+ };
+@@ -1549,7 +1549,7 @@ function fetch(url, opts) {
+ 					// do not throw when options.redirect == manual
+ 					// let the user extract the errorneous redirect URL
+ 					if (request.redirect !== 'manual') {
+-						reject(new FetchError(`uri requested responds with an invalid redirect URL: ${location}`, 'invalid-redirect'));
++						reject(new FetchError('Invalid redirect URL', 'invalid-redirect'));
+ 						finalize();
+ 						return;
+ 					}
