@@ -1004,6 +1004,37 @@ mod tests {
     }
 
     #[test]
+    fn reads_openai_responses_custom_tool_calls() {
+        let normalized = normalize(
+            None,
+            Some(json!({
+                "object": "response",
+                "output": [{
+                    "id": "ctc_1",
+                    "type": "custom_tool_call",
+                    "status": "completed",
+                    "call_id": "call_1",
+                    "name": "apply_patch",
+                    "input": "*** Begin Patch\n*** Add File: hello.txt\n+hi\n*** End Patch"
+                }]
+            })),
+            json!({}),
+        );
+
+        assert_eq!(normalized.tools.tool_call_names, ["apply_patch"]);
+        assert_eq!(normalized.tools.tool_calls.len(), 1);
+        assert_eq!(
+            Value::parse(&normalized.tools.tool_calls[0]).unwrap(),
+            json!({
+                "id": "call_1",
+                "arguments": "*** Begin Patch\n*** Add File: hello.txt\n+hi\n*** End Patch",
+                "type": "custom_tool_call",
+                "index": 0
+            })
+        );
+    }
+
+    #[test]
     fn reads_response_tools_when_input_has_no_definitions() {
         let normalized = normalize(
             None,

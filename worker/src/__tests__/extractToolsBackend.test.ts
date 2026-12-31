@@ -1329,6 +1329,37 @@ describe("extractToolsFromObservation", () => {
         arguments: JSON.stringify({ city: "Berlin", units: ["celsius"] }),
       });
     });
+
+    it("indexes OpenAI Responses custom tool calls", () => {
+      const result = normalizeToolsForObservation(
+        { input: [{ role: "user", content: "Add hello.txt" }] },
+        {
+          object: "response",
+          output: [
+            {
+              id: "ctc_1",
+              type: "custom_tool_call",
+              status: "completed",
+              call_id: "call_1",
+              name: "apply_patch",
+              input:
+                "*** Begin Patch\n*** Add File: hello.txt\n+hi\n*** End Patch",
+            },
+          ],
+        },
+        undefined,
+      );
+
+      expect(result.toolCallNames).toEqual(["apply_patch"]);
+      expect(result.toolCalls).toHaveLength(1);
+      expect(JSON.parse(result.toolCalls[0])).toEqual({
+        id: "call_1",
+        arguments:
+          "*** Begin Patch\n*** Add File: hello.txt\n+hi\n*** End Patch",
+        type: "custom_tool_call",
+        index: 0,
+      });
+    });
   });
 
   describe("Transformation functions", () => {
