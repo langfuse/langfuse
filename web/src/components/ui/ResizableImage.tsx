@@ -1,6 +1,5 @@
 import { cn } from "@/src/utils/tailwind";
 import { useState } from "react";
-import Link from "next/link";
 import Image from "next/image";
 import { Button } from "@/src/components/ui/button";
 import { ImageOff, Maximize2, Minimize2 } from "@langfuse/icons";
@@ -41,7 +40,11 @@ const ImageErrorDisplay = ({
         <ImageOff size="base" />
       </span>
       {safeSrc ? (
-        <Link
+        // User-content image URLs open in a new tab. A native <a> is
+        // correct: a Next.js <Link> runs router href validation and logs
+        // "Invalid href" for repeated slashes that commonly appear in
+        // trace image URLs. getSafeImageUrl already gates protocol/shape.
+        <a
           href={safeSrc}
           className="truncate text-sm underline"
           title={src}
@@ -49,7 +52,7 @@ const ImageErrorDisplay = ({
           rel="noopener noreferrer"
         >
           {src}
-        </Link>
+        </a>
       ) : (
         <span className="truncate text-sm" title={src}>
           {src}
@@ -185,7 +188,7 @@ export const ResizableImage = ({
               </Button>
               <div className="flex min-w-0 flex-1 items-center overflow-hidden">
                 {safeSrc ? (
-                  <Link
+                  <a
                     href={safeSrc}
                     title={src}
                     className="truncate underline"
@@ -193,7 +196,7 @@ export const ResizableImage = ({
                     rel="noopener noreferrer"
                   >
                     {src}
-                  </Link>
+                  </a>
                 ) : (
                   <span title={src} className="truncate">
                     {src}
