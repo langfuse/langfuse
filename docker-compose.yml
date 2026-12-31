@@ -213,7 +213,7 @@ services:
       start_period: 5s
 
   clickhouse:
-    image: docker.io/clickhouse/clickhouse-server:26.3.62.3
+    image: docker.io/clickhouse/clickhouse-server:26.3.87.14
     restart: always
     user: "101:101"
     environment:

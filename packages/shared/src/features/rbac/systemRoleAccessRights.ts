@@ -52,6 +52,7 @@ export type SystemRoleTag =
   | "principal:user"
   | "owner:organization"
   | "owner:project"
+  | "owner:user"
   | "legacy";
 
 /** SystemRoleDefinition is an in-code system role's catalog entry: metadata plus its resource-less policies. */
@@ -83,7 +84,6 @@ const orgKeyProjectActions: ProjectAction[] = [
   "apiKeys:CUD",
   "projectMembers:read",
   "projectMembers:CUD",
-  "projectMembers:manageOwnership",
   "project:update",
   "project:delete",
 ];
@@ -114,6 +114,7 @@ export const systemRoleAccessRights: Record<SystemRole, SystemRoleDefinition> =
         "principal:apiKey",
         "owner:organization",
         "owner:project",
+        "owner:user",
       ],
     },
     MEMBER: {
@@ -126,6 +127,7 @@ export const systemRoleAccessRights: Record<SystemRole, SystemRoleDefinition> =
         "principal:apiKey",
         "owner:organization",
         "owner:project",
+        "owner:user",
       ],
     },
     VIEWER: {
@@ -138,6 +140,7 @@ export const systemRoleAccessRights: Record<SystemRole, SystemRoleDefinition> =
         "principal:apiKey",
         "owner:organization",
         "owner:project",
+        "owner:user",
       ],
     },
     NONE: {
@@ -191,16 +194,27 @@ export const systemRoleAccessRights: Record<SystemRole, SystemRoleDefinition> =
           "project:read",
           "prompts:read",
           "skills:read",
+          "objects:publish",
         ]),
       ],
-      tags: ["principal:apiKey", "owner:organization", "owner:project"],
+      tags: [
+        "principal:apiKey",
+        "owner:organization",
+        "owner:project",
+        "owner:user",
+      ],
     },
     SCORES_INGEST: {
       id: "SCORES_INGEST",
       name: "Scores ingestion",
       description: "Submit scores from a web application.",
       policies: [allow("project", ["scores:save"])],
-      tags: ["principal:apiKey", "owner:organization", "owner:project"],
+      tags: [
+        "principal:apiKey",
+        "owner:organization",
+        "owner:project",
+        "owner:user",
+      ],
     },
     AI_GATEWAY: {
       id: "AI_GATEWAY",
@@ -214,7 +228,7 @@ export const systemRoleAccessRights: Record<SystemRole, SystemRoleDefinition> =
       name: "AI Gateway inference",
       description: "Route model requests through the AI Gateway.",
       policies: [allow("organization", ["gateway:invoke"])],
-      tags: ["principal:apiKey", "owner:organization"],
+      tags: ["principal:apiKey", "owner:organization", "owner:user"],
     },
   };
 
@@ -222,6 +236,13 @@ export const systemRoleAccessRights: Record<SystemRole, SystemRoleDefinition> =
 export function getSystemRoles(filter: SystemRoleFilter = {}): SystemRole[] {
   return (Object.keys(systemRoleAccessRights) as SystemRole[]).filter((role) =>
     matchesFilter(systemRoleAccessRights[role].tags, filter),
+  );
+}
+
+/** getSystemRolesGranting lists, in catalog order, the system roles whose policies allow the action */
+export function getSystemRolesGranting(action: Action): SystemRole[] {
+  return (Object.keys(systemRoleAccessRights) as SystemRole[]).filter((role) =>
+    grantsAction(systemRoleAccessRights[role].policies, action),
   );
 }
 
@@ -236,9 +257,17 @@ function matchesFilter(
   return tags.includes("legacy") === legacy;
 }
 
+/** grantsAction reports whether some policy allows the action and none denies it */
+function grantsAction(policies: SystemRolePolicy[], action: Action): boolean {
+  const effects = policies
+    .filter((policy) => (policy.actions as Action[]).includes(action))
+    .map((policy) => policy.effect);
+  return effects.includes("ALLOW") && !effects.includes("DENY");
+}
+
 /** SystemRoleFilter narrows getSystemRoles to roles an api key of an owner scope can hold, roles of a principal kind, or legacy or current roles. */
 type SystemRoleFilter = {
-  owner?: "project" | "organization";
+  owner?: "project" | "organization" | "user";
   principal?: "user" | "apiKey";
   legacy?: boolean;
 };

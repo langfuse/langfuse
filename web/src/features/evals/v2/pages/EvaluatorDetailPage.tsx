@@ -3,7 +3,8 @@ import type { EvalTemplateType } from "@langfuse/shared";
 import { EvaluatorLoadErrorPage } from "@/src/features/evals/components/EvaluatorLoadErrorPage";
 import { resolveEvaluatorDetailLoadState } from "@/src/features/evals/utils/evaluatorDetailLoadState";
 import { EvaluatorSetupLoadingPage } from "@/src/features/evals/v2/components/Evaluators/EvaluatorSetupLoadingPage/EvaluatorSetupLoadingPage";
-import { useEvaluatorInitialTargetObject } from "@/src/features/evals/v2/hooks/useEvaluatorInitialTargetObject";
+import { targetForDefaultMapping } from "@/src/features/evals/v2/fns/evaluators/targetForDefaultMapping";
+import { useLinkedRules } from "@/src/features/evals/v2/hooks/useLinkedRules";
 import {
   api,
   shouldRetryResourceQuery,
@@ -65,10 +66,9 @@ export default function EvaluatorDetailPage() {
     },
   );
 
-  const target = useEvaluatorInitialTargetObject({
+  const { linkedRules, isPending: linkedRulesPending } = useLinkedRules({
     projectId,
     evaluatorId,
-    evaluatorType: evaluator.data?.type,
   });
 
   const loadState = resolveEvaluatorDetailLoadState({
@@ -105,7 +105,7 @@ export default function EvaluatorDetailPage() {
     return <EvaluatorLoadErrorPage backHref={backHref} errorKind="not_found" />;
   }
 
-  if (target.isPending) {
+  if (linkedRulesPending) {
     return <EvaluatorSetupLoadingPage mode="edit" projectId={projectId} />;
   }
 
@@ -116,7 +116,7 @@ export default function EvaluatorDetailPage() {
       mode="edit"
       key={`${evaluator.data.id}-${latest.id}`}
       projectId={projectId}
-      initialTargetObject={target.initialTargetObject}
+      initialTargetObject={targetForDefaultMapping(definition, linkedRules)}
       refreshError={
         loadState.refreshError
           ? {

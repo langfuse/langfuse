@@ -1613,6 +1613,41 @@ describe("Blob Storage Integration tRPC Router", () => {
       });
     });
 
+    it("validates keyless S3 with a plain upload (no signed URL)", async () => {
+      const originalRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+      (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
+      try {
+        const uploadFile = vi.fn().mockResolvedValue(undefined);
+        const uploadWithSignedUrl = vi.fn();
+        (StorageServiceFactory.getInstance as Mock).mockReturnValue({
+          uploadFile,
+          uploadWithSignedUrl,
+          deleteFiles: vi.fn().mockResolvedValue(undefined),
+        });
+        const { caller, project } = await prepare({
+          plan: "self-hosted:enterprise",
+        });
+        await createIntegration({ projectId: project.id });
+        await prisma.blobStorageIntegration.update({
+          where: { projectId: project.id },
+          data: { accessKeyId: null, secretAccessKey: null },
+        });
+
+        const result = await caller.blobStorageIntegration.validate({
+          projectId: project.id,
+        });
+
+        expect(result.success).toBe(true);
+        expect(result.signedUrl).toBeUndefined();
+        expect(uploadFile).toHaveBeenCalledWith(
+          expect.objectContaining({ fileName: result.testFileName }),
+        );
+        expect(uploadWithSignedUrl).not.toHaveBeenCalled();
+      } finally {
+        (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalRegion;
+      }
+    });
+
     it("does not fail validation when success audit logging fails", async () => {
       const uploadWithSignedUrl = vi.fn().mockResolvedValue({
         signedUrl: "https://signed.example/upload",

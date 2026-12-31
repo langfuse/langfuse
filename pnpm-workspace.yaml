@@ -64,6 +64,12 @@ minimumReleaseAgeExclude:
   - axios@1.22.0
   # CVE-2026-133937: grammar ReDoS fixes in 11.13.0.
   - highlight.js@11.13.0
+  # Strict address parsing and SMTP connection URL fixes.
+  - nodemailer@11.4.1
+  # CVE-2026-162207: superlinear pattern compile fixed in 11.0.25, which
+  # requires @isaacs/nonrecursive-glob-match ^1.1.13.
+  - minimatch@11.0.25
+  - "@isaacs/nonrecursive-glob-match@1.1.13"
 # Drop exceptions for versions no longer in the lockfile during writable installs.
 minimumReleaseAgeExcludePrune: true
 # Reject recent releases whose publishing trust is weaker than earlier versions.
@@ -199,11 +205,11 @@ overrides:
   # CVE-2026-144616: combineURLs SSRF via backslash/tab-prefixed paths, fixed
   # in 1.22.0.
   axios: 1.22.0
-  # CVE-2026-101916 (certificate validation) and CVE-2026-101915 (sensitive
-  # data in server errors), fixed in 1.14.5. The OpenTelemetry gRPC exporters,
-  # @a2a-js/sdk and dockerode all declare ^1 ranges the vulnerable 1.14.4
-  # already satisfies, so only an override moves it.
-  "@grpc/grpc-js": 1.14.5
+  # CVE-2026-101916 (certificate validation), fixed in 1.14.5, and
+  # CVE-2026-101915 (sensitive data in server errors), fully fixed in 1.14.6.
+  # The OpenTelemetry gRPC exporters, @a2a-js/sdk and dockerode all declare ^1
+  # ranges the vulnerable 1.14.5 already satisfies, so only an override moves it.
+  "@grpc/grpc-js": 1.14.6
   # CVE-2026-106444/-106445/-106446: code injection and script-tag escaping
   # fixes land in 4.7.10. eslint-plugin-boundaries and @boundaries/elements
   # both pin handlebars to exactly 4.7.9, including at their latest releases,
@@ -218,12 +224,11 @@ overrides:
   # (escape() leaves a leading ! or # live) are fixed in 11.0.8.
   # CVE-2026-141514 (__proto__ options poison the shared matcher cache) is
   # fixed in 11.0.10.
-  "minimatch@10": 11.0.10
-  # next-auth 4.24.x caps its optional nodemailer peer at ^7 but contains no
-  # nodemailer imports (we pass a custom sendVerificationRequest); without this
-  # pnpm auto-installs a second, unused nodemailer@7 instance for web.
-  # Remove once next-auth allows nodemailer ^10.
-  "next-auth>nodemailer": "^10.6.3"
+  # CVE-2026-162207 (superlinear mergeRows compile) is fixed in 11.0.25.
+  "minimatch@10": 11.0.25
+  # NextAuth's email provider loads Nodemailer even with our custom
+  # sendVerificationRequest. Share one copy until its ^7 peer allows v11.
+  "next-auth>nodemailer": "^11.4.1"
   # CVE-2026-121707: Schema.TemplateLiteral ReDoS, fixed in 3.22.1.
   # @prisma/config pins effect to exactly 3.21.0 (3.20.0 at its latest 7.x
   # release), so only an override moves it within the same major.
@@ -248,7 +253,15 @@ patchedDependencies:
   # menu, a sibling field remounting items), the ref is null and throws.
   # Fixed upstream in 2.3.7; remove this patch when we bump.
   "@radix-ui/react-select@2.2.6": patches/@radix-ui__react-select@2.2.6.patch
+  # Resolve schema references only through own registry entries and JSON
+  # Pointer segments. Keep until Ajv guards both lookups upstream.
+  ajv@8.20.0: patches/ajv@8.20.0.patch
   next-auth@4.24.15: patches/next-auth@4.24.15.patch
+  # CVE-2026-146588: strip credentials when the redirect changes ports.
+  # v3 also handles redirect errors and chained request bodies
+  # without uncaught exceptions (CVE-2022-51037). No patched releases yet.
+  node-fetch@2.7.0: patches/node-fetch@2.7.0.patch
+  node-fetch@3.3.2: patches/node-fetch@3.3.2.patch
   # Document pointer handlers throw while a group is mid-drag or mid-hover:
   # setPointerCapture on a detached separator (InvalidStateError), pointerup
   # looking up a group that is already gone, and stacking-order comparison

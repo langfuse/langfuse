@@ -16,6 +16,7 @@ import { handleGetApiKeys as handleGetOrganizationApiKeys } from "@/src/ee/featu
 import { handleDeleteApiKey as handleDeleteOrganizationApiKey } from "@/src/ee/features/admin-api/server/organizations/apiKeys/apiKeyById";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { adminContext } from "@/src/features/auth/policy/contextResolver";
+import { withPrisma } from "@/src/features/context/withPrisma";
 
 function createMockResponse() {
   const response = {
@@ -65,7 +66,10 @@ describe("public API key list filters", () => {
     });
 
     const response = createMockResponse();
-    await handleGetProjectApiKeys({} as NextApiRequest, response, projectId);
+    await handleGetProjectApiKeys(response, withPrisma(adminContext()), {
+      orgId,
+      projectId,
+    });
 
     expect(response.statusCode).toBe(200);
     expect(response.body.apiKeys.map((key) => key.id)).toContain(visibleKey.id);
@@ -101,7 +105,11 @@ describe("public API key list filters", () => {
     });
 
     const response = createMockResponse();
-    await handleGetOrganizationApiKeys({} as NextApiRequest, response, orgId);
+    await handleGetOrganizationApiKeys(
+      response,
+      withPrisma(adminContext()),
+      orgId,
+    );
 
     expect(response.statusCode).toBe(200);
     expect(response.body.apiKeys.map((key) => key.id)).toContain(visibleKey.id);
@@ -126,16 +134,15 @@ describe("public API key list filters", () => {
       isInAppAgentKey: true,
     });
 
-    const response = createMockResponse();
-    await handleDeleteProjectApiKey(
-      {} as NextApiRequest,
-      response,
-      projectId,
-      inAppAgentKey.id,
-      adminContext(),
-    );
-
-    expect(response.statusCode).toBe(404);
+    await expect(
+      handleDeleteProjectApiKey(
+        {} as NextApiRequest,
+        createMockResponse(),
+        projectId,
+        inAppAgentKey.id,
+        withPrisma(adminContext()),
+      ),
+    ).rejects.toMatchObject({ httpCode: 404 });
     await expect(
       prisma.apiKey.findUniqueOrThrow({ where: { id: inAppAgentKey.id } }),
     ).resolves.toBeDefined();

@@ -1,6 +1,6 @@
 /* eslint-disable no-nested-ternary */
 import type {
-  ColumnDefinition,
+  UiColumnDefinition,
   FilterState,
   filterOperators,
   SingleValueOption,
@@ -49,7 +49,7 @@ type SidebarFilterOptions = Record<
 
 export type SidebarFilterActionContext = {
   facets: FilterConfig["facets"];
-  columnDefinitions: ColumnDefinition[];
+  columnDefinitions: UiColumnDefinition[];
   options: SidebarFilterOptions;
   /**
    * The managed environment column, set ONLY while the managed-environment

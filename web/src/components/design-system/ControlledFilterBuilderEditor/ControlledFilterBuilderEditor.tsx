@@ -8,7 +8,7 @@ import {
   filterOperators,
   normalizeLegacySessionPositionInTraceKey,
   singleFilter,
-  type ColumnDefinition,
+  type UiColumnDefinition,
   type FilterState,
   type SingleValueOption,
 } from "@langfuse/shared";
@@ -83,7 +83,7 @@ export type FilterPickerState =
   | (OpenPicker & { field: "column" | "key" | "position" | "operator" })
   | (OpenPicker & { field: "value"; columnId: string });
 
-export type FilterBuilderColumn = ColumnDefinition & {
+export type FilterBuilderColumn = UiColumnDefinition & {
   /** Enables key and value suggestions for stringObject columns. */
   valueSuggestionsByKey?: Readonly<
     Record<string, readonly SingleValueOption[]>
@@ -93,8 +93,8 @@ export type FilterBuilderColumn = ColumnDefinition & {
   notice?: { severity: "info" | "warning" | "error"; message: string };
   /** Offer suggestions and allow values outside the supplied options. */
   allowCustomValues?: boolean;
-  /** Also offer "any of" / "none of" with free-form values on a string column. */
-  allowMultipleValues?: boolean;
+  /** A string column whose rows also offer `any of` / `none of` (`stringOptions`) with typed values. */
+  multipleValues?: boolean;
 };
 
 type FilterBuilderAnalyticsEvent =
@@ -303,19 +303,18 @@ function operatorNeedsNoValue(operator: string | undefined) {
 }
 
 function operatorsForColumn(
-  column: FilterBuilderColumn,
+  { type, nullable, multipleValues }: FilterBuilderColumn,
   operatorsFor: (type: keyof typeof filterOperators) => readonly string[],
 ) {
-  const operators = new Set(operatorsFor(column.type));
-  if (column.type === "string" && column.allowMultipleValues) {
-    operatorsFor("stringOptions").forEach((operator) =>
-      operators.add(operator),
-    );
+  const base = [...operatorsFor(type)];
+  if (type === "string" && multipleValues) {
+    base.push(...operatorsFor("stringOptions"));
   }
-  if (column.nullable) {
-    operatorsFor("null").forEach((operator) => operators.add(operator));
+  if (nullable !== true || type === "null") return base;
+  for (const operator of operatorsFor("null")) {
+    if (!base.includes(operator)) base.push(operator);
   }
-  return [...operators];
+  return base;
 }
 
 function FilterRow({
@@ -440,10 +439,10 @@ function FilterRow({
       filterValue: filter.value,
       columnType: column?.type,
       columnNullable: column?.nullable,
-      columnAllowsMultipleValues: column?.allowMultipleValues,
       selectedOperator,
       numeric,
       numericObjectValues: numericObjectValues === true,
+      multipleValues: column?.type === "string" && column.multipleValues,
       operatorsFor: getOperators,
     });
     if (!next) return;
@@ -686,11 +685,12 @@ function FilterValueFields({
   const valueSuggestions = stringSuggestions ?? metadataSuggestions ?? [];
   const suggestStringValue =
     suggestedValues !== undefined || !!stringSuggestions;
-  const freeFormMultiValue =
+  const typedValues =
     column?.type === "string" &&
-    column.allowMultipleValues === true &&
+    column.multipleValues === true &&
     filter.type === "stringOptions";
   const valueOptions = (() => {
+    if (typedValues) return [];
     if (column?.type === "categoryOptions") {
       return (
         column.options.find(({ label }) => label === filter.key)?.values ?? []
@@ -703,12 +703,11 @@ function FilterValueFields({
         count,
       }));
     }
-    if (freeFormMultiValue) return [];
     return undefined;
   })();
   const selectedValues = Array.isArray(filter.value) ? filter.value : [];
   const allowsCustomValues =
-    freeFormMultiValue ||
+    typedValues ||
     ((column?.type === "stringOptions" || column?.type === "arrayOptions") &&
       column.allowCustomValues);
   const multiOptions = valueOptions ?? [];
@@ -722,11 +721,6 @@ function FilterValueFields({
           .map((value) => ({ value, label: value })),
       ]
     : multiOptions;
-  const emptyMessage = (() => {
-    if (column?.optionsLoading) return "Loading values…";
-    if (freeFormMultiValue) return "Type a value to add it.";
-    return "No values found.";
-  })();
   const query = picker.searchState.value.trim();
   const matchingValues = matchingOptions(availableOptions, query);
   if (
@@ -734,12 +728,19 @@ function FilterValueFields({
     query &&
     !availableOptions.some(({ value }) => value === query)
   ) {
-    matchingValues.push({
+    const addOption = {
       value: query,
       label: query,
       secondaryLabel: "Add value",
-    });
+    };
+    // Typed values only match ones already selected, and Enter picks the first
+    // option: listed after "id-10", adding "id-1" would remove "id-10".
+    if (typedValues) matchingValues.unshift(addOption);
+    else matchingValues.push(addOption);
   }
+  const emptyMessage = column?.optionsLoading
+    ? "Loading values…"
+    : "No values found.";
   const selectedOptions = selectedValues.map(
     (value) =>
       availableOptions.find((option) => option.value === value) ?? {
@@ -865,17 +866,20 @@ function FilterValueFields({
             openState={picker.openState}
             aria-label="Values"
             placeholder="Value"
-            search={{ placeholder: "Search values", ...picker.searchState }}
-            selectAllLabel={
-              query || freeFormMultiValue ? undefined : "Select all"
-            }
-            emptyMessage={emptyMessage}
+            search={{
+              placeholder: typedValues ? "Add value" : "Search values",
+              enterRequiresText: typedValues,
+              ...picker.searchState,
+            }}
+            selectAllLabel={query || typedValues ? undefined : "Select all"}
+            emptyMessage={typedValues ? undefined : emptyMessage}
             options={matchingValues}
             value={selectedOptions}
             noCapture
-            onValueChange={(options) =>
-              onValueChange(options.map(({ value }) => value))
-            }
+            onValueChange={(options) => {
+              onValueChange(options.map(({ value }) => value));
+              if (typedValues) picker.searchState.onValueChange("");
+            }}
           />
         </FilterRowField>
       )}

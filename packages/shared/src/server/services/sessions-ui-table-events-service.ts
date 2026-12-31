@@ -71,7 +71,23 @@ export type SessionTraceFromEvents = {
   userId: string | null;
   observationCount: number;
   latencyMs: number | null;
+  totalCost: number;
+  usageDetails: Record<string, number>;
+  costDetails: Record<string, number>;
 };
+
+function toNumericRecord(
+  record: Record<string, number | string> | null | undefined,
+): Record<string, number> {
+  if (!record) return {};
+  const result: Record<string, number> = {};
+  for (const key in record) {
+    if (Object.hasOwn(record, key)) {
+      result[key] = Number(record[key]);
+    }
+  }
+  return result;
+}
 
 export const getSessionTracesFromEvents = async (props: {
   projectId: string;
@@ -79,7 +95,7 @@ export const getSessionTracesFromEvents = async (props: {
   filter: FilterState;
   limit?: number;
   traceIds?: string[];
-}) => {
+}): Promise<SessionTraceFromEvents[]> => {
   const { projectId, sessionId } = props;
   let builder = getClickhouseKysely()
     .selectFrom("events as e")
@@ -95,6 +111,9 @@ export const getSessionTracesFromEvents = async (props: {
         "user_id",
         "latency_milliseconds",
         "observation_count",
+        "total_cost",
+        "usage_details",
+        "cost_details",
       ]),
     )
     .where("e.session_id", "=", sessionId)
@@ -167,6 +186,9 @@ export const getSessionTracesFromEvents = async (props: {
     user_id: string | null;
     observation_count: number | string;
     latency_milliseconds: number | string | null;
+    total_cost: number | string | null;
+    usage_details: Record<string, number | string> | null;
+    cost_details: Record<string, number | string> | null;
   }>({
     query: props.limit
       ? `${query} LIMIT ${Math.max(1, Math.floor(props.limit))}`
@@ -187,6 +209,9 @@ export const getSessionTracesFromEvents = async (props: {
       row.latency_milliseconds === null
         ? null
         : Number(row.latency_milliseconds),
+    totalCost: Number(row.total_cost ?? 0),
+    usageDetails: toNumericRecord(row.usage_details),
+    costDetails: toNumericRecord(row.cost_details),
   }));
 };
 

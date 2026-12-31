@@ -1618,7 +1618,7 @@ describe("/api/public/v2/observations API Endpoint", () => {
 
   maybe("trace_context group: unresolvable trace name", () => {
     // The events table ships "no resolvable trace name" as '' on the wire
-    // (eventsTableTraceNameSelectSql, LFE-14924). The API contract is null, so
+    // (eventsTraceNameOrEmpty). The API contract is null, so
     // the partial (field-group) converter must map it back.
     it("returns null traceName for a child span without a stored trace name", async () => {
       const traceId = randomUUID();

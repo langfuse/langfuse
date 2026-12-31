@@ -1,6 +1,6 @@
 {
   "name": "web",
-  "version": "4.105.0",
+  "version": "4.107.0",
   "private": true,
   "license": "MIT",
   "engines": {
@@ -44,7 +44,6 @@
     "@astral-sh/ruff-wasm-web": "0.15.13",
     "@aws-crypto/sha256-browser": "^5.2.0",
     "@aws-sdk/client-eventbridge": "catalog:",
-    "@baselime/trpc-opentelemetry-middleware": "^0.1.2",
     "@codemirror/autocomplete": "^6.17.0",
     "@codemirror/lang-javascript": "^6.2.5",
     "@codemirror/lang-json": "^6.0.2",
@@ -147,7 +146,7 @@
     "json-schema-faker": "0.6.1",
     "lodash": "^4.18.1",
     "nanoid": "3.3.18",
-    "next": "16.5.1",
+    "next": "16.5.3",
     "next-auth": "^4.24.14",
     "next-query-params": "^5.1.0",
     "next-themes": "^0.4.6",

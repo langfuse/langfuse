@@ -74,15 +74,12 @@ export default async function handler(
     // Handle different HTTP methods
     switch (req.method) {
       case "GET":
-        return await handleGetApiKeys(req, res, projectId);
-      case "POST":
-        return await handleCreateApiKey(
-          req,
-          res,
+        return await handleGetApiKeys(res, authCheck.ctx, {
+          orgId: authCheck.scope.orgId,
           projectId,
-          authCheck.scope.orgId,
-          authCheck.scope.apiKeyId,
-        );
+        });
+      case "POST":
+        return await handleCreateApiKey(req, res, projectId, authCheck.ctx);
       default:
         res.status(405).json({ message: "Method Not Allowed" });
         return;

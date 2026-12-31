@@ -176,6 +176,13 @@ const EnvSchema = z.object({
     .positive()
     .max(1_000)
     .default(120),
+  // Load experiment: the share of sessions that projects off the session evals allowlist
+  // record, read and assemble, without storing a transcript or running an eval. 0 is off.
+  LANGFUSE_EVENTS_DISPATCH_SESSION_SAMPLING_RATE_EXPERIMENTAL: z.coerce
+    .number()
+    .min(0)
+    .max(1)
+    .default(0),
   QUEUE_CONSUMER_TOPICS_TRACE_QUEUE_IS_ENABLED: z
     .enum(["true", "false"])
     .default("true"),
@@ -550,11 +557,6 @@ const EnvSchema = z.object({
     .int()
     .positive()
     .default(2 * 1024 * 1024),
-
-  // Metering data Postgres export - Langfuse Cloud
-  LANGFUSE_POSTGRES_METERING_DATA_EXPORT_IS_ENABLED: z
-    .enum(["true", "false"])
-    .default("false"),
 
   // When disabled: Usage is still tracked in DB but no emails are sent and no orgs are blocked
   // When enabled: Full enforcement (emails + blocking)

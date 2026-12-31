@@ -12,7 +12,10 @@ import { stringify } from "@langfuse/shared";
 import { showToast } from "@/src/features/notifications/showToast";
 import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 import { reportError } from "@/src/utils/reportError";
-import { type ObservationIOData } from "./useLogViewAllObservationsIO";
+import {
+  type LoadAllObservationIOResult,
+  type ObservationIOData,
+} from "./useLogViewAllObservationsIO";
 
 export interface UseLogViewDownloadParams {
   /** Whether to use cached I/O only (vs loading all data) */
@@ -24,7 +27,7 @@ export interface UseLogViewDownloadParams {
   /** IDs of observations that failed to load */
   failedObservationIds: string[];
   /** Load all observation data (uses cache where available) */
-  loadAllData: () => Promise<ObservationIOData[]>;
+  loadAllData: () => Promise<LoadAllObservationIOResult>;
   /** Build data from tree + cache without fetching (for cache-only mode) */
   buildDataFromCache: () => ObservationIOData[];
 }
@@ -52,11 +55,11 @@ export function useLogViewDownload({
   const handleCopyJson = useCallback(async () => {
     setHasLoadFailed(false);
 
-    const warnIfPartialLoad = () => {
-      if (failedObservationIds.length === 0) return;
+    const warnIfPartialLoad = (failedIds: string[]) => {
+      if (failedIds.length === 0) return;
       showToast({
         type: "WARNING",
-        title: `Copied to clipboard. ${failedObservationIds.length} observation${failedObservationIds.length === 1 ? "" : "s"} failed to load and ${failedObservationIds.length === 1 ? "is" : "are"} missing I/O data.`,
+        title: `Copied to clipboard. ${failedIds.length} observation${failedIds.length === 1 ? "" : "s"} failed to load and ${failedIds.length === 1 ? "is" : "are"} missing I/O data.`,
         analytics: {
           operation: "trace_log.copy",
           errorOrigin: "backend",
@@ -98,7 +101,7 @@ export function useLogViewDownload({
       }
       try {
         await copy(serialized);
-        warnIfPartialLoad();
+        warnIfPartialLoad(failedObservationIds);
       } catch {
         // Clipboard failure is reflected inline via copyStatus.
       }
@@ -108,16 +111,18 @@ export function useLogViewDownload({
     setIsActionLoading(true);
     try {
       let serialized: string;
+      let loadFailures: string[];
       try {
-        const data = await loadAllData();
-        serialized = stringify(data, undefined, 2);
+        const result = await loadAllData();
+        serialized = stringify(result.data, undefined, 2);
+        loadFailures = result.failedObservationIds;
       } catch (error) {
         reportError(error, { area: "trace-log" });
         setHasLoadFailed(true);
         return;
       }
       await copy(serialized);
-      warnIfPartialLoad();
+      warnIfPartialLoad(loadFailures);
     } catch {
       // Clipboard failure is reflected inline via copyStatus.
     } finally {

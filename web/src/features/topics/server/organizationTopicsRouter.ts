@@ -12,7 +12,6 @@ import { throwIfNoOrganizationAccess } from "@/src/features/rbac/utils/checkOrga
 import {
   createTRPCRouter,
   protectedOrganizationProcedure,
-  protectedOrganizationProcedureWithoutTracing,
 } from "@/src/server/api/trpc";
 
 const organizationInput = z.object({ orgId: z.string().min(1) });
@@ -35,7 +34,7 @@ export const organizationTopicsRouter = createTRPCRouter({
       return readOrganizationTopicsSettings(orgId);
     }),
 
-  save: protectedOrganizationProcedureWithoutTracing
+  save: protectedOrganizationProcedure
     .input(
       organizationInput.extend({
         settings: organizationTopicsSettingsSchema,

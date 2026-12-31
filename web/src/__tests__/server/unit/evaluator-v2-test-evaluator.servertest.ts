@@ -62,7 +62,14 @@ const sessionTranscript = (timestamp: Date) => ({
       },
     ],
   },
+  traceContext: {
+    sessionId: "session-1",
+    traceTimestamp: timestamp.toISOString(),
+    environment: "default",
+    traceName: null,
+  },
   unavailableReason: null,
+  jsonLength: 500,
 });
 
 describe("testEvaluator", () => {

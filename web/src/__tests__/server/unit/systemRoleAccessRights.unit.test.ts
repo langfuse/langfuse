@@ -16,7 +16,6 @@ const orgReservedProjectActions: ProjectAction[] = [
   "apiKeys:CUD",
   "projectMembers:read",
   "projectMembers:CUD",
-  "projectMembers:manageOwnership",
   "project:update",
   "project:delete",
 ];
@@ -68,7 +67,6 @@ describe("systemRoleAccessRights", () => {
             "apiKeys:CUD",
             "projectMembers:read",
             "projectMembers:CUD",
-            "projectMembers:manageOwnership",
             "project:update",
             "project:delete",
           ],
@@ -114,6 +112,7 @@ describe("systemRoleAccessRights", () => {
           "project:read",
           "prompts:read",
           "skills:read",
+          "objects:publish",
         ],
       },
     ]);
@@ -223,6 +222,17 @@ describe("systemRoleAccessRights", () => {
       "organization",
       [
         "OWNER",
+        "ADMIN",
+        "MEMBER",
+        "VIEWER",
+        "APPLICATION",
+        "SCORES_INGEST",
+        "AI_GATEWAY_INFERENCE",
+      ],
+    ],
+    [
+      "user",
+      [
         "ADMIN",
         "MEMBER",
         "VIEWER",
