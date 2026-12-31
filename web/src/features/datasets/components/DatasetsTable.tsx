@@ -8,7 +8,12 @@ import { DatasetSchemaHoverCard } from "@/src/features/datasets/components/Datas
 import { UpdateDatasetDialogController } from "@/src/features/datasets/components/UpdateDatasetDialogController";
 import { useDetailPageLists } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { api } from "@/src/utils/api";
-import { withDefault, useQueryParam, StringParam } from "use-query-params";
+import {
+  NumberParam,
+  StringParam,
+  useQueryParams,
+  withDefault,
+} from "use-query-params";
 import { type RouterOutput } from "@/src/utils/types";
 import { useEffect, useMemo, useState } from "react";
 import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
@@ -291,20 +296,18 @@ export function DatasetsTable(props: { projectId: string }) {
     paginationState,
     currentFolderPath,
     navigateToFolder,
-    resetPaginationAndFolder,
     setPaginationAndFolderState,
   } = useFolderPagination();
 
-  const [searchQuery, setSearchQuery] = useQueryParam(
-    "search",
-    withDefault(StringParam, null),
-  );
+  const [{ search: searchQuery }, setQueryParams] = useQueryParams({
+    search: withDefault(StringParam, null),
+    pageIndex: NumberParam,
+  });
 
-  // Reset pagination when search query changes
-  useEffect(() => {
-    resetPaginationAndFolder();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchQuery]);
+  const setSearchQuery = (query: string | null) => {
+    if ((query ?? "") === (searchQuery ?? "")) return;
+    setQueryParams({ search: query, pageIndex: 0 });
+  };
 
   const datasets = api.datasets.allDatasets.useQuery({
     projectId: props.projectId,
