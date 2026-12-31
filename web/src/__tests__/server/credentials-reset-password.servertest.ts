@@ -16,6 +16,29 @@ const OLD_PASSWORD = "Oldpass1!";
 const NEW_PASSWORD = "Newpass1!";
 
 describe("credentials.resetPassword", () => {
+  it("keeps a live code after a wrong guess so the account holder can still use it", async () => {
+    const { caller, userId, email } = await createPasswordUser();
+    const token = uniqueOtp();
+    await insertOtp({ email, token });
+
+    await expect(
+      caller.credentials.resetPassword({
+        email,
+        token: uniqueOtp(),
+        password: NEW_PASSWORD,
+      }),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+
+    // The wrong guess must not burn the code the account holder still holds.
+    await expectPassword(userId, OLD_PASSWORD);
+    await caller.credentials.resetPassword({
+      email,
+      token,
+      password: NEW_PASSWORD,
+    });
+    await expectPassword(userId, NEW_PASSWORD);
+  });
+
   it("rejects a password overwrite authorized only by a fresh email verification timestamp", async () => {
     const { caller, userId, email } = await createPasswordUser({
       emailVerified: new Date(),

@@ -208,8 +208,10 @@ export async function setPasswordWithEmailCode({
 }
 
 /**
- * A valid code also marks the email verified; any check clears the account's
- * outstanding codes, as NextAuth's one-attempt callback does.
+ * A valid code also marks the email verified and clears the account's
+ * outstanding codes. A failed check leaves them in place; the caller
+ * (`credentials.resetPassword`) bounds attempts and burns the remaining codes
+ * once the per-identifier failure budget is spent.
  */
 async function consumeEmailOtpAndUpdatePassword({
   email,
@@ -241,8 +243,6 @@ async function consumeEmailOtpAndUpdatePassword({
         where: { identifier, token: hashedToken },
         select: { identifier: true },
       });
-      // Match the existing NextAuth callback's one-attempt semantics.
-      await tx.verificationToken.deleteMany({ where: { identifier } });
       return expiredCode ? "expired" : "invalid";
     }
 
