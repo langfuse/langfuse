@@ -24,6 +24,7 @@ import {
   dropUnpairedAssistantToolCalls,
   type AgUiMessage,
   type InAppAgentApprovalMode,
+  type InAppAgentBackgroundTask,
   type InAppAgentQuestionnaireAnswers,
   type InAppAgentToolInputs,
   type InAppAgentToolApprovalRequest,
@@ -184,6 +185,7 @@ const NOOP_CONTEXT: InAppAiAgentContextType = {
   deleteConversation: async () => undefined,
   submit: async () => false,
   queuedMessages: [],
+  backgroundTasks: [],
   queueMessage: async () => false,
   removeQueuedMessage: () => undefined,
   approveToolCall: async () => undefined,
@@ -269,6 +271,8 @@ type InAppAiAgentContextType = {
   /** The selected conversation's follow-ups, sent one per turn as each turn
    * succeeds. After a stopped or failed turn they wait for the next one. */
   queuedMessages: readonly InAppAgentQueuedMessage[];
+  /** The selected conversation's tasks still running in the background. */
+  backgroundTasks: readonly InAppAgentBackgroundTask[];
   /** Queues behind the running turn, or sends now when nothing runs. */
   queueMessage: (content: string) => Promise<boolean>;
   removeQueuedMessage: (messageId: string) => void;
@@ -291,6 +295,9 @@ type InAppAiAgentContextType = {
 };
 
 const NO_QUEUED_MESSAGES: readonly InAppAgentQueuedMessage[] = [];
+const NO_BACKGROUND_TASKS: readonly InAppAgentBackgroundTask[] = [];
+/** How often an open conversation with running tasks checks for their report. */
+const BACKGROUND_TASK_REFETCH_INTERVAL_MS = 5_000;
 
 const InAppAiAgentContext = createContext<InAppAiAgentContextType | null>(null);
 
@@ -536,6 +543,12 @@ function InAppAiAgentProviderInner({
         isConversationSurfaceVisible &&
         Boolean(activeConversationId) &&
         !unpersistedConversationIds.has(activeConversationId ?? ""),
+      // A task that ends starts a run of its own; the refetch finds it, and
+      // the conversation attaches to it like to any other active run.
+      refetchInterval: (query) =>
+        (query.state.data?.backgroundTasks.length ?? 0) > 0
+          ? BACKGROUND_TASK_REFETCH_INTERVAL_MS
+          : false,
     },
   );
   const deleteConversationMutation =
@@ -727,6 +740,11 @@ function InAppAiAgentProviderInner({
     );
     return stored.filter((message) => !sentIds.has(message.id));
   }, [conversationQuery.data, currentSource.messages, selectedConversationId]);
+  const backgroundTasks =
+    conversationQuery.data?.conversation.id === selectedConversationId &&
+    conversationQuery.data.backgroundTasks.length > 0
+      ? conversationQuery.data.backgroundTasks
+      : NO_BACKGROUND_TASKS;
   const messagesWithUiState = useMemo(() => {
     // Unpaired tool calls and empty assistant messages are pruned only once the
     // transcript is settled. A live seed must keep them: an in-flight tool call
@@ -2016,6 +2034,7 @@ function InAppAiAgentProviderInner({
       deleteConversation,
       submit,
       queuedMessages,
+      backgroundTasks,
       queueMessage,
       removeQueuedMessage,
       approveToolCall,
@@ -2064,6 +2083,7 @@ function InAppAiAgentProviderInner({
       selectedConversationId,
       submit,
       queuedMessages,
+      backgroundTasks,
       queueMessage,
       removeQueuedMessage,
       submitFeedback,

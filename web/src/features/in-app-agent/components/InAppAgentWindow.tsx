@@ -42,6 +42,7 @@ import {
   IN_APP_AGENT_GENERIC_ERROR_MESSAGE,
   IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
   type InAppAgentApprovalMode,
+  type InAppAgentBackgroundTask,
   type InAppAgentQuestionnaireAnswers,
   type InAppAgentQuestionnaireQuestion,
 } from "@langfuse/shared/in-app-agent";
@@ -62,6 +63,7 @@ import {
   InAppAgentQueuedMessages,
   type InAppAgentQueuedMessage,
 } from "./InAppAgentQueuedMessages";
+import { InAppAgentBackgroundTasks } from "./InAppAgentBackgroundTasks";
 import {
   buildConversationDisplayItems,
   type ConversationDisplayItem,
@@ -495,6 +497,8 @@ export type InAppAgentWindowProps = {
     options?: InAppAgentSubmitOptions,
   ) => boolean | Promise<boolean>;
   /** Lets the composer queue follow-ups while a turn runs. */
+  /** Tasks Halo started that still run; each reports back when it ends. */
+  backgroundTasks?: readonly InAppAgentBackgroundTask[];
   messageQueue?: {
     messages: readonly InAppAgentQueuedMessage[];
     /** Null while the turn waits on a tool approval, which can't be queued behind. */
@@ -595,6 +599,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     onSelectConversation,
     onSubmit,
     messageQueue,
+    backgroundTasks,
     onSubmitFeedback,
     focusedQuickActions,
     quickActionContext,
@@ -1173,6 +1178,11 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
         {error?.type === "rate_limit" && (
           <InAppAgentRateLimitError error={error} isExpanded={isExpanded} />
         )}
+        {backgroundTasks && backgroundTasks.length > 0 ? (
+          <div className={cn("px-3", isExpanded && "mx-auto w-full max-w-3xl")}>
+            <InAppAgentBackgroundTasks tasks={backgroundTasks} />
+          </div>
+        ) : null}
         {messageQueue && messageQueue.messages.length > 0 ? (
           <div className={cn("px-3", isExpanded && "mx-auto w-full max-w-3xl")}>
             <InAppAgentQueuedMessages

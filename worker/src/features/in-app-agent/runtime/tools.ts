@@ -264,6 +264,9 @@ const isPromiseLike = (value: unknown): value is PromiseLike<unknown> =>
 /** Prefix of the Langfuse MCP tools, the ones whose result `_meta` the model never sees. */
 export const LANGFUSE_MCP_TOOLSET_NAME = "langfuse";
 
+/** User agent of Halo's MCP connections. */
+export const IN_APP_AGENT_MCP_USER_AGENT = "langfuse-in-app-agent";
+
 export const isLangfuseMcpToolName = (toolName: string) =>
   toolName.startsWith(`${LANGFUSE_MCP_TOOLSET_NAME}_`);
 

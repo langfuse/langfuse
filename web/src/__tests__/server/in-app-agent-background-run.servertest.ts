@@ -19,6 +19,7 @@ import {
   IN_APP_AGENT_APPROVAL_DECISION_EVENT_NAME,
   IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
   InAppAgentRunErrorCode,
+  buildInAppAgentTaskNotification,
   InAppAgentRunStatus,
   type InAppAgentQuestionnaireAnswers,
   type InAppAgentToolInputs,
@@ -28,6 +29,7 @@ import {
   createInAppAgentRunId,
 } from "@/src/features/in-app-agent/ids";
 import { ensureOwnedConversation } from "@langfuse/shared/in-app-agent/server/persistence";
+import { deliverTaskNotificationInTransaction } from "@langfuse/shared/in-app-agent/server/runLifecycle";
 import {
   IN_APP_AGENT_HEARTBEAT_STALE_MS,
   IN_APP_AGENT_QUEUE_TIMEOUT_MS,
@@ -478,6 +480,72 @@ describe("in-app agent background runs", () => {
         where: { projectId, conversationId: conversation.id },
       }),
     ).toBe(1);
+  });
+
+  it("queues a submit that races a task report run and starts it even if the report is stopped", async () => {
+    const { caller, projectId, userId } = await createCaller();
+    const conversation = await createConversation({ projectId, userId });
+    const delivered = await prisma.$transaction((tx) =>
+      deliverTaskNotificationInTransaction({
+        tx,
+        projectId,
+        conversationId: conversation.id,
+        triggeredByUserId: userId,
+        taskId: "batcheval_task",
+        message: {
+          id: randomUUID(),
+          content: buildInAppAgentTaskNotification({
+            taskId: "batcheval_task",
+            toolName: "runBatchEvaluation",
+            status: "completed",
+            body: "done",
+          }),
+          context: [],
+        },
+      }),
+    );
+    if (delivered.status !== "started") {
+      throw new Error(`expected a report run, got ${delivered.status}`);
+    }
+
+    await expect(
+      caller.startRun({
+        projectId,
+        conversationId: conversation.id,
+        message: "sent while Halo started its report",
+      }),
+    ).resolves.toMatchObject({ queued: true, runId: delivered.runId });
+
+    const snapshot = await caller.getConversation({
+      projectId,
+      conversationId: conversation.id,
+    });
+    expect(snapshot.queuedMessages).toEqual([
+      expect.objectContaining({
+        content: "sent while Halo started its report",
+      }),
+    ]);
+    expect(
+      await prisma.inAppAgentRun.count({
+        where: { projectId, conversationId: conversation.id },
+      }),
+    ).toBe(1);
+
+    // The user stops the report turn they did not start; their send still runs.
+    const cancelled = await caller.cancelRun({
+      projectId,
+      conversationId: conversation.id,
+      runId: delivered.runId,
+    });
+    const nextRunId = cancelled.followUpRunId;
+    expect(nextRunId).toEqual(expect.any(String));
+    const afterStop = await caller.getConversation({
+      projectId,
+      conversationId: conversation.id,
+    });
+    expect(afterStop.queuedMessages).toEqual([]);
+    expect(afterStop.latestRun?.id).toBe(nextRunId);
+    expect(enqueuedJobs.map((job) => job.jobId)).toContain(nextRunId);
   });
 
   it("rejects a submit that exceeds the organization's active-run ceiling", async () => {

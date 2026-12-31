@@ -85,6 +85,7 @@ export function ControlledInAppAgentWindow(
     selectedConversationTitle,
     submit,
     queuedMessages,
+    backgroundTasks,
     queueMessage,
     removeQueuedMessage,
     submitFeedback,
@@ -244,6 +245,7 @@ export function ControlledInAppAgentWindow(
       }}
       onExpandedChange={props.onExpandedChange}
       onSubmit={submit}
+      backgroundTasks={backgroundTasks}
       messageQueue={{
         messages: queuedMessages,
         onQueue: isAwaitingApproval ? null : queueMessage,

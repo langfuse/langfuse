@@ -51,7 +51,11 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 type StartRunFn = (params: {
   message: string;
   context: AgUiContext;
-}) => Promise<{ runId: string }>;
+}) => Promise<{
+  runId: string;
+  /** The message waits behind `runId`, which this turn did not start. */
+  queued?: boolean;
+}>;
 
 type RunFramingState = {
   openRunId: string | null;
@@ -106,7 +110,13 @@ export class InAppAgentBackgroundClient extends AbstractAgent {
         message,
         context: input.context,
       })
-        .then(({ runId }) => {
+        .then(({ runId, queued }) => {
+          if (queued) {
+            // Nothing of this turn's own to stream: the caller rehydrates and
+            // shows the queued message behind the run it waits for.
+            subscriber.complete();
+            return;
+          }
           this.onStatus?.({
             type: "status",
             runId,

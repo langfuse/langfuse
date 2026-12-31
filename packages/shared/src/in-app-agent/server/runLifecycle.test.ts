@@ -214,6 +214,8 @@ describe("in-app agent run lifecycle races", () => {
         findFirst: vi
           .fn()
           .mockResolvedValue({ status: InAppAgentRunStatus.QUEUED }),
+        // The cancelled run has nothing queued behind it to start.
+        findUnique: vi.fn().mockResolvedValue(null),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
     };
@@ -233,6 +235,7 @@ describe("in-app agent run lifecycle races", () => {
       cancelledImmediately: true,
       status: InAppAgentRunStatus.CANCELLED,
       errorCode: InAppAgentRunErrorCode.CANCELLED,
+      followUpRunId: null,
     });
     expect(metricMocks.recordRunTerminalOutcome).toHaveBeenCalledTimes(1);
     expect(metricMocks.recordRunTerminalOutcome).toHaveBeenCalledWith({

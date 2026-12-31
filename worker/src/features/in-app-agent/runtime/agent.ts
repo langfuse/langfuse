@@ -50,11 +50,16 @@ import {
 } from "./mcpRateLimitWait";
 import { createBatchTool, type InAppAgentBatchTracedCall } from "./batchTool";
 import {
+  returnMcpTasksWithoutWaiting,
+  type OnMcpTaskStarted,
+} from "./backgroundTasks";
+import {
   createSandboxTools,
   createQuestionnaireTool,
   createProductUrlTool,
   getToolCallId,
   hasCallableExecute,
+  IN_APP_AGENT_MCP_USER_AGENT,
   LANGFUSE_MCP_TOOLSET_NAME,
   withModelHiddenMcpResultMeta,
   withOptionalSilentMcpOutput,
@@ -99,7 +104,6 @@ const ASSISTANT_TITLE = "Langfuse Halo";
 // Agent filters match traced runs by this exact name, so keep it stable.
 const TRACED_AGENT_NAME = "halo";
 const IN_APP_AGENT_SYSTEM_PROMPT_NAME = "in-app-agent-system-prompt";
-const IN_APP_AGENT_MCP_USER_AGENT = "langfuse-in-app-agent";
 
 function formatUserContext(context: AgUiRunAgentInput["context"]): string {
   const userContext = Object.fromEntries(
@@ -317,6 +321,11 @@ type CreateAgUiStreamOptions = {
     secretKey: string;
     toolPolicy: InAppAgentToolPolicy;
     runOverride?: string;
+    /**
+     * Lets Langfuse MCP tools run as MCP tasks. The call returns once the task
+     * starts; this records it so the outcome reaches the conversation later.
+     */
+    onTaskStarted?: OnMcpTaskStarted;
   };
   productUrl: {
     projectId: string;
@@ -1258,6 +1267,7 @@ async function createMastraAdapter(params: {
               : {}),
           },
         },
+        ...(params.options.langfuseMcp.onTaskStarted ? { tasks: true } : {}),
       },
       langfuseDocs: {
         url: new URL(env.LANGFUSE_IN_APP_AGENT_DOCS_MCP_URL),
@@ -1299,6 +1309,14 @@ async function createMastraAdapter(params: {
 
     if (errors.langfuse) {
       throw new Error(`Failed to initialize Langfuse MCP: ${errors.langfuse}`);
+    }
+
+    if (params.options.langfuseMcp.onTaskStarted) {
+      returnMcpTasksWithoutWaiting({
+        mcpClient,
+        serverName: LANGFUSE_MCP_TOOLSET_NAME,
+        onTaskStarted: params.options.langfuseMcp.onTaskStarted,
+      });
     }
 
     if (errors.langfuseDocs) {
