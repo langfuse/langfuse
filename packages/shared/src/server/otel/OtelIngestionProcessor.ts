@@ -3032,6 +3032,9 @@ export class OtelIngestionProcessor {
       const responseServiceTier =
         providerMetadata?.openai?.serviceTier ??
         this.getGoogleServiceTier(providerMetadata);
+      // Claude reports fast mode as `speed` in its usage, which selects the
+      // fast-mode pricing tier.
+      const anthropicSpeed = providerMetadata?.anthropic?.usage?.speed;
 
       return {
         maxSteps:
@@ -3076,6 +3079,9 @@ export class OtelIngestionProcessor {
             : "gen_ai.request.service_tier" in attributes
               ? (attributes["gen_ai.request.service_tier"]?.toString() ?? null)
               : null,
+        ...(typeof anthropicSpeed === "string"
+          ? { speed: anthropicSpeed }
+          : {}),
         ...explicitModelParameters,
       };
     }
