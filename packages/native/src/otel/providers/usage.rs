@@ -724,10 +724,95 @@ const CLAUDE_CACHE_WRITE_TTL_ATTRIBUTES: [(&str, &str); 2] = [
     ),
 ];
 
-fn normalize_generic_usage(raw: Usage) -> Usage {
+type ModalityKey = (&'static str, &'static str);
+
+// Usage type and semantic-convention name of each modality count, text first.
+const INPUT_MODALITIES: [ModalityKey; 3] = [
+    ("input_text_tokens", "text.input_tokens"),
+    ("input_audio_tokens", "audio.input_tokens"),
+    ("input_image_tokens", "image.input_tokens"),
+];
+const CACHED_INPUT_MODALITIES: [ModalityKey; 3] = [
+    ("input_cached_text_tokens", "text.cache_read.input_tokens"),
+    ("input_cached_audio_tokens", "audio.cache_read.input_tokens"),
+    ("input_cached_image_tokens", "image.cache_read.input_tokens"),
+];
+const OUTPUT_MODALITIES: [ModalityKey; 3] = [
+    ("output_text_tokens", "text.output_tokens"),
+    ("output_audio_tokens", "audio.output_tokens"),
+    ("output_image_tokens", "image.output_tokens"),
+];
+
+/// Modality counts that replace an aggregate, and the tokens they cover in it.
+#[derive(Default)]
+struct ModalityUsage {
+    buckets: Usage,
+    uncached: f64,
+    cached: f64,
+}
+
+/// Replace an aggregate with its modality counts when they add up to it.
+///
+/// LiveKit and Microsoft.Extensions.AI send `input_tokens` together with
+/// `input_text_tokens` and `input_audio_tokens`. Those are usage types and
+/// include cached tokens, so keeping all of them counts and prices the same
+/// tokens more than once. Semantic-convention names repeat the counts, but only
+/// they carry images and the cached share.
+fn take_modality_usage(
+    raw: &mut Usage,
+    aggregate: Option<f64>,
+    modalities: [ModalityKey; 3],
+    cached_modalities: Option<[ModalityKey; 3]>,
+) -> ModalityUsage {
+    let mut usage = ModalityUsage::default();
+    let counts = modalities.map(|(usage_type, semconv_key)| {
+        raw.get(usage_type)
+            .or_else(|| raw.get(semconv_key))
+            .copied()
+            .unwrap_or(0.0)
+    });
+    let is_breakdown = modalities
+        .iter()
+        .any(|(usage_type, _)| raw.contains_key(*usage_type))
+        && Some(counts.iter().sum::<f64>()) == aggregate;
+    if !is_breakdown {
+        return usage;
+    }
+
+    // Text on its own is what the aggregate already holds.
+    let is_text_only = counts[1..].iter().all(|count| *count == 0.0);
+    for (index, (usage_type, semconv_key)) in modalities.into_iter().enumerate() {
+        let cached = cached_modalities.map(|keys| keys[index]);
+        let cached_count = cached
+            .and_then(|(_, semconv_key)| raw.shift_remove(semconv_key))
+            .unwrap_or(0.0);
+        let uncached_count = (counts[index] - cached_count).max(0.0);
+        raw.shift_remove(usage_type);
+        raw.shift_remove(semconv_key);
+
+        if uncached_count > 0.0 && !is_text_only {
+            usage.buckets.insert(usage_type.to_owned(), uncached_count);
+            usage.uncached += uncached_count;
+        }
+        if let Some((cached_type, _)) = cached.filter(|_| cached_count > 0.0) {
+            usage.buckets.insert(cached_type.to_owned(), cached_count);
+            usage.cached += cached_count;
+        }
+    }
+    usage
+}
+
+fn normalize_generic_usage(mut raw: Usage) -> Usage {
     let mut values =
         GENERIC_USAGE.map(|(_, sources)| sources.iter().find_map(|key| raw.get(*key)).copied());
     let [input, output, total, cached, creation, five_minute, one_hour, reasoning, audio] = values;
+    let input_modalities = take_modality_usage(
+        &mut raw,
+        input,
+        INPUT_MODALITIES,
+        Some(CACHED_INPUT_MODALITIES),
+    );
+    let output_modalities = take_modality_usage(&mut raw, output, OUTPUT_MODALITIES, None);
     let breakdown = five_minute.unwrap_or(0.0) + one_hour.unwrap_or(0.0);
     let remainder = if creation.is_some() && (five_minute.is_some() || one_hour.is_some()) {
         (creation.unwrap_or(0.0) - breakdown).max(0.0)
@@ -742,15 +827,18 @@ fn normalize_generic_usage(raw: Usage) -> Usage {
             if reasoning > 0.0 && input + output + reasoning == total
     );
     // Keep the arithmetic order: cache TTLs split the aggregate before reducing total input.
-    values[0] = input.map(|value| (value - cached.unwrap_or(0.0) - remainder - breakdown).max(0.0));
+    values[0] = input.map(|value| {
+        (value - cached.unwrap_or(0.0) - remainder - breakdown - input_modalities.uncached).max(0.0)
+    });
     values[1] = output.map(|value| {
         let reasoning_subtract = if reasoning_counted_apart {
             0.0
         } else {
             reasoning.unwrap_or(0.0)
         };
-        (value - reasoning_subtract - audio.unwrap_or(0.0)).max(0.0)
+        (value - reasoning_subtract - audio.unwrap_or(0.0) - output_modalities.uncached).max(0.0)
     });
+    values[3] = cached.map(|value| (value - input_modalities.cached).max(0.0));
     values[4] = creation.map(|_| remainder);
     let mut result = raw
         .into_iter()
@@ -771,6 +859,8 @@ fn normalize_generic_usage(raw: Usage) -> Usage {
             result.insert(key.to_owned(), value);
         }
     }
+    result.extend(input_modalities.buckets);
+    result.extend(output_modalities.buckets);
     result
 }
 
@@ -778,6 +868,79 @@ fn normalize_generic_usage(raw: Usage) -> Usage {
 mod tests {
     use super::*;
     use crate::otel::value::json;
+
+    #[test]
+    fn generic_usage_replaces_aggregates_with_their_modality_breakdown() {
+        let cases = [
+            // A turn of a LiveKit realtime call: 5,376 input tokens are cached.
+            (
+                json!({
+                    "gen_ai.usage.input_tokens": 6000,
+                    "gen_ai.usage.output_tokens": 500,
+                    "gen_ai.usage.cache_read.input_tokens": 5376,
+                    "gen_ai.usage.text.input_tokens": 1200,
+                    "gen_ai.usage.audio.input_tokens": 4800,
+                    "gen_ai.usage.image.input_tokens": 0,
+                    "gen_ai.usage.text.output_tokens": 100,
+                    "gen_ai.usage.audio.output_tokens": 400,
+                    "gen_ai.usage.input_text_tokens": 1200,
+                    "gen_ai.usage.input_audio_tokens": 4800,
+                    "gen_ai.usage.input_cached_tokens": 5376,
+                    "gen_ai.usage.output_text_tokens": 100,
+                    "gen_ai.usage.output_audio_tokens": 400,
+                    "gen_ai.usage.text.cache_read.input_tokens": 1152,
+                    "gen_ai.usage.audio.cache_read.input_tokens": 4224,
+                    "gen_ai.usage.image.cache_read.input_tokens": 0,
+                }),
+                json!({
+                    "input": 0, "output": 0, "input_cached_tokens": 0,
+                    "input_text_tokens": 48, "input_cached_text_tokens": 1152,
+                    "input_audio_tokens": 576, "input_cached_audio_tokens": 4224,
+                    "output_text_tokens": 100, "output_audio_tokens": 400,
+                }),
+            ),
+            // Image input has no usage type of its own in these spans.
+            (
+                json!({
+                    "gen_ai.usage.input_tokens": 475,
+                    "gen_ai.usage.input_text_tokens": 110,
+                    "gen_ai.usage.input_audio_tokens": 65,
+                    "gen_ai.usage.image.input_tokens": 300,
+                }),
+                json!({
+                    "input": 0, "input_text_tokens": 110, "input_audio_tokens": 65,
+                    "input_image_tokens": 300,
+                }),
+            ),
+            // Text models have a price for `input`, but none for `input_text_tokens`.
+            (
+                json!({
+                    "gen_ai.usage.input_tokens": 1000,
+                    "gen_ai.usage.output_tokens": 50,
+                    "gen_ai.usage.input_text_tokens": 1000,
+                    "gen_ai.usage.output_text_tokens": 50,
+                    "gen_ai.usage.input_cached_tokens": 200,
+                }),
+                json!({"input": 800, "output": 50, "input_cached_tokens": 200}),
+            ),
+            // Counts that do not add up to the aggregate are no breakdown of it.
+            (
+                json!({
+                    "gen_ai.usage.output_tokens": 40,
+                    "gen_ai.usage.output_audio_tokens": 5,
+                }),
+                json!({"output_audio_tokens": 5, "output": 40}),
+            ),
+        ];
+        for (attrs, expected) in cases {
+            let usage = extract_usage_details(
+                attrs.as_object().unwrap(),
+                "livekit-agents",
+                &mut JsonParseCache::default(),
+            );
+            assert_eq!(json!(usage), expected, "{attrs}");
+        }
+    }
 
     #[test]
     fn generic_usage_splits_claude_platform_cache_write_ttls() {
