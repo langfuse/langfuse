@@ -35,10 +35,3 @@ export function useLangfuseBaseUrl(): string {
 
   return getLangfuseBaseUrl(uiCustomization?.hostname ?? window.origin);
 }
-
-/** useLangfuseEnvCode returns the SDK environment variables for a project, without a secret key. */
-export function useLangfuseEnvCode(projectId: string): string {
-  const baseUrl = useLangfuseBaseUrl();
-
-  return getLangfuseEnvCode(baseUrl, { projectId });
-}

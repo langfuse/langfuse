@@ -154,6 +154,7 @@ export const tableNames = [
   "evaluation_rules",
   "dataset_items",
   "annotation_queue_assignments",
+  "api_keys",
 ] as const;
 
 export type TableNames = (typeof tableNames)[number];

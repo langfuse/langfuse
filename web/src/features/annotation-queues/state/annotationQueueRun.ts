@@ -27,7 +27,10 @@ export type QueueItemLocation = { id: string; observationId?: string };
 export type QueueRunDependencies = {
   isActive: () => boolean;
   loadItem: (itemId: string) => Promise<QueueItem | null>;
-  loadNext: (seenItemIds: string[]) => Promise<QueueItem | null>;
+  loadNext: (
+    seenItemIds: string[],
+    options?: { isBootstrap?: boolean },
+  ) => Promise<QueueItem | null>;
   cacheItem: (item: QueueItem) => void;
   completeItem: (itemId: string) => Promise<unknown>;
   refreshItems: () => Promise<unknown>;
@@ -138,7 +141,7 @@ export function createAnnotationQueueRun({
       if (!initialRequest) {
         initialRequest = initialItemId
           ? dependencies.loadItem(initialItemId)
-          : dependencies.loadNext([]);
+          : dependencies.loadNext([], { isBootstrap: true });
       }
       let item: QueueItem | null;
       try {

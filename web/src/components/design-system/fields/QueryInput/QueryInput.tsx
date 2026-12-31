@@ -367,6 +367,21 @@ export function useQueryInputController() {
 /** The locked tokens, then the query, on one line. */
 const LOCKED_ROW = "flex items-start gap-1.75";
 
+/** searchIconInset reserves room for the search icon, by field size */
+const searchIconInset = { default: "pl-7", large: "pl-8" } as const;
+
+/** searchIconPlaceholderInset starts the placeholder after the search icon, by field size */
+const searchIconPlaceholderInset = {
+  default: "left-7",
+  large: "left-8",
+} as const;
+
+/** searchIconPosition centres the search icon on the first line, by field size */
+const searchIconPosition = {
+  default: "top-1.75 left-2.5",
+  large: "top-2.75 left-2.75",
+} as const;
+
 export function QueryInput(
   props:
     | ({ mode?: "editable" } & React.ComponentProps<typeof QueryInputEditor>)
@@ -376,7 +391,7 @@ export function QueryInput(
         size?: React.ComponentProps<typeof QueryInputEditor>["size"];
       } & Pick<
         React.ComponentProps<typeof QueryInputEditor>,
-        "value" | "tokens" | "locked"
+        "value" | "tokens" | "locked" | "searchIcon"
       >),
 ) {
   if (props.mode === "preview") return <QueryInputPreview {...props} />;
@@ -392,6 +407,7 @@ function QueryInputPreview(
       error={false}
       trailing="none"
       tone={props.tone}
+      searchIcon={props.searchIcon}
     >
       <div className={props.locked === undefined ? undefined : LOCKED_ROW}>
         {props.locked !== undefined && (
@@ -422,6 +438,7 @@ function QueryInputSurface({
   trailing,
   tone = "default",
   focused = false,
+  searchIcon = false,
   children,
 }: {
   size: React.ComponentProps<typeof QueryInputEditor>["size"];
@@ -429,29 +446,51 @@ function QueryInputSurface({
   trailing: "none" | "icon" | "button";
   tone?: "default" | "muted";
   focused?: boolean;
+  searchIcon?: boolean;
   children: React.ReactNode;
 }) {
   return (
-    <InputControl
-      contentLayout="none"
-      height="auto"
-      focused={focused}
-      error={error}
-    >
-      <Slot
-        className={clsx(
-          "relative",
-          // Side padding matches the gap above and below a chip, so the first chip sits evenly.
-          size === "large"
-            ? "min-h-9 px-1.75 py-1.25"
-            : "min-h-7 px-0.75 py-0.25",
-          { "pr-20": trailing === "button", "pr-8": trailing === "icon" },
-          tone === "muted" && "bg-muted/30",
-        )}
+    <>
+      <InputControl
+        contentLayout="none"
+        height="auto"
+        focused={focused}
+        error={error}
       >
-        {children}
-      </Slot>
-    </InputControl>
+        <Slot
+          className={clsx(
+            "relative",
+            // Side padding matches the gap above and below a chip, so the first chip sits evenly.
+            size === "large"
+              ? "min-h-9 px-1.75 py-1.25"
+              : "min-h-7 px-0.75 py-0.25",
+            { "pr-20": trailing === "button", "pr-8": trailing === "icon" },
+            searchIcon && searchIconInset[size ?? "default"],
+            tone === "muted" && "bg-muted/30",
+          )}
+        >
+          {children}
+        </Slot>
+      </InputControl>
+      {searchIcon && <QueryInputSearchIcon size={size} />}
+    </>
+  );
+}
+
+/** QueryInputSearchIcon marks the field as a search */
+function QueryInputSearchIcon({
+  size = "default",
+}: {
+  size: React.ComponentProps<typeof QueryInputEditor>["size"];
+}) {
+  return (
+    <Search
+      aria-hidden
+      __rawClassName={clsx(
+        "text-muted-foreground pointer-events-none absolute h-3.5 w-3.5",
+        searchIconPosition[size],
+      )}
+    />
   );
 }
 
@@ -655,11 +694,15 @@ function QueryInputEditor({
   completions,
   onEditToken,
   tokenEditor,
+  transformPaste,
   size = "default",
+  searchIcon = false,
 }: {
   inputId?: string;
   label: string;
   size?: "default" | "large";
+  /** searchIcon shows a search icon before the query */
+  searchIcon?: boolean;
   value: string;
   /** Only diagnostics the caller has chosen to reveal. */
   diagnostics: readonly { message: string }[];
@@ -687,6 +730,8 @@ function QueryInputEditor({
     valueToToggle?: string,
   ) => void;
   tokenEditor?: { from: number; popupId: string };
+  /** Rewrites pasted text before it is inserted, so the original never enters the value. */
+  transformPaste?: (text: string) => string | Promise<PastedText>;
 }) {
   const id = React.useId();
   const listboxId = `${id}-suggestions`;
@@ -764,6 +809,7 @@ function QueryInputEditor({
   // pushed onto the undo stack, so a first Cmd+Z can't revert to the
   // pre-hydration empty draft and (via blur-commit) wipe the applied filters.
   const hasInteractedRef = React.useRef(false);
+  const latestPasteRef = React.useRef(0);
 
   const setDraftWithSelection = React.useCallback(
     (
@@ -920,15 +966,18 @@ function QueryInputEditor({
     openAutocompleteAfterEdit();
   }, [draftRef, openAutocompleteAfterEdit, setDraftWithSelection]);
 
-  const applyTextInsert = React.useCallback(
-    (insert: string) => {
-      const root = rootRef.current;
-      if (root === null) return;
-      const offsets = selectionOffsets(root);
-      const { from, to } = expandRangeAcrossAtoms(root, {
-        from: offsets.start,
-        to: offsets.end,
-      });
+  const selectedRange = React.useCallback(() => {
+    const root = rootRef.current;
+    if (root === null) return null;
+    const offsets = selectionOffsets(root);
+    return expandRangeAcrossAtoms(root, {
+      from: offsets.start,
+      to: offsets.end,
+    });
+  }, []);
+
+  const applyRangeInsert = React.useCallback(
+    ({ from, to }: { from: number; to: number }, insert: string) => {
       const current = draftRef.current;
       const next = replaceRange(current, from, to, insert);
       // Plain single-character typing at a collapsed caret coalesces into one
@@ -943,6 +992,14 @@ function QueryInputEditor({
       openAutocompleteAfterEdit();
     },
     [draftRef, openAutocompleteAfterEdit, setDraftWithSelection],
+  );
+
+  const applyTextInsert = React.useCallback(
+    (insert: string) => {
+      const range = selectedRange();
+      if (range !== null) applyRangeInsert(range, insert);
+    },
+    [applyRangeInsert, selectedRange],
   );
 
   const applyTextDeletion = React.useCallback(
@@ -1550,7 +1607,28 @@ function QueryInputEditor({
     const clean = event.clipboardData
       .getData("text/plain")
       .replace(/[\n\r\t]+/g, " ");
-    applyTextInsert(clean);
+    if (!transformPaste) {
+      applyTextInsert(clean);
+      return;
+    }
+    const transformed = transformPaste(clean);
+    if (typeof transformed === "string") {
+      applyTextInsert(transformed);
+      return;
+    }
+    // Insert where the paste happened, and only if nothing changed meanwhile.
+    const range = selectedRange();
+    const draftAtPaste = draftRef.current;
+    const pasteId = ++latestPasteRef.current;
+    transformed
+      .then((pasted) => {
+        if (range === null) return;
+        if (pasteId !== latestPasteRef.current) return;
+        if (draftRef.current !== draftAtPaste) return;
+        applyRangeInsert(range, pasted.text);
+        pasted.onInserted?.();
+      })
+      .catch(() => undefined);
   };
 
   const onFocus = (event: React.FocusEvent<HTMLElement>) => {
@@ -1862,6 +1940,7 @@ function QueryInputEditor({
         size={size}
         error={showGlobalDiagnostics}
         focused={editorFocused}
+        searchIcon={searchIcon}
         trailing={
           action !== undefined && !showGlobalDiagnostics ? "button" : "icon"
         }
@@ -1900,7 +1979,11 @@ function QueryInputEditor({
                   // button (right-20) is hidden while diagnostics show, when the
                   // error icon takes over the top-right corner (right-8).
                   locked === undefined &&
+                    !searchIcon &&
                     (size === "large" ? "left-2.75" : "left-2.5"),
+                  locked === undefined &&
+                    searchIcon &&
+                    searchIconPlaceholderInset[size],
                   locked === undefined &&
                     (action !== undefined && !showGlobalDiagnostics
                       ? "right-20"
@@ -2371,3 +2454,6 @@ function RemoveTokenButton({
     </button>
   );
 }
+
+/** PastedText is an async paste result, with a callback that runs only once the text is inserted */
+export type PastedText = { text: string; onInserted?: () => void };

@@ -22,14 +22,14 @@ describe("classifyTrpcToastError", () => {
   it("recognizes a raw failed fetch without relabeling a linked client bug", () => {
     const offline = new TypeError("Failed to fetch");
     const clientBug = new Error("Transformer invariant failed");
-    rememberTrpcToastOperation(offline, "projectApiKeys.create");
-    rememberTrpcToastOperation(clientBug, "projectApiKeys.create");
+    rememberTrpcToastOperation(offline, "apiKeys.create");
+    rememberTrpcToastOperation(clientBug, "apiKeys.create");
 
     expect(
       classifyTrpcToastError(offline, "project_api_key.create"),
     ).toMatchObject({
       operation: "project_api_key.create",
-      trpcPath: "projectApiKeys.create",
+      trpcPath: "apiKeys.create",
       errorOrigin: "network",
       errorCategory: "transient",
     });
