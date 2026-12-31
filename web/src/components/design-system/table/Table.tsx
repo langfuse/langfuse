@@ -466,8 +466,20 @@ export function Table<TData extends object>({
                         : selectedRowId === row.id
                     }
                     onClick={(event) => {
-                      if (shouldIgnoreRowClickTarget(event.target)) return;
-                      handleRowClick?.(row.original, event);
+                      if (
+                        !handleRowClick ||
+                        shouldIgnoreRowClickTarget(event.target)
+                      )
+                        return;
+                      const selection =
+                        event.currentTarget.ownerDocument.getSelection();
+                      if (
+                        selection &&
+                        !selection.isCollapsed &&
+                        selection.containsNode(event.currentTarget, true)
+                      )
+                        return;
+                      handleRowClick(row.original, event);
                     }}
                     onKeyDown={(event) => {
                       if (event.key !== "Enter" && event.key !== " ") return;
