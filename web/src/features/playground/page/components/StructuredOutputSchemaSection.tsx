@@ -2,10 +2,17 @@
 import React, { useCallback, useEffect } from "react";
 
 import { usePlaygroundContext } from "@/src/features/playground/page/context/PlaygroundProvider";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/ui/button";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { ScrollArea } from "@/src/components/ui/ScrollArea";
-import { PlusIcon, PencilIcon, MinusCircle, BoxIcon } from "@langfuse/icons";
+import {
+  PlusIcon,
+  PencilIcon,
+  MinusCircle,
+  BoxIcon,
+  Check,
+} from "@langfuse/icons";
 import { type LlmSchema } from "@langfuse/shared";
 import { api } from "@/src/utils/api";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
@@ -108,8 +115,10 @@ export const StructuredOutputSchemaPopover = ({
     }
   };
 
-  const handleRemoveSchema = () => {
-    setStructuredOutputSchema(null);
+  const handleDeleteSchema = (deletedSchema: LlmSchema) => {
+    if (structuredOutputSchema?.id === deletedSchema.id) {
+      setStructuredOutputSchema(null);
+    }
   };
 
   return (
@@ -120,7 +129,7 @@ export const StructuredOutputSchemaPopover = ({
       />
       <CommandList className="max-h-[300px] overflow-y-auto">
         <CommandEmpty>No schemas found.</CommandEmpty>
-        <CommandGroup>
+        <CommandGroup heading="Saved schemas">
           {savedSchemas.map((schema) => (
             <CommandItem
               key={schema.id}
@@ -149,7 +158,7 @@ export const StructuredOutputSchemaPopover = ({
                   onOpenSchemaDialog({
                     existingLlmSchema: schema,
                     onSave: handleSelectSchema,
-                    onDelete: () => handleRemoveSchema(),
+                    onDelete: handleDeleteSchema,
                   });
                 }}
               >
@@ -294,7 +303,7 @@ export const StructuredOutputSchemaSection = ({
           <p className="text-muted-foreground text-xs">No schema provided.</p>
         </div>
       ) : (
-        <div className="space-y-1">
+        <div className="w-0 min-w-full">
           <div
             className="bg-background hover:bg-accent/50 relative cursor-pointer rounded-md border p-2 pr-10 transition-colors duration-200"
             onClick={openAttachedSchema}
@@ -312,23 +321,28 @@ export const StructuredOutputSchemaSection = ({
             >
               <MinusCircle size="base" color="default" />
             </Button>
-            <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1">
-              <BoxIcon size="base" color="muted" __rawClassName="mt-0.5" />
-              <div className="min-w-0">
+            <div className="min-w-0 space-y-1">
+              <div className="flex items-center gap-2">
                 <h3
                   className="truncate text-sm font-bold"
                   title={structuredOutputSchema.name}
                 >
                   {structuredOutputSchema.name}
                 </h3>
-                {!isSchemaSaved(structuredOutputSchema) ? (
-                  <span className="bg-muted text-muted-foreground mt-1 inline-flex rounded px-1 py-0.5 text-xs">
-                    Unsaved
-                  </span>
-                ) : null}
+                <Badge
+                  color="success"
+                  size="md"
+                  leadingIcon={Check}
+                  text="Active"
+                />
               </div>
+              {!isSchemaSaved(structuredOutputSchema) ? (
+                <span className="bg-muted text-muted-foreground inline-flex rounded px-1 py-0.5 text-xs">
+                  Unsaved
+                </span>
+              ) : null}
               <p
-                className="text-muted-foreground col-start-2 line-clamp-2 text-xs break-words"
+                className="text-muted-foreground line-clamp-2 text-xs break-words"
                 title={structuredOutputSchema.description}
               >
                 {structuredOutputSchema.description}
