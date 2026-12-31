@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { normalizeSpanIO } from "../../../parser";
 import {
+  aiSdkLegacyMimeTypeFixtures,
   aiSdkResultTextFixtures,
   capturedTraceFixtures,
   documentedPromptFixtures,
@@ -14,6 +15,7 @@ describe("AI SDK normalized I/O", () => {
     ...capturedTraceFixtures,
     ...documentedPromptFixtures,
     ...aiSdkResultTextFixtures,
+    ...aiSdkLegacyMimeTypeFixtures,
     vercelAiSdkMixedToolMessagesFixture,
     vercelAiSdkOutputToolCallFixture,
   ])("$name", ({ spanIO, expected }) => {
