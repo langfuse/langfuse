@@ -34,14 +34,11 @@ export function ConnectionTestStatus({
 }: ConnectionTestStatusProps) {
   const display = STATUS_DISPLAY[status];
   return (
-    <div className="order-last mb-2 flex items-center gap-3 self-center sm:order-none sm:mr-auto sm:mb-0">
+    <div className="order-last mb-2 flex items-center gap-3 self-center text-sm sm:order-none sm:mr-auto sm:mb-0">
       {/* `leading-none` shrinks the line box to the glyphs, so centring the dot on it does not depend on the font's x-height. */}
       <span
         role="status"
-        className={cn(
-          "flex items-center gap-2 text-sm leading-none",
-          display.text,
-        )}
+        className={cn("flex items-center gap-2 leading-none", display.text)}
       >
         <span
           className={cn("size-2 shrink-0 rounded-full", display.dot)}

@@ -39,6 +39,8 @@ interface UseEventsTraceDataProps {
   enabled?: boolean;
   /** Silence global 401 and 404 toasts when the caller renders them inline. */
   silenceNotFound?: boolean;
+  /** Silence all global error toasts on the primary trace query when rendered inline. */
+  silenceAllErrors?: boolean;
 }
 
 interface UseEventsTraceDataResult {
@@ -78,10 +80,26 @@ interface UseEventsTraceDataResult {
 export function useEventsTraceData(
   props: UseEventsTraceDataProps,
 ): UseEventsTraceDataResult {
-  const { projectId, traceId, enabled = true, silenceNotFound = false } = props;
-  const notFoundMeta = silenceNotFound
-    ? { silentHttpCodes: [401, 404] }
-    : undefined;
+  const {
+    projectId,
+    traceId,
+    enabled = true,
+    silenceNotFound = false,
+    silenceAllErrors = false,
+  } = props;
+  let primaryQueryMeta:
+    | { silentAllErrors: true }
+    | { silentHttpCodes: number[] }
+    | undefined;
+  if (silenceAllErrors) {
+    primaryQueryMeta = { silentAllErrors: true };
+  } else if (silenceNotFound) {
+    primaryQueryMeta = { silentHttpCodes: [401, 404] };
+  }
+  const scoresQueryMeta =
+    silenceNotFound || silenceAllErrors
+      ? { silentHttpCodes: [401, 404] }
+      : undefined;
 
   // Step 1: Fetch all observations for this trace (without I/O for performance)
   const eventsQuery = api.events.byTraceId.useQuery(
@@ -95,7 +113,7 @@ export function useEventsTraceData(
       retry: shouldRetryResourceQuery,
       staleTime: 60 * 1000, // 1 minute
       placeholderData: keepPreviousData,
-      meta: notFoundMeta,
+      meta: primaryQueryMeta,
     },
   );
 
@@ -165,7 +183,7 @@ export function useEventsTraceData(
       retry: shouldRetryResourceQuery,
       staleTime: 60 * 1000,
       placeholderData: keepPreviousData,
-      meta: notFoundMeta,
+      meta: scoresQueryMeta,
     },
   );
 

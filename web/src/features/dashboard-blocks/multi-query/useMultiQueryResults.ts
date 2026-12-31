@@ -7,6 +7,7 @@ import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hook
 import { shouldUseWidgetSSE } from "@/src/features/widgets/utils";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
 import {
+  multiQueryLoadingProgress,
   normalizeMultiQueryResults,
   type MultiQueryPlan,
   type PlannedMultiQuery,
@@ -42,6 +43,14 @@ function useQuerySlot(
   const utils = api.useUtils();
   const category = source?.homeCategory;
   const scoreFilters = source?.homeScoreFilters;
+  const streamsProgress =
+    shouldUseWidgetSSE({
+      isV4Enabled: context.readPath === "v4",
+      version,
+    }) &&
+    !context.fetchQuery &&
+    !category &&
+    !scoreFilters;
   const fetchScore =
     source && scoreFilters
       ? {
@@ -64,7 +73,7 @@ function useQuerySlot(
           },
         }
       : undefined;
-  return useScheduledDashboardExecuteQuery(
+  const scheduled = useScheduledDashboardExecuteQuery(
     {
       projectId: context.projectId,
       version,
@@ -102,12 +111,10 @@ function useQuerySlot(
       trpc: { context: { skipBatch: true } },
       meta: { silentAllErrors: true },
       retry: false,
-      useSSE: shouldUseWidgetSSE({
-        isV4Enabled: context.readPath === "v4",
-        version,
-      }),
+      useSSE: streamsProgress,
     },
   );
+  return { ...scheduled, usesBackendProgress: streamsProgress };
 }
 
 /** Five fixed slots keep hooks stable while each ordinary query owns its scheduler registration. */
@@ -129,8 +136,9 @@ export function useMultiQueryResults(
     useQuerySlot(plan?.queries[3], { ...context, slotId: `${instance}:3` }),
     useQuerySlot(plan?.queries[4], { ...context, slotId: `${instance}:4` }),
   ];
-  return normalizeMultiQueryResults(
-    plan ?? { queries: [], warnings: [] },
-    results,
-  );
+  const activePlan = plan ?? { queries: [], warnings: [] };
+  return {
+    ...normalizeMultiQueryResults(activePlan, results),
+    loadingProgress: multiQueryLoadingProgress(activePlan, results),
+  };
 }

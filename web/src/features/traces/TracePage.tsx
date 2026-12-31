@@ -188,13 +188,8 @@ export function TracePage({
                   ...(typeof display === "string" ? { display } : {}),
                   ...(aggregation === "session" ? { aggregation } : {}),
                 });
-                const timestamp =
-                  entry.params && entry.params.timestamp
-                    ? encodeURIComponent(entry.params.timestamp)
-                    : undefined;
-
-                if (timestamp) {
-                  queryParams.set("timestamp", timestamp);
+                if (entry.params?.timestamp) {
+                  queryParams.set("timestamp", entry.params.timestamp);
                 }
 
                 const finalQueryString = queryParams.size

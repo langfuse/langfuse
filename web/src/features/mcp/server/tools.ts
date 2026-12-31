@@ -9,6 +9,7 @@ import { canCallWithoutWriteApproval } from "@langfuse/shared/in-app-agent/serve
 import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
 import { authorizeProject } from "@/src/features/rbac/authorize";
 import type { ToolDefinition, ToolHandler } from "../core/define-tool";
+import type { McpTaskKind } from "../core/tasks";
 import type { ServerContext } from "../types";
 import type { McpToolset } from "./toolsets";
 import { promptsFeature } from "./prompts";
@@ -78,6 +79,9 @@ export interface McpFeatureModule {
 
   /** Whether the feature is offered in the given context (entitlements, flags). */
   isEnabled?: (context: ServerContext) => boolean | Promise<boolean>;
+
+  /** Tasks this feature's tools start, served through tasks/get and tasks/cancel. */
+  taskKinds?: readonly McpTaskKind[];
 }
 
 const MCP_FEATURES = [
@@ -172,6 +176,27 @@ export async function getEnabledTools(
     );
   if (context.projectId) return tools;
   return tools.map(withProjectIdArgument);
+}
+
+/**
+ * getEnabledTaskKinds lists the task kinds of the features enabled in context.
+ * A `?toolsets=` selection does not narrow it: it only hides tool definitions.
+ */
+export async function getEnabledTaskKinds(
+  context: ServerContext,
+): Promise<McpTaskKind[]> {
+  // Only features with tasks are checked, so other requests pay nothing.
+  const withTasks = MCP_FEATURES.filter(
+    (feature: McpFeatureModule) => (feature.taskKinds?.length ?? 0) > 0,
+  );
+  const enabled = await Promise.all(
+    withTasks.map(async (feature: McpFeatureModule) =>
+      !feature.isEnabled || (await feature.isEnabled(context))
+        ? (feature.taskKinds ?? [])
+        : [],
+    ),
+  );
+  return enabled.flat();
 }
 
 /** isFeatureSelected is whether the client's `?toolsets=` selection lists the feature. */

@@ -48,7 +48,6 @@ export function TopicGroupsMenu({
   const openGroup = grouped
     ? groups.find((group) => group.id === controls.openGroupId)
     : undefined;
-  const summary = grouped ? `${shownCount} of ${groups.length} shown` : "off";
   return (
     <span className="ph-no-capture flex shrink-0 items-center gap-1">
       <FloatingController
@@ -172,23 +171,11 @@ export function TopicGroupsMenu({
           <button
             {...getTriggerProps()}
             type="button"
-            className="text-foreground hover:bg-accent focus-visible:ring-ring inline-flex h-6 items-center gap-1.5 rounded-sm border px-2 text-xs font-bold whitespace-nowrap focus-visible:ring-2 focus-visible:outline-hidden"
+            className="text-foreground hover:bg-accent focus-visible:ring-ring inline-flex h-6 items-center gap-1.5 rounded-sm px-2 text-sm whitespace-nowrap focus-visible:ring-2 focus-visible:outline-hidden"
           >
-            {title}:{" "}
-            {openGroup ? (
-              <span className="flex max-w-48 min-w-0 items-center gap-1.5">
-                <span
-                  aria-hidden
-                  className="size-2 shrink-0 rounded-full"
-                  style={{ backgroundColor: openGroup.color }}
-                />
-                <span className="truncate" title={openGroup.name}>
-                  {openGroup.name}
-                </span>
-              </span>
-            ) : (
-              summary
-            )}
+            {grouped
+              ? `Show ${shownCount + (unassigned && controls.showUnassigned ? 1 : 0)}/${groups.length + (unassigned ? 1 : 0)} ${noun}`
+              : `${title}: off`}
             <DropdownIndicator />
           </button>
         )}

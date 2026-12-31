@@ -109,13 +109,39 @@ describe("displayNameForFilterColumn", () => {
     ["model", "Model"],
     ["Model", "Model"],
     ["isRootObservation", "Is Root Observation"],
-    ["userId", "User"],
+    ["userId", "User ID"],
+    ["User", "User ID"],
+    ["sessionId", "Session ID"],
+    ["Session", "Session ID"],
+    ["tags", "Trace Tags"],
+    ["Tags", "Trace Tags"],
     ["calledToolNames", "Tool Names (Called)"],
     ["level", "Status"],
     ["Level", "Status"],
     ["Status", "Status"],
   ])("resolves %s to %s", (column, expected) => {
     expect(displayNameForFilterColumn(column)).toBe(expected);
+  });
+
+  it.each([
+    ["userId", ["User", "user", "User ID", "userId"]],
+    ["sessionId", ["Session", "session", "Session ID", "sessionId"]],
+    ["tags", ["Tags", "tags", "Trace Tags", "traceTags"]],
+  ])("maps every saved spelling of %s onto that view field", (field, saved) => {
+    for (const view of ["observations", "traces", "scores-numeric"] as const) {
+      const mapped = mapLegacyUiTableFilterToView(
+        view,
+        saved.map((column) => ({
+          column,
+          type: "string",
+          operator: "=",
+          value: "x",
+        })),
+      );
+      expect(mapped.map(({ column }) => column)).toEqual(
+        saved.map(() => field),
+      );
+    }
   });
 
   it("unmapped column: falls back to the raw column", () => {

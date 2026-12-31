@@ -1,7 +1,7 @@
 import { cn } from "@/src/utils/tailwind";
 import { ArrowUpRight } from "@langfuse/icons";
 import Link from "next/link";
-import { type ReactNode } from "react";
+import { type ComponentProps, type ReactNode } from "react";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import {
@@ -18,7 +18,7 @@ import { useRouter } from "next/router";
 type SettingsPage = {
   title: string;
   slug: string;
-  isInternalFeature?: boolean;
+  releaseStatus?: ComponentProps<typeof FeatureReleaseStatus>["status"];
   section?: string;
   show?: boolean | (() => boolean);
   /** Lists the page but blocks opening it; shown as the entry's tooltip */
@@ -205,6 +205,9 @@ function NavEntry({
       <Link href={page.href} className={navEntryClassName}>
         {page.title}
         {page.indicator && <NavIndicator />}
+        {page.releaseStatus && (
+          <FeatureReleaseStatus status={page.releaseStatus} />
+        )}
         {!page.internal && <ArrowUpRight size="base" __rawClassName="inline" />}
       </Link>
     );
@@ -221,7 +224,9 @@ function NavEntry({
     >
       {page.title}
       {page.indicator && <NavIndicator />}
-      {page.isInternalFeature && <FeatureReleaseStatus status="internal" />}
+      {page.releaseStatus && (
+        <FeatureReleaseStatus status={page.releaseStatus} />
+      )}
     </Link>
   );
 }

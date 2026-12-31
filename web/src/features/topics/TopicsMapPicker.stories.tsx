@@ -277,18 +277,16 @@ export const TestExplainsNewEntries = meta.story({
   play: async ({ canvasElement }) => {
     const picker = await openPicker(canvasElement);
     await userEvent.hover(picker.getByRole("button", { name: "New live map" }));
-    await expect(
-      picker.getByText(/keeps sorting new traces into them/),
-    ).toBeVisible();
+    await expect(picker.getByText(/keeps sorting new ones in/)).toBeVisible();
     await userEvent.hover(picker.getByRole("button", { name: "New snapshot" }));
     await expect(
-      picker.getByText(/A snapshot doesn’t change afterwards/),
+      picker.getByText(/Runs once, then never changes/),
     ).toBeVisible();
     await userEvent.hover(
       picker.getByRole("button", { name: /Support agent/ }),
     );
     await expect(
-      picker.queryByText(/A snapshot doesn’t change afterwards/),
+      picker.queryByText(/Runs once, then never changes/),
     ).not.toBeInTheDocument();
   },
 });
@@ -325,7 +323,7 @@ export const TestKeepsHeightWhilePreviewing = meta.story({
         picker.getByRole("button", { name: "New snapshot" }),
       );
       await expect(
-        picker.getByText(/A snapshot doesn’t change afterwards/),
+        picker.getByText(/Runs once, then never changes/),
       ).toBeVisible();
       await expect(dialog.getBoundingClientRect().height).toBe(height);
     } finally {

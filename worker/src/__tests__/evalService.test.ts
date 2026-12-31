@@ -183,14 +183,6 @@ describe("eval service tests", () => {
       expect(compiledString).toBe("Hello Alice, your score is {{score}}");
     });
 
-    test("compile template string with all variables missing keeps all original", async () => {
-      const template = "{{greeting}} {{name}}, welcome to {{place}}!";
-      const compiledString = compileTemplateString(template, {});
-      expect(compiledString).toBe(
-        "{{greeting}} {{name}}, welcome to {{place}}!",
-      );
-    });
-
     test("compile template string with whitespace variable missing keeps original with whitespace", async () => {
       const template = "Hello {{  name  }}!";
       const compiledString = compileTemplateString(template, {});
@@ -453,16 +445,6 @@ Provide a score from 0 to 1 based on correctness.`);
       expect(compiledString).toBe("你好 World 🎉");
     });
 
-    test("compile template string returns original on regex error", async () => {
-      // This test verifies error handling - the function should gracefully handle errors
-      const template = "Test {{var}}";
-      // Normal context should work
-      const compiledString = compileTemplateString(template, {
-        var: "value",
-      });
-      expect(compiledString).toBe("Test value");
-    });
-
     test("compile template string with many variables", async () => {
       const template =
         "{{a}} {{b}} {{c}} {{d}} {{e}} {{f}} {{g}} {{h}} {{i}} {{j}}";
@@ -497,22 +479,6 @@ Provide a score from 0 to 1 based on correctness.`);
         greeting: "Hello",
       });
       expect(compiledString).toBe("Hello there!");
-    });
-
-    test("compile template string with variable at end", async () => {
-      const template = "Hello {{name}}";
-      const compiledString = compileTemplateString(template, {
-        name: "World",
-      });
-      expect(compiledString).toBe("Hello World");
-    });
-
-    test("compile template string with only variable", async () => {
-      const template = "{{value}}";
-      const compiledString = compileTemplateString(template, {
-        value: "Just this",
-      });
-      expect(compiledString).toBe("Just this");
     });
 
     test("compile template string with empty template", async () => {

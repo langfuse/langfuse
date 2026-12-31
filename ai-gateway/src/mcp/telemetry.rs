@@ -7,7 +7,7 @@ use serde_json::{Value, value::RawValue};
 
 use crate::{
     correlation::RequestCorrelation,
-    guardrails::{Finding, GuardrailLocation},
+    guardrails::{Finding, Guardrail},
     observability::ErrorOrigin,
     resolution::{GatewayAttribution, IngestionMode, McpResolvedContext, McpServerTarget},
     telemetry::{
@@ -79,8 +79,13 @@ impl McpTelemetrySession {
         correlation: &mut RequestCorrelation,
     ) -> Self {
         let observation_kind = parsed.observation_kind();
-        let delivery = observation_kind
-            .and_then(|_| DeliveryContext::from_mcp(resolved, &parsed.trace_headers));
+        let delivery = observation_kind.and_then(|_| {
+            DeliveryContext::from_mcp(
+                resolved,
+                &parsed.trace_headers,
+                parsed.client_metadata.as_ref(),
+            )
+        });
         if let Some(delivery) = &delivery {
             correlation.record_generation(delivery.generation_ids());
         }
@@ -88,9 +93,10 @@ impl McpTelemetrySession {
         let captures_content = observation_kind.is_some() && ingestion_mode == IngestionMode::Full;
         let needs_checked_input = captures_content
             && parsed.method == "tools/call"
-            && resolved.guardrails().iter().any(|guardrail| {
-                guardrail.is_active_on(GuardrailLocation::Request) && guardrail.is_input_rewriting()
-            });
+            && resolved
+                .guardrails()
+                .iter()
+                .any(Guardrail::is_input_rewriting);
         let input = if captures_content && !needs_checked_input {
             parsed.take_params_for_telemetry()
         } else {

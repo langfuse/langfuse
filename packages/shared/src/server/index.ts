@@ -72,6 +72,8 @@ export * from "./evals/llmEvaluatorExecution";
 export * from "./evals/decisionModelEvaluatorExecution";
 export * from "./evals/traceEvalsProcessingGate";
 export * from "./evals/sessionEvalsConfig";
+export * from "./evals/sessionEvalsProcessingGate";
+export * from "./evals/loadSessionTranscript";
 export * from "./llm/createDecisionModelClient";
 export * from "./llm/typesafe/typeSafeDecisionModelClient";
 export * from "./utils/traceId";
@@ -229,7 +231,6 @@ export * from "./redis/blobStorageIntegrationProcessingQueue";
 export * from "./redis/dataRetentionQueue";
 export * from "./redis/dataRetentionProcessingQueue";
 export * from "./redis/coreDataS3ExportQueue";
-export * from "./redis/meteringDataPostgresExportQueue";
 export * from "./redis/notificationQueue";
 export * from "./webhooks/validation";
 export * from "./webhooks/ipBlocking";
@@ -511,6 +512,7 @@ export { getSessionIdsFromEvents } from "./repositories/events";
 export { getEventsStreamForEval } from "./repositories/events-stream";
 export {
   getEventsDispatchEventStream,
+  getEventsDispatchSessionEventStream,
   getTopicCostEstimateEventStream,
   type EventsDispatchEventRow,
 } from "./repositories/events-dispatch";
@@ -614,9 +616,6 @@ export { type PayloadError } from "./repositories/dataset-items";
 export { type CreateManyItemsPayload } from "./repositories/dataset-items";
 export { type CreateManyItemsInsert } from "./repositories/dataset-items";
 export { type CreateManyValidationError } from "./repositories/dataset-items";
-export { type ItemBase } from "./repositories/dataset-items";
-export { type ItemWithIO } from "./repositories/dataset-items";
-export { type ItemWithDatasetName } from "./repositories/dataset-items";
 export { createDatasetItemFilterState } from "./repositories/dataset-items";
 export { getDatasetItemById } from "./repositories/dataset-items";
 export { getDatasetItems } from "./repositories/dataset-items";
@@ -636,7 +635,6 @@ export { validateDatasetItemMediaReferences } from "./repositories/dataset-item-
 export { markDatasetMediaUploadComplete } from "./repositories/dataset-item-media";
 export { declarePendingDatasetItemMedia } from "./repositories/dataset-item-media";
 export { linkDatasetItemMedia } from "./repositories/dataset-item-media";
-export { deleteDatasetItemMediaLinks } from "./repositories/dataset-item-media";
 export { type CommentObjectType } from "./repositories/comments";
 export { type CommentCountOperator } from "./repositories/comments";
 export { type CommentContentOperator } from "./repositories/comments";
@@ -712,6 +710,7 @@ export {
 export { getTopicSetupTraceNames } from "./repositories/topic-setup-events";
 export { getTopicCostEstimateSample } from "./repositories/topic-setup-events";
 export {
+  getTopicFacetFlowCounts,
   getTopicFacetSummaryCountsByProjectInCreationInterval,
   getTopicResultCounts,
   type TopicResultCounts,
@@ -820,6 +819,7 @@ export { scoresTableUiColumnDefinitionsFromEvents } from "./tableMappings/mapSco
 export { datasetRunItemsTableUiColumnDefinitions } from "./tableMappings/mapDatasetRunItemsTable";
 export { mapDatasetRunItemFilterColumn } from "./tableMappings/mapDatasetRunItemsTable";
 export { AI_GATEWAY_INSTRUMENTATION_SCOPE_NAME } from "./otel/OtelIngestionProcessor";
+export { withoutPublicFlags } from "./otel/withoutPublicFlags";
 export { type OtelIngestionProcessorConfig } from "./otel/OtelIngestionProcessor";
 export { type ResourceSpan } from "./otel/OtelIngestionProcessor";
 export { OtelIngestionProcessor } from "./otel/OtelIngestionProcessor";
@@ -836,7 +836,6 @@ export { publishInternalOtelSpans } from "./otel/internalTraceOtelWriter";
 export { type InternalOtelSpanInput } from "./otel/internalTraceOtelWriter";
 export { writeInternalTraceViaOtelIngestion } from "./otel/internalTraceOtelWriter";
 export { publishAiFeatureTraceViaOtelIngestion } from "./otel/internalAiFeatureOtelWriter";
-export * from "./datasets/executeWithDatasetServiceStrategy";
 
 export * from "./data-deletion/ingestionFileDeletion";
 export * from "./media-deletion";

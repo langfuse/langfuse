@@ -24,6 +24,7 @@ export function buildEvalScoreWritePayloads(params: {
   scoreTimestamp: Date;
   traceId: string | null;
   observationId: string | null;
+  sessionId?: string;
   environment: string;
   executionTraceId: string;
   executionMetadata: Record<string, string>;
@@ -50,6 +51,7 @@ export function buildEvalScoreWritePayloads(params: {
           id: scoreId,
           traceId: params.traceId,
           observationId: params.observationId,
+          sessionId: params.sessionId,
           name: score.name,
           comment: score.comment,
           metadata: {

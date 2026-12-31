@@ -105,11 +105,11 @@ impl Guardrails {
         incoming_headers: &HeaderMap,
         observation: &RequestObservation,
     ) -> Result<Outcome, ResolutionError> {
-        if !context.guardrails().iter().any(Guardrail::is_active) {
+        let guardrails = active_guardrails_on(context.guardrails(), GuardrailLocation::Request);
+        if guardrails.is_empty() {
             return Ok(Outcome::default());
         }
         observation.record_guardrails_evaluated();
-        let guardrails: Arc<[Guardrail]> = context.guardrails().into();
         let organization_id = context.attribution().organization_id().as_str().to_owned();
         let body = request.body().clone();
         let scanned = request.scanned.clone();
@@ -134,9 +134,9 @@ impl Guardrails {
                 )
                 .await
                 .ok_or(ResolutionError::Busy)?;
-            let needs_entire_input = guardrails.iter().any(|guardrail| {
-                guardrail.is_active() && guardrail.scope == GuardrailScope::EntireInput
-            });
+            let needs_entire_input = guardrails
+                .iter()
+                .any(|guardrail| guardrail.scope == GuardrailScope::EntireInput);
             let bytes = turn
                 .as_ref()
                 .map_or(0, |turn| turn.bytes_for_scope(needs_entire_input));
@@ -216,7 +216,7 @@ impl Guardrails {
     ) -> Result<Outcome, ResolutionError> {
         let Some(response_spec) = crate::capture::response_spec(api_format) else {
             return Ok(fail_closed_response_outcome(
-                context.response_guardrails(),
+                context.guardrails(),
                 BlockReason::Unreadable,
             ));
         };
@@ -231,7 +231,7 @@ impl Guardrails {
         };
         self.check_parsed_guardrails(
             spec,
-            context.response_guardrails().into(),
+            active_guardrails_on(context.guardrails(), spec.location),
             context.attribution().organization_id().as_str(),
             body,
             incoming_headers,
@@ -254,11 +254,7 @@ impl Guardrails {
         incoming_headers: &HeaderMap,
         observation: &RequestObservation,
     ) -> Result<Outcome, ResolutionError> {
-        let guardrails: Arc<[Guardrail]> = guardrails
-            .iter()
-            .filter(|guardrail| guardrail.is_active_on(spec.location))
-            .cloned()
-            .collect();
+        let guardrails = active_guardrails_on(guardrails, spec.location);
         if guardrails.is_empty() {
             return Ok(Outcome::default());
         }
@@ -279,7 +275,7 @@ impl Guardrails {
         body: Vec<Bytes>,
         incoming_headers: &HeaderMap,
     ) -> Result<Outcome, ResolutionError> {
-        if !guardrails.iter().any(Guardrail::is_active) {
+        if guardrails.is_empty() {
             return Ok(Outcome::default());
         }
         let body_bytes = body.iter().map(Bytes::len).sum();
@@ -558,7 +554,7 @@ impl Guardrail {
     /// Whether this guardrail rewrites request input before forwarding.
     /// Refused requests stop before that rewrite, so their raw input must not be recorded.
     pub(crate) fn is_input_rewriting(&self) -> bool {
-        self.is_active()
+        self.is_active_on(GuardrailLocation::Request)
             && matches!(
                 self.action,
                 GuardrailAction::Redact | GuardrailAction::Enforce
@@ -606,7 +602,7 @@ impl<'de> Deserialize<'de> for Guardrail {
             action: GuardrailAction,
             #[serde(default)]
             scope: GuardrailScope,
-            /// Absent on model calls, which list request and response guardrails separately.
+            /// Absent on model calls before version 3, which list each side separately.
             #[serde(default = "GuardrailLocation::all")]
             runs_on: Vec<GuardrailLocation>,
             #[serde(default)]
@@ -745,6 +741,14 @@ impl GuardrailLocation {
     pub(crate) fn all() -> Vec<Self> {
         vec![Self::Request, Self::Response]
     }
+}
+
+fn active_guardrails_on(guardrails: &[Guardrail], location: GuardrailLocation) -> Arc<[Guardrail]> {
+    guardrails
+        .iter()
+        .filter(|guardrail| guardrail.is_active_on(location))
+        .cloned()
+        .collect()
 }
 
 /// Fail-closed outcome for an unreadable or oversized response (e.g. non-identity
@@ -930,6 +934,16 @@ impl GuardrailRejection {
                 ErrorOrigin::Provider
             }
         }
+    }
+
+    /// Whether the client should not resend the request: a policy matched, or the
+    /// guardrail could not process it. That includes a redact scan over its time limit,
+    /// since every resend would run the slow scan again.
+    pub(crate) fn is_final(&self) -> bool {
+        matches!(
+            (self.location, self.reason),
+            (_, BlockReason::Policy) | (GuardrailLocation::Request, BlockReason::Unreadable)
+        )
     }
 
     /// Deterministic 5xx response rejections (buffer cap exceeded or unreadable

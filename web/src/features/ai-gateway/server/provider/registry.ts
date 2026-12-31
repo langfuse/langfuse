@@ -96,7 +96,7 @@ const GatewayResolveGuardrailScopeSchema = z.enum([
   "entire_input",
 ]);
 
-/** Absent on model calls, which list request and response guardrails separately. */
+/** Absent on model calls before version 3, which list request and response guardrails separately. */
 const GatewayResolveGuardrailRunsOnSchema = z
   .array(z.enum(["request", "response"]))
   .min(1);
@@ -303,8 +303,8 @@ export type GatewayResolveGuardrails = z.infer<
   typeof GatewayResolveGuardrailsSchema
 >;
 
-export const MAX_GATEWAY_RESOLVE_VERSION = 2;
-export type GatewayResolveVersion = 1 | 2;
+export const MAX_GATEWAY_RESOLVE_VERSION = 3;
+export type GatewayResolveVersion = 1 | 2 | 3;
 
 export const GatewayResolveUserGroupsSchema = z.array(
   z.object({ id: z.string(), name: z.string() }).strict(),
@@ -506,9 +506,17 @@ const GatewayResolveResponseV2Schema = z
   })
   .strict();
 
+// Lists each guardrail once in `guardrails`, with `runs_on` naming the checked sides.
+const GatewayResolveResponseV3Schema = GatewayResolveResponseV2Schema.omit({
+  response_guardrails: true,
+})
+  .extend({ version: z.literal(3) })
+  .strict();
+
 export const GatewayResolveResponseSchema = z.discriminatedUnion("version", [
   GatewayResolveResponseV1Schema,
   GatewayResolveResponseV2Schema,
+  GatewayResolveResponseV3Schema,
 ]);
 export type GatewayResolveResponseV1 = z.infer<
   typeof GatewayResolveResponseV1Schema

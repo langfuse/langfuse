@@ -94,6 +94,7 @@ export default function TopicFacetPage() {
       facets={facets.data}
       source={source}
       ruleId={isNew ? ruleId : null}
+      duplicateRuleId={ruleId}
     />
   );
 }
@@ -117,6 +118,7 @@ function TopicFacetPageContent({
   facets,
   source,
   ruleId,
+  duplicateRuleId,
 }: {
   projectId: string;
   facet: TopicFacet | undefined;
@@ -124,6 +126,8 @@ function TopicFacetPageContent({
   source: TopicFacet | undefined;
   /** The live map the page was opened from; a new facet can join it. */
   ruleId: string | null;
+  /** The live map a duplicate of this facet is opened from. */
+  duplicateRuleId: string | null;
 }) {
   const router = useRouter();
   const utils = api.useUtils();
@@ -329,7 +333,7 @@ function TopicFacetPageContent({
                   disabled={!canWrite}
                   onClick={() =>
                     router.push(
-                      `${topicFacetHref(projectId, NEW_TOPIC_FACET_ID)}?from=${facet.id}`,
+                      `${topicFacetHref(projectId, NEW_TOPIC_FACET_ID)}?from=${facet.id}${duplicateRuleId ? `&rule=${duplicateRuleId}` : ""}`,
                     )
                   }
                 />

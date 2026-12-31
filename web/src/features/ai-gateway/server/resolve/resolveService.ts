@@ -236,27 +236,38 @@ export class GatewayResolveService {
         }),
         spend_limits: spendLimits,
         rate_limits: rateLimits,
-        ...splitGuardrailsByLocation(resolvedGuardrails),
         request_limits: {
           allow_fast_mode: context.requestOptions.allowFastMode,
           max_reasoning_level: context.requestOptions.maxReasoningLevel,
         },
       };
+      if (resolveVersion === 1) {
+        return {
+          version: 1 as const,
+          connection: resolvedTarget.primaryConnection,
+          ...base,
+          ...splitGuardrailsByLocation(resolvedGuardrails),
+          pricing: resolvedTarget.primaryPricing,
+        };
+      }
+      const routed = {
+        ...base,
+        steps: resolvedTarget.steps,
+        ...(resolvedTarget.virtualModel
+          ? { virtual_model: resolvedTarget.virtualModel }
+          : {}),
+      };
       if (resolveVersion === 2) {
         return {
           version: 2 as const,
-          ...base,
-          steps: resolvedTarget.steps,
-          ...(resolvedTarget.virtualModel
-            ? { virtual_model: resolvedTarget.virtualModel }
-            : {}),
+          ...routed,
+          ...splitGuardrailsByLocation(resolvedGuardrails),
         };
       }
       return {
-        version: 1 as const,
-        connection: resolvedTarget.primaryConnection,
-        ...base,
-        pricing: resolvedTarget.primaryPricing,
+        version: 3 as const,
+        ...routed,
+        guardrails: resolvedGuardrails,
       };
     });
   }
@@ -680,7 +691,7 @@ function getEnforcedSpendLimits(context: GatewayApiKeyAuthContext) {
   return getIngestionMode(context) === "NONE" ? [] : context.spendLimits;
 }
 
-/** The gateway reads the guardrails of model calls from one list per location. */
+/** Gateways before resolve version 3 read the guardrails of model calls from one list per location. */
 function splitGuardrailsByLocation(
   resolved: Awaited<ReturnType<typeof resolveCachedGuardrails>>,
 ) {

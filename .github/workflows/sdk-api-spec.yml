@@ -200,6 +200,11 @@ jobs:
           fi
           pnpm format
 
+          # PM_ON_FAIL=download makes pnpm record its own version in a second
+          # lockfile document, which langfuse-js CI rejects. Regeneration never
+          # changes dependencies, so keep the committed lockfile.
+          git checkout -- pnpm-lock.yaml
+
           # Check for changes and show diff for debugging
           if git diff --quiet; then
             echo "No changes detected in TypeScript SDK"

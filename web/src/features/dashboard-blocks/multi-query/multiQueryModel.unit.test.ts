@@ -19,8 +19,11 @@ import {
 } from "./formulaOperands";
 import {
   buildMultiQueryPlan,
+  multiQueryLoadingProgress,
   normalizeMultiQueryResults,
 } from "./multiQueryModel";
+import { previewPresetFor } from "./timeBuckets";
+import { toAbsoluteTimeRange } from "@/src/utils/date-range-utils";
 
 const config: MultiQueryTab = {
   id: "main",
@@ -65,10 +68,12 @@ describe("multi-query ordinary query composition", () => {
         )!.definition;
         if (definition.kind !== "multiQuery")
           throw new Error("Expected a single-chart Home widget");
-        const plan = buildMultiQueryPlan(
-          { ...definition.config, id: "main", label: definition.config.title },
-          { ...context, readPath },
-        );
+        const tab = {
+          ...definition.config,
+          id: "main",
+          label: definition.config.title,
+        };
+        const plan = buildMultiQueryPlan(tab, { ...context, readPath });
         expect(plan.queries).toHaveLength(1);
         expect(plan.queries[0]!.homeCategory?.queryName).toBe(
           readPath === "v3" ? queryName : undefined,
@@ -76,9 +81,71 @@ describe("multi-query ordinary query composition", () => {
         expect(plan.queries[0]!.query.timeDimension?.granularity).toBe(
           readPath === "v3" ? "auto" : "hour",
         );
+        const weekly = buildMultiQueryPlan(
+          { ...tab, display: { ...tab.display, timeBuckets: "week" } },
+          { ...context, readPath },
+        );
+        expect(weekly.queries[0]!.query.timeDimension?.granularity).toBe(
+          readPath === "v3" ? "auto" : "week",
+        );
       }
     },
   );
+  it("keeps a fixed bucket size across ranges, coarsening only past the bucket limit", () => {
+    const granularity = (
+      timeBuckets: MultiQueryTab["display"]["timeBuckets"],
+      days: number,
+    ) => {
+      const to = new Date("2026-11-01T00:00:00Z");
+      const plan = buildMultiQueryPlan(
+        { ...config, display: { chartType: "LINE_TIME_SERIES", timeBuckets } },
+        {
+          ...context,
+          dateRange: { from: new Date(to.getTime() - days * 86_400_000), to },
+        },
+      );
+      return {
+        granularity: plan.queries[0]!.query.timeDimension?.granularity,
+        coarsened: plan.coarsenedTimeBuckets,
+      };
+    };
+    expect(granularity(undefined, 7)).toEqual({ granularity: "auto" });
+    expect(granularity("week", 7)).toEqual({ granularity: "week" });
+    expect(granularity("week", 90)).toEqual({ granularity: "week" });
+    expect(granularity("hour", 14)).toEqual({ granularity: "hour" });
+    expect(granularity("day", 365)).toEqual({ granularity: "day" });
+    expect(granularity("hour", 365)).toEqual({
+      granularity: "day",
+      coarsened: { requested: "hour", applied: "day" },
+    });
+    expect(granularity("day", 730)).toEqual({
+      granularity: "week",
+      coarsened: { requested: "day", applied: "week" },
+    });
+  });
+  it("previews each interval over a preset that shows it, within the plan's history", () => {
+    const line = "LINE_TIME_SERIES" as const;
+    const open = () => false;
+    for (const timeBuckets of ["hour", "day", "week", "month"] as const) {
+      const preset = previewPresetFor({ chartType: line, timeBuckets }, open);
+      const plan = buildMultiQueryPlan(
+        { ...config, display: { chartType: line, timeBuckets } },
+        { ...context, dateRange: toAbsoluteTimeRange({ range: preset })! },
+      );
+      expect(plan.coarsenedTimeBuckets).toBeUndefined();
+    }
+    const locksLongRanges = (preset: string) => preset !== "last30Days";
+    expect(
+      previewPresetFor(
+        { chartType: line, timeBuckets: "month" },
+        locksLongRanges,
+      ),
+    ).toBe("last30Days");
+    // A saved interval outlives a change to a chart type that doesn't use it.
+    expect(
+      previewPresetFor({ chartType: "NUMBER", timeBuckets: "hour" }, open),
+    ).toBe("last30Days");
+  });
   it("keeps source queries running while a formula is incomplete, but rejects invalid queries and saves", () => {
     const draft: MultiQueryTab = {
       ...config,
@@ -626,4 +693,155 @@ it("preserves successful grouped bucket markers without inventing series for emp
     result.values.every((row) => row.time !== "2026-11-02T00:00:00Z"),
   ).toBe(true);
   expect(result.status).toBe("partial");
+});
+
+it("shows ClickHouse progress while a streaming multi-query chart is loading", () => {
+  const plan = buildMultiQueryPlan(
+    { ...config, queries: [config.queries[0]!] },
+    context,
+  );
+  const pending = {
+    data: undefined,
+    isPending: true,
+    isError: false,
+    error: null,
+  };
+  const progress = {
+    read_rows: 40,
+    total_rows_to_read: 100,
+    elapsed_ns: 1,
+    read_bytes: 8,
+    percent: 0.4,
+  };
+
+  expect(
+    multiQueryLoadingProgress(plan, [
+      { ...pending, usesBackendProgress: true, progress },
+    ]),
+  ).toEqual({
+    type: "determinate",
+    fraction: 0.4,
+    read_rows: 40,
+    total_rows_to_read: 100,
+  });
+  expect(
+    multiQueryLoadingProgress(plan, [
+      { ...pending, usesBackendProgress: true, progress: null },
+    ]),
+  ).toEqual({ type: "indeterminate" });
+  expect(multiQueryLoadingProgress(plan, [pending])).toEqual({
+    type: "spinner",
+  });
+
+  const both = buildMultiQueryPlan(config, context);
+  expect(
+    multiQueryLoadingProgress(both, [
+      { ...pending, usesBackendProgress: true, progress },
+      {
+        ...pending,
+        usesBackendProgress: true,
+        progress: { ...progress, read_rows: 10, percent: 0.1 },
+      },
+    ]),
+  ).toEqual({
+    type: "determinate",
+    fraction: 0.25,
+    read_rows: 50,
+    total_rows_to_read: 200,
+  });
+  expect(
+    multiQueryLoadingProgress(both, [
+      { ...pending, usesBackendProgress: true, progress },
+      { ...pending, usesBackendProgress: true, progress: null },
+    ]),
+  ).toEqual({ type: "indeterminate" });
+  expect(
+    multiQueryLoadingProgress(plan, [
+      {
+        ...pending,
+        usesBackendProgress: true,
+        progress: { ...progress, total_rows_to_read: 200, percent: 0.5 },
+      },
+    ]),
+  ).toEqual({
+    type: "determinate",
+    fraction: 0.5,
+    read_rows: 40,
+    total_rows_to_read: 200,
+  });
+  expect(
+    multiQueryLoadingProgress(both, [
+      {
+        data: [],
+        isPending: false,
+        isError: false,
+        error: null,
+        usesBackendProgress: true,
+        progress: {
+          ...progress,
+          read_rows: 100,
+          total_rows_to_read: 100,
+          percent: 1,
+        },
+      },
+      {
+        ...pending,
+        usesBackendProgress: true,
+        progress: { ...progress, read_rows: 10, percent: 0.2 },
+      },
+    ]),
+  ).toEqual({
+    type: "determinate",
+    fraction: 0.6,
+    read_rows: 110,
+    total_rows_to_read: 200,
+  });
+  expect(
+    multiQueryLoadingProgress(plan, [
+      {
+        data: [],
+        isPending: false,
+        isError: false,
+        error: null,
+        usesBackendProgress: true,
+        progress,
+      },
+    ]),
+  ).toEqual({ type: "spinner" });
+  const failed = {
+    data: undefined,
+    isPending: false,
+    isError: true,
+    error: "stream failed",
+    usesBackendProgress: true,
+  };
+  expect(
+    multiQueryLoadingProgress(both, [
+      { ...failed, progress: null },
+      { ...pending, usesBackendProgress: true, progress },
+    ]),
+  ).toEqual({
+    type: "determinate",
+    fraction: 0.2,
+    read_rows: 40,
+    total_rows_to_read: 100,
+  });
+  expect(
+    multiQueryLoadingProgress(both, [
+      {
+        ...failed,
+        progress: { ...progress, read_rows: 30, percent: 0.3 },
+      },
+      {
+        ...pending,
+        usesBackendProgress: true,
+        progress: { ...progress, read_rows: 10, percent: 0.2 },
+      },
+    ]),
+  ).toEqual({
+    type: "determinate",
+    fraction: 0.25,
+    read_rows: 40,
+    total_rows_to_read: 200,
+  });
 });

@@ -1,21 +1,16 @@
-import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import {
   createTRPCRouter,
   protectedProjectProcedure,
 } from "@/src/server/api/trpc";
 import * as z from "zod";
-import { createApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
-import { LangfuseNotFoundError, StringNoHTML } from "@langfuse/shared";
-import {
-  OrganizationId,
-  ProjectId,
-  SystemRoleId,
-  UserId,
-} from "@langfuse/shared/rbac";
+import { StringNoHTML } from "@langfuse/shared";
 import { apiKeyCreationRoleSchema } from "@/src/features/public-api/server/apiKeyCreationRoleSchema";
-import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
-import { withPrisma } from "@/src/features/context/withPrisma";
+import { createApiKey } from "@/src/features/apiKeys/server/createApiKey";
+import { deleteApiKey } from "@/src/features/apiKeys/server/deleteApiKey";
+import { updateApiKey } from "@/src/features/apiKeys/server/updateApiKey";
+import { listApiKeys } from "@/src/features/apiKeys/server/listApiKeys";
+import { toLegacyApiKeyRow } from "@/src/features/public-api/server/toLegacyApiKeyRow";
 
 export const projectApiKeysRouter = createTRPCRouter({
   byProjectId: protectedProjectProcedure
@@ -31,49 +26,18 @@ export const projectApiKeysRouter = createTRPCRouter({
         scope: "apiKeys:read",
       });
 
-      const apiKeys = await ctx.prisma.apiKey.findMany({
-        where: {
+      const { apiKeys } = await listApiKeys({
+        ctx,
+        input: {
+          orgId: ctx.session.orgId,
+          scopes: ["PROJECT"],
           projectId: input.projectId,
-          scope: "PROJECT",
-          isInAppAgentKey: false,
-        },
-        select: {
-          id: true,
-          createdAt: true,
-          expiresAt: true,
-          lastUsedAt: true,
-          note: true,
-          publicKey: true,
-          displaySecretKey: true,
-          createdByUser: {
-            select: {
-              id: true,
-              name: true,
-              email: true,
-              image: true,
-            },
-          },
-          createdByApiKey: {
-            select: {
-              id: true,
-              publicKey: true,
-            },
-          },
-          roleAssignments: {
-            select: { systemRole: true },
-            orderBy: { createdAt: "asc" },
-            take: 1,
-          },
-        },
-        orderBy: {
-          createdAt: "asc",
+          includeGatewayKeys: true,
+          orderBy: { column: "createdAt", order: "ASC" },
         },
       });
 
-      return apiKeys.map(({ roleAssignments, ...apiKey }) => ({
-        ...apiKey,
-        role: roleAssignments.at(0)?.systemRole ?? null,
-      }));
+      return apiKeys.map(toLegacyApiKeyRow);
     }),
   create: protectedProjectProcedure
     .input(
@@ -90,30 +54,10 @@ export const projectApiKeysRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      throwIfNoProjectAccess({
-        session: ctx.session,
-        projectId: input.projectId,
-        scope: "apiKeys:CUD",
+      return createApiKey({
+        ctx,
+        input: { ...input, scope: "PROJECT" },
       });
-
-      const apiKeyMeta = await createApiKey(ctx.prisma, {
-        tenant: OrganizationId(ctx.session.orgId),
-        scope: ProjectId(input.projectId),
-        role: SystemRoleId(input.role),
-        createdBy: UserId(ctx.session.user.id),
-        name: input.name,
-        expiresAt: input.expiresAt,
-      });
-
-      await auditLog({
-        session: ctx.session,
-        resourceType: "apiKey",
-        resourceId: apiKeyMeta.id,
-        action: "create",
-        after: { role: input.role, expiresAt: input.expiresAt ?? null },
-      });
-
-      return apiKeyMeta;
     }),
   updateName: protectedProjectProcedure
     .input(
@@ -124,44 +68,15 @@ export const projectApiKeysRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      throwIfNoProjectAccess({
-        session: ctx.session,
-        projectId: input.projectId,
-        scope: "apiKeys:CUD",
-      });
-
-      const apiKey = await ctx.prisma.apiKey.findFirst({
-        where: {
-          id: input.keyId,
+      await updateApiKey({
+        ctx,
+        input: {
+          scope: "PROJECT",
           projectId: input.projectId,
-          isInAppAgentKey: false,
-        },
-      });
-
-      if (!apiKey) {
-        throw new LangfuseNotFoundError("API key not found");
-      }
-
-      await auditLog({
-        session: ctx.session,
-        resourceType: "apiKey",
-        resourceId: input.keyId,
-        action: "update",
-      });
-
-      await ctx.prisma.apiKey.update({
-        where: {
           id: input.keyId,
-          projectId: input.projectId,
-          isInAppAgentKey: false,
-        },
-        data: {
-          note: input.name,
+          name: input.name,
         },
       });
-
-      // do not return the api key
-      return;
     }),
   delete: protectedProjectProcedure
     .input(
@@ -170,25 +85,7 @@ export const projectApiKeysRouter = createTRPCRouter({
         id: z.string(),
       }),
     )
-    .mutation(async ({ input, ctx }) => {
-      throwIfNoProjectAccess({
-        session: ctx.session,
-        projectId: input.projectId,
-        scope: "apiKeys:CUD",
-      });
-      const [deleted] = await deleteApiKeys({
-        ctx: withPrisma(ctx.session, ctx.prisma),
-        input: {
-          id: input.id,
-          isInAppAgentKey: false,
-          projectId: input.projectId,
-        },
-      });
-
-      if (!deleted) {
-        throw new LangfuseNotFoundError("API key not found");
-      }
-
-      return true;
-    }),
+    .mutation(({ ctx, input }) =>
+      deleteApiKey({ ctx, input: { scope: "PROJECT", ...input } }),
+    ),
 });

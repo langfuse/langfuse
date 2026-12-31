@@ -57,6 +57,21 @@ export const Sizes = meta.story({
   ),
 });
 
+/** Disabled badges list something that is not in effect, such as a permission a key's owner lacks. */
+export const Disabled = meta.story({
+  parameters: {
+    controls: {
+      disable: true,
+    },
+  },
+  render: () => (
+    <div className="flex flex-wrap items-center gap-1">
+      <Badge size="sm" text="read" />
+      <Badge size="sm" text="CUD" disabled />
+    </div>
+  ),
+});
+
 /** Descenders (g, p, y) must not clip at the bottom edge. */
 export const WithDescenders = meta.story({
   parameters: {

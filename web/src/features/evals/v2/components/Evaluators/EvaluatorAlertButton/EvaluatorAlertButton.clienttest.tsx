@@ -1,5 +1,6 @@
 /* eslint-disable @repo/prefer-stories-over-client-tests */
 import { fireEvent, render, screen } from "@testing-library/react";
+import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 
 import { EvaluatorAlertButton } from "./EvaluatorAlertButton";
 
@@ -42,6 +43,7 @@ describe("EvaluatorAlertButton", () => {
         canRead
         canCreate
       />,
+      { wrapper: LayerProvider },
     );
 
     expect(
@@ -64,6 +66,7 @@ describe("EvaluatorAlertButton", () => {
         canRead
         canCreate
       />,
+      { wrapper: LayerProvider },
     );
 
     expect(
@@ -75,7 +78,7 @@ describe("EvaluatorAlertButton", () => {
     expect(container.querySelector(".lucide-plus")).not.toBeInTheDocument();
   });
 
-  it("uses the evaluator score style for code evaluators", () => {
+  it("uses the evaluator score style for code evaluators", async () => {
     render(
       <EvaluatorAlertButton
         scope="evaluator"
@@ -87,15 +90,16 @@ describe("EvaluatorAlertButton", () => {
         canRead
         canCreate
       />,
+      { wrapper: LayerProvider },
     );
 
     fireEvent.click(
       screen.getByRole("button", { name: "Add evaluator alert" }),
     );
 
-    const scoreAlert = screen
-      .getByText("Score threshold")
-      .closest("[cmdk-item]");
+    const scoreAlert = (await screen.findByText("Score threshold")).closest(
+      "[cmdk-item]",
+    );
     expect(scoreAlert).not.toBeNull();
     expect(
       scoreAlert?.querySelector(".lucide-arrow-up-right"),
@@ -106,7 +110,7 @@ describe("EvaluatorAlertButton", () => {
     expect(screen.queryByText("Cost threshold")).not.toBeInTheDocument();
   });
 
-  it("does not offer another cost alert for connected code evaluators", () => {
+  it("does not offer another cost alert for connected code evaluators", async () => {
     render(
       <EvaluatorAlertButton
         scope="evaluator"
@@ -129,19 +133,22 @@ describe("EvaluatorAlertButton", () => {
         canRead
         canCreate
       />,
+      { wrapper: LayerProvider },
     );
 
     fireEvent.click(
       screen.getByRole("button", { name: "1 connected evaluator alert" }),
     );
 
-    expect(screen.getByRole("button", { name: "Score" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "Score" }),
+    ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Cost" }),
     ).not.toBeInTheDocument();
   });
 
-  it("shows a table link after 20 connected alerts and keeps bottom actions icon-free", () => {
+  it("shows a table link after 20 connected alerts and keeps bottom actions icon-free", async () => {
     render(
       <EvaluatorAlertButton
         scope="evaluator"
@@ -165,15 +172,16 @@ describe("EvaluatorAlertButton", () => {
         canRead
         canCreate
       />,
+      { wrapper: LayerProvider },
     );
 
     fireEvent.click(
       screen.getByRole("button", { name: "1 connected evaluator alert" }),
     );
 
-    const connectedAlert = screen
-      .getByText("Evaluator alert")
-      .closest("[cmdk-item]");
+    const connectedAlert = (await screen.findByText("Evaluator alert")).closest(
+      "[cmdk-item]",
+    );
     expect(
       connectedAlert?.querySelector(".lucide-arrow-up-right"),
     ).toBeInTheDocument();

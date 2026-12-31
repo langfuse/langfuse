@@ -563,6 +563,57 @@ async fn traces_tool_call_with_otlp_and_propagates_meta_traceparent() {
 }
 
 #[tokio::test]
+async fn codex_tool_calls_of_one_turn_share_a_trace_and_session() {
+    let uploaded_spans = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let (_upstream, web) = start_trace_test_servers(Arc::clone(&uploaded_spans)).await;
+    let gateway = TestGateway::start(&web.url).await;
+    let client = reqwest::Client::new();
+
+    let mut trace_ids = Vec::new();
+    for id in 1..=2 {
+        let res = post_json(
+            &client,
+            &format!("{}/mcp/docs", gateway.url),
+            &json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "method": "tools/call",
+                "params": {
+                    "name": "get_weather",
+                    "arguments": {"city": "Berlin"},
+                    "_meta": {"x-codex-turn-metadata": {
+                        "session_id": "session", "thread_id": "session", "turn_id": "turn"
+                    }}
+                }
+            }),
+        )
+        .header("x-api-key", "lg_test_key")
+        .header("mcp-protocol-version", "2026-07-28")
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        trace_ids.push(res.headers()["langfuse-trace-id"].clone());
+    }
+    assert_eq!(trace_ids[0], trace_ids[1]);
+
+    if let Some(telemetry) = &gateway.telemetry {
+        telemetry
+            .shutdown(Instant::now() + Duration::from_secs(2))
+            .await;
+    }
+    let batches = uploaded_spans.lock().unwrap();
+    let span = &batches[0]["resourceSpans"][0]["scopeSpans"][0]["spans"][0];
+    assert_eq!(span_string_attr(span, "session.id"), Some("codex:session"));
+    // A parentless span would replace the turn's input and output on the trace.
+    assert!(span["parentSpanId"].is_string());
+    assert_eq!(
+        span_string_attr(span, "langfuse.internal.is_app_root"),
+        Some("true")
+    );
+}
+
+#[tokio::test]
 async fn relays_stateless_elicitation_and_sse_streaming_when_enabled() {
     let upstream = FakeServer::start(|_| async move {
         let sse = concat!(

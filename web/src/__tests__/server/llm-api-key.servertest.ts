@@ -20,6 +20,7 @@ vi.mock(
   }),
 );
 
+import dns from "node:dns/promises";
 import { getCrossAccountRoleArn } from "@langfuse/shared/src/server/ee/storageRoleAuth/storageRoleCredentials";
 import { deriveBedrockExternalId } from "@langfuse/shared/src/server/ee/bedrockRoleAuth/bedrockRoleCredentials";
 import * as auditLogs from "@/src/features/audit-logs/auditLog";
@@ -789,6 +790,147 @@ describe("llmApiKey.all RPC", () => {
       });
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+
+  it("lists the models a saved connection's endpoint offers with its stored key and headers", async () => {
+    const connection = await prisma.llmApiKeys.create({
+      data: {
+        projectId,
+        provider: `discovery-${randomUUID()}`,
+        adapter: LLMAdapter.OpenAI,
+        secretKey: encrypt("sk-gateway"),
+        displaySecretKey: "...eway",
+        baseURL: "https://example.com/gateway/v1",
+        extraHeaders: encrypt(JSON.stringify({ "x-team": "evals" })),
+        extraHeaderKeys: ["x-team"],
+      },
+    });
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          object: "list",
+          data: [
+            { id: "text-embedding-3-small", object: "model" },
+            { id: "gpt-6.3-astra", object: "model" },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      await expect(
+        createCallerForProjectRole("MEMBER").llmApiKey.discoveredModels({
+          projectId,
+          id: connection.id,
+        }),
+      ).rejects.toThrow("User does not have access to this resource or action");
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      const result = await caller.llmApiKey.discoveredModels({
+        projectId,
+        id: connection.id,
+      });
+
+      expect(result).toEqual({
+        status: "success",
+        models: ["gpt-6.3-astra", "text-embedding-3-small"],
+      });
+      const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
+      expect(String(url)).toBe("https://example.com/gateway/v1/models");
+      const headers = new Headers(init.headers);
+      expect(headers.get("authorization")).toBe("Bearer sk-gateway");
+      expect(headers.get("x-team")).toBe("evals");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not list models with another project's connection", async () => {
+    const { projectId: foreignProjectId } = await createOrgProjectAndApiKey();
+    const foreignConnection = await prisma.llmApiKeys.create({
+      data: {
+        projectId: foreignProjectId,
+        provider: `discovery-${randomUUID()}`,
+        adapter: LLMAdapter.OpenAI,
+        secretKey: encrypt("sk-foreign"),
+        displaySecretKey: "...eign",
+        baseURL: "https://example.com/gateway/v1",
+      },
+    });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      await expect(
+        caller.llmApiKey.discoveredModels({
+          projectId,
+          id: foreignConnection.id,
+        }),
+      ).rejects.toMatchObject({
+        code: "NOT_FOUND",
+        message: "LLM connection not found",
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not send a saved connection's key to a private endpoint when listing models", async () => {
+    const connection = await prisma.llmApiKeys.create({
+      data: {
+        projectId,
+        provider: `discovery-${randomUUID()}`,
+        adapter: LLMAdapter.OpenAI,
+        secretKey: encrypt("sk-gateway"),
+        displaySecretKey: "...eway",
+        baseURL: "https://llm-gateway.example.com/v1",
+      },
+    });
+    const discoverModels = () =>
+      caller.llmApiKey.discoveredModels({ projectId, id: connection.id });
+    const fetchMock = vi.fn().mockImplementation(async () =>
+      Response.json({
+        object: "list",
+        data: [{ id: "gpt-6.3-astra", object: "model" }],
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const resolve4 = vi.spyOn(dns, "resolve4").mockResolvedValue(["1.1.1.1"]);
+    const otherLookups = [
+      vi.spyOn(dns, "resolve6").mockRejectedValue(new Error("ENODATA")),
+      vi.spyOn(dns, "lookup").mockRejectedValue(new Error("ENOTFOUND")),
+    ];
+
+    try {
+      // Proves the stubbed DNS answer decides the outcome: a failed lookup is
+      // also reported as "unavailable".
+      await expect(discoverModels()).resolves.toEqual({
+        status: "success",
+        models: ["gpt-6.3-astra"],
+      });
+      fetchMock.mockClear();
+
+      resolve4.mockResolvedValue(["10.0.0.1"]);
+      await expect(discoverModels()).resolves.toEqual({
+        status: "unavailable",
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      await prisma.llmApiKeys.update({
+        where: { id: connection.id },
+        data: { baseURL: "https://10.0.0.1/v1" },
+      });
+      await expect(discoverModels()).resolves.toEqual({
+        status: "unavailable",
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      [resolve4, ...otherLookups].forEach((spy) => spy.mockRestore());
     }
   });
 

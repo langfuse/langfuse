@@ -27,6 +27,7 @@ export { type SingleValueOption } from "./tableDefinitions/types";
 export { type MultiValueOption } from "./tableDefinitions/types";
 export { type OptionsDefinition } from "./tableDefinitions/types";
 export { type ColumnDefinition } from "./tableDefinitions/types";
+export { type UiColumnDefinition } from "./tableDefinitions/types";
 export { tableNames } from "./tableDefinitions/types";
 export { type TableNames } from "./tableDefinitions/types";
 export { type TableDefinitions } from "./tableDefinitions/types";
@@ -101,6 +102,7 @@ export {
 export * from "./features/evals/observationForEval";
 export {
   MATCHING_SESSIONS_MAX_WINDOW_MS,
+  sessionTranscriptFilterDefinition,
   traceTranscriptFilterDefinition,
 } from "./features/evals/traceTranscriptFilters";
 export * from "./features/evals/traceTranscriptEval";

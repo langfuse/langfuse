@@ -7,7 +7,11 @@ import { CloudFreeTierUsageThresholdQueue } from "./cloudFreeTierUsageThresholdQ
 import { DatasetRunItemUpsertQueue } from "./datasetRunItemUpsert";
 import { ExperimentCreateQueue } from "./experimentCreateQueue";
 import { TraceDeleteQueue } from "./traceDelete";
-import { TopicsSetupQueue, TopicsUpdateQueue } from "../topics/queue";
+import {
+  TopicsSetupQueue,
+  TopicsUpdateQueue,
+  TopicsWindowAssignmentQueue,
+} from "../topics/queue";
 import { EventsDispatchQueue } from "./eventsDispatchQueue";
 import { ProjectDeleteQueue } from "./projectDelete";
 import { PostHogIntegrationQueue } from "./postHogIntegrationQueue";
@@ -17,7 +21,6 @@ import { MixpanelIntegrationProcessingQueue } from "./mixpanelIntegrationProcess
 import { BlobStorageIntegrationQueue } from "./blobStorageIntegrationQueue";
 import { BlobStorageIntegrationProcessingQueue } from "./blobStorageIntegrationProcessingQueue";
 import { CoreDataS3ExportQueue } from "./coreDataS3ExportQueue";
-import { MeteringDataPostgresExportQueue } from "./meteringDataPostgresExportQueue";
 import { DataRetentionQueue } from "./dataRetentionQueue";
 import { DataRetentionProcessingQueue } from "./dataRetentionProcessingQueue";
 import { BatchActionQueue } from "./batchActionQueue";
@@ -55,6 +58,8 @@ export function getQueue(
       return TopicsUpdateQueue.getInstance();
     case QueueName.TopicsSetup:
       return TopicsSetupQueue.getInstance();
+    case QueueName.TopicsWindowAssignment:
+      return TopicsWindowAssignmentQueue.getInstance();
     case QueueName.EventsDispatch:
       return EventsDispatchQueue.getInstance();
     case QueueName.BatchExport:
@@ -89,8 +94,6 @@ export function getQueue(
       return BlobStorageIntegrationProcessingQueue.getInstance();
     case QueueName.CoreDataS3ExportQueue:
       return CoreDataS3ExportQueue.getInstance();
-    case QueueName.MeteringDataPostgresExportQueue:
-      return MeteringDataPostgresExportQueue.getInstance();
     case QueueName.DataRetentionQueue:
       return DataRetentionQueue.getInstance();
     case QueueName.DataRetentionProcessingQueue:
