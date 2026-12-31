@@ -402,6 +402,45 @@ describe("SCIM API", () => {
         expect(response.body.startIndex).toBe(1);
       });
 
+      it("clamps startIndex below 1 to 1", async () => {
+        const response = await makeZodVerifiedAPICall(
+          ScimUsersListSchema,
+          "GET",
+          "/api/public/scim/Users?startIndex=-1",
+          undefined,
+          createBasicAuthHeader(orgApiKey, orgSecretKey),
+          200,
+        );
+
+        expect(response.body.startIndex).toBe(1);
+      });
+
+      it("returns no resources when count is 0 or negative", async () => {
+        const all = await makeZodVerifiedAPICall(
+          ScimUsersListSchema,
+          "GET",
+          "/api/public/scim/Users",
+          undefined,
+          createBasicAuthHeader(orgApiKey, orgSecretKey),
+          200,
+        );
+
+        for (const count of [0, -5]) {
+          const response = await makeZodVerifiedAPICall(
+            ScimUsersListSchema,
+            "GET",
+            `/api/public/scim/Users?count=${count}`,
+            undefined,
+            createBasicAuthHeader(orgApiKey, orgSecretKey),
+            200,
+          );
+
+          expect(response.body.totalResults).toBe(all.body.totalResults);
+          expect(response.body.itemsPerPage).toBe(0);
+          expect(response.body.Resources).toHaveLength(0);
+        }
+      });
+
       it("should support filtering by userName", async () => {
         // First create a test user
         const uniqueEmail = `test.user.${randomUUID().substring(0, 8)}@example.com`;
