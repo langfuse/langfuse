@@ -30,13 +30,15 @@ const _unsafeNonSecureCopyToClipboard = (text: string): boolean => {
     textArea.style.position = "fixed";
     textArea.style.left = "-9999px";
     container.appendChild(textArea);
-    textArea.focus({ preventScroll: true });
-    textArea.select();
-    // eslint-disable-next-line @typescript-eslint/no-deprecated -- Fallback for non-secure contexts where the Clipboard API is unavailable.
-    const copied = document.execCommand("copy");
-    textArea.remove();
-    previousActiveElement?.focus({ preventScroll: true });
-    return copied;
+    try {
+      textArea.focus({ preventScroll: true });
+      textArea.select();
+      // eslint-disable-next-line @typescript-eslint/no-deprecated -- Fallback for non-secure contexts where the Clipboard API is unavailable.
+      return document.execCommand("copy");
+    } finally {
+      textArea.remove();
+      previousActiveElement?.focus({ preventScroll: true });
+    }
   } catch (error) {
     console.error("Unable to copy to clipboard", error);
     return false;
