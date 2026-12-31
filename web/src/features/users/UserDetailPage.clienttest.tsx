@@ -1,3 +1,4 @@
+import { decodeFiltersGeneric } from "@langfuse/shared";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ComponentProps } from "react";
 import { vi } from "vitest";
@@ -16,7 +17,7 @@ vi.mock("next/router", () => ({
 vi.mock("@/src/hooks/useReadyRouteParams", () => ({
   useReadyRouteParams: () => ({
     ready: true,
-    params: { projectId: "project-1", userId: "user-1" },
+    params: { projectId: "project-1", userId: mocks.query.userId },
   }),
 }));
 vi.mock("@/src/utils/api", () => ({
@@ -36,7 +37,12 @@ vi.mock("@/src/features/events/hooks/useReadPath", () => ({
   useReadPath: () => ({ isV4: true }),
 }));
 vi.mock("@/src/components/layouts/Page", () => ({
-  default: ({ children }: ComponentProps<typeof Page>) => children,
+  default: ({ children, headerProps }: ComponentProps<typeof Page>) => (
+    <>
+      {headerProps.actionButtonsRight}
+      {children}
+    </>
+  ),
 }));
 vi.mock("@/src/features/traces/TracesTable", () => ({ default: () => null }));
 vi.mock("@/src/features/scores/ScoresTable", () => ({ default: () => null }));
@@ -90,4 +96,18 @@ it.each([
       retained: "value",
     },
   });
+});
+
+it("preserves URL and filter delimiters in the dashboard user filter", () => {
+  const userId = "team+a&b,c;d#1%";
+  mocks.query = { projectId: "project-1", userId, tab: "Traces" };
+  render(<UserDetailPage />);
+
+  const link = screen.getByRole<HTMLAnchorElement>("link", {
+    name: "Dashboard",
+  });
+  const filter = new URL(link.href).searchParams.get("filter");
+  expect(decodeFiltersGeneric(filter ?? "")).toEqual([
+    { column: "user", type: "string", operator: "=", value: userId },
+  ]);
 });

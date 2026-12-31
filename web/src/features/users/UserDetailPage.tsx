@@ -1,3 +1,4 @@
+import { encodeFiltersGeneric } from "@langfuse/shared";
 import { useRouter } from "next/router";
 import { api } from "@/src/utils/api";
 import { RouteParamsPendingFallback } from "@/src/components/RouteParamsPendingFallback/RouteParamsPendingFallback";
@@ -74,6 +75,9 @@ function UserDetailView({
   );
 
   const user = isV4 ? userV4 : userV3;
+  const dashboardFilter = encodeFiltersGeneric([
+    { column: "user", type: "string", operator: "=", value: userId },
+  ]);
 
   const [currentTab, setCurrentTab] = useQueryParam(
     "tab",
@@ -122,7 +126,7 @@ function UserDetailView({
         actionButtonsRight: (
           <>
             <ActionButton
-              href={`/project/${projectId}?filter=user%3Bstring%3B%3B%3D%3B${userId}`} // dashboard filter serialization
+              href={`/project/${projectId}?filter=${encodeURIComponent(dashboardFilter)}`}
               variant="secondary"
               icon={<LayoutDashboard size="base" color="default" />}
             >
