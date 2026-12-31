@@ -36,6 +36,9 @@ service:
           scope:
             type: optional<commons.ModelScope>
             docs: Filter models by scope (`PROJECT`, `ORGANIZATION`, or `LANGFUSE`). Returns all visible scopes when omitted.
+          name:
+            type: optional<string>
+            docs: Filter by exact model name (`modelName`). Several definitions can share a name, for example with different start dates.
       response: PaginatedModels
     get:
       method: GET

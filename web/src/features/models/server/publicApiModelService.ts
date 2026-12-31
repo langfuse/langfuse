@@ -176,12 +176,11 @@ export const listModelsForApi = async ({
   page,
   limit,
   scope,
+  name,
 }: ListModelsInput) => {
-  const where: Prisma.ModelWhereInput = scope
-    ? {
-        AND: [visibleModelsWhere(projectId), { scope }],
-      }
-    : visibleModelsWhere(projectId);
+  const where: Prisma.ModelWhereInput = {
+    AND: [visibleModelsWhere(projectId), { scope, modelName: name }],
+  };
 
   const [models, totalItems] = await Promise.all([
     prisma.model.findMany({

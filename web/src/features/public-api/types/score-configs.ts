@@ -151,6 +151,7 @@ export const PutScoreConfigResponse = APIScoreConfig;
 // GET /score-configs
 export const GetScoreConfigsQuery = z.object({
   ...publicApiPaginationZod,
+  name: z.string().min(1).optional(),
 });
 
 export const GetScoreConfigsResponse = z.object({

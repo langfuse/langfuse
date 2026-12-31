@@ -24,6 +24,7 @@ export default withMiddlewares({
         page: query.page,
         limit: query.limit,
         scope: query.scope,
+        name: query.name,
       });
     },
   }),

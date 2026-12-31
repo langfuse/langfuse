@@ -157,6 +157,25 @@ describe("Annotation Queues API Endpoints", () => {
       );
     });
 
+    it("should filter by exact name", async () => {
+      // "Test Queue 1" is also a prefix of "Test Queue 10".
+      const response = await makeZodVerifiedAPICall(
+        GetAnnotationQueuesResponse,
+        "GET",
+        `/api/public/annotation-queues?name=${encodeURIComponent("Test Queue 1")}`,
+        undefined,
+        auth,
+      );
+
+      expect(response.body.data.map((queue) => queue.name)).toEqual([
+        "Test Queue 1",
+      ]);
+      expect(response.body.meta).toMatchObject({
+        totalItems: 1,
+        totalPages: 1,
+      });
+    });
+
     it("should return different results for different pages", async () => {
       const limit = 5;
 

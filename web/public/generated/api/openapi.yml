@@ -60,6 +60,13 @@ paths:
           schema:
             type: integer
             nullable: true
+        - name: name
+          in: query
+          description: Filter by exact annotation queue name.
+          required: false
+          schema:
+            type: string
+            nullable: true
       responses:
         '200':
           description: ''
@@ -3557,6 +3564,15 @@ paths:
           schema:
             $ref: '#/components/schemas/ModelScope'
             nullable: true
+        - name: name
+          in: query
+          description: >-
+            Filter by exact model name (`modelName`). Several definitions can
+            share a name, for example with different start dates.
+          required: false
+          schema:
+            type: string
+            nullable: true
       responses:
         '200':
           description: ''
@@ -6867,6 +6883,15 @@ paths:
           required: false
           schema:
             type: integer
+            nullable: true
+        - name: name
+          in: query
+          description: >-
+            Filter by exact score config name. Names are not unique, so several
+            configs can match.
+          required: false
+          schema:
+            type: string
             nullable: true
       responses:
         '200':

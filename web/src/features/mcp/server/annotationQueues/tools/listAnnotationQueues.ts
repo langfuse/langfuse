@@ -28,6 +28,7 @@ export const [listAnnotationQueuesTool, handleListAnnotationQueues] =
             projectId: context.projectId,
             page: input.page,
             limit: input.limit,
+            name: input.name,
           });
 
           const parsed = GetAnnotationQueuesResponse.parse(result);

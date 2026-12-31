@@ -139,6 +139,7 @@ export function prismaToApiModelDefinition({
 // GET /models
 export const GetModelsV1Query = z.object({
   ...publicApiPaginationZod,
+  name: z.string().min(1).optional(),
   scope: APIModelScope.optional(),
 });
 export const GetModelsV1Response = z
