@@ -37,6 +37,7 @@ import {
   createTraceScore,
   type ObservationEvent,
   type ScoreEventType,
+  type TraceEventType,
 } from "@langfuse/shared/src/server";
 import { TableName } from "../../ClickhouseWriter";
 import { clickhouseComputesEventBytes } from "../../ClickhouseWriter/eventByteAccounting";
@@ -1130,5 +1131,56 @@ describe("IngestionService unit tests", () => {
         `arrival order ${events.map((e) => e.id).join(", ")}`,
       ).resolves.toBe(events.at(-1)?.body.value);
     }
+  });
+
+  it("does not enqueue a trace waiter when session upsert fails with waitForFlush", async () => {
+    const timestamp = "2026-08-31T12:00:00.000Z";
+    const traceEvent: TraceEventType = {
+      id: "event-trace-1",
+      timestamp,
+      type: "trace-create",
+      body: {
+        id: "trace-id",
+        timestamp,
+        name: "test-trace",
+        sessionId: "session-id",
+        environment: "default",
+      },
+    };
+    const upsertError = new Error("postgres session upsert failed");
+    const addToQueue = vi.fn();
+    const addToQueueAndWait = vi.fn();
+    const executeRaw = vi.fn().mockRejectedValue(upsertError);
+    const ingestionService = new IngestionService(
+      {} as any,
+      { $executeRaw: executeRaw } as any,
+      { addToQueue, addToQueueAndWait } as any,
+      {} as any,
+    );
+    vi.spyOn(
+      ingestionService as any,
+      "getClickhouseRecord",
+    ).mockResolvedValue(null);
+
+    await expect(
+      ingestionService.mergeAndWrite({
+        eventType: "trace",
+        projectId: "project-id",
+        entityId: "trace-id",
+        createdAtTimestamp: new Date(timestamp),
+        events: [traceEvent],
+        forwardToEventsTable: false,
+        waitForFlush: true,
+        attribution: {
+          ingestionApiKey: "pk-lf-unit-test",
+          ingestionSdkName: "langfuse-test",
+          ingestionSdkVersion: "0.0.0",
+        },
+      }),
+    ).rejects.toBe(upsertError);
+
+    expect(executeRaw).toHaveBeenCalledTimes(1);
+    expect(addToQueueAndWait).not.toHaveBeenCalled();
+    expect(addToQueue).not.toHaveBeenCalled();
   });
 });

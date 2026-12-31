@@ -172,6 +172,21 @@ export class ClickhouseWriter<
 
     await this.flushAll(true);
 
+    const shutdownError = new Error(
+      `${this.logPrefix}ClickhouseWriter shut down before record was flushed`,
+    );
+    const tables = this.allowedTable
+      ? [this.allowedTable]
+      : Object.values(TableName);
+    for (const table of tables) {
+      for (const item of this.queue[table]) {
+        if (item.waiter) {
+          item.waiter.reject(shutdownError);
+          item.waiter = undefined;
+        }
+      }
+    }
+
     this.logger.info(`${this.logPrefix}ClickhouseWriter shutdown complete.`);
   }
 
@@ -434,6 +449,15 @@ export class ClickhouseWriter<
         },
       );
 
+      // Resolve waiters as soon as ClickHouse confirms the insert so telemetry
+      // issues can never reject or requeue already-persisted records.
+      for (const item of queueItems) {
+        if (item.waiter) {
+          item.waiter.resolve();
+          item.waiter = undefined;
+        }
+      }
+
       // Log processing time
       const processingTime = Date.now() - processingStartTime;
 
@@ -495,6 +519,10 @@ export class ClickhouseWriter<
             reason,
           });
           droppedCount++;
+          if (item.waiter) {
+            item.waiter.reject(err);
+            item.waiter = undefined;
+          }
         }
       });
 
@@ -542,7 +570,11 @@ export class ClickhouseWriter<
     );
   }
 
-  public addToQueue<T extends TableName>(tableName: T, data: PayloadMap[T]) {
+  private enqueueItem<T extends TableName>(
+    tableName: T,
+    data: PayloadMap[T],
+    waiter?: QueueItemWaiter,
+  ) {
     if (this.allowedTable && tableName !== this.allowedTable) {
       throw new Error(
         `Native ClickHouse writer only accepts ${this.allowedTable}, got ${tableName}`,
@@ -555,6 +587,7 @@ export class ClickhouseWriter<
       requeued: false,
       attempts: 1,
       data,
+      waiter,
     });
 
     if (entityQueue.length >= this.batchSize) {
@@ -569,6 +602,23 @@ export class ClickhouseWriter<
         );
       });
     }
+  }
+
+  public addToQueue<T extends TableName>(tableName: T, data: PayloadMap[T]) {
+    this.enqueueItem(tableName, data);
+  }
+
+  /**
+   * Enqueue a record for batched writing and settle once ClickHouse confirms
+   * the insert, or reject if the record is dropped or shutdown finishes first.
+   */
+  public addToQueueAndWait<T extends TableName>(
+    tableName: T,
+    data: PayloadMap[T],
+  ): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      this.enqueueItem(tableName, data, { resolve, reject });
+    });
   }
 
   private async writeToClickhouse<T extends TableName>(params: {
@@ -626,10 +676,16 @@ type ClickhouseQueue<PayloadMap extends WriterPayloadMap> = {
   [T in TableName]: ClickhouseWriterQueueItem<PayloadMap[T]>[];
 };
 
+type QueueItemWaiter = {
+  resolve: () => void;
+  reject: (err: unknown) => void;
+};
+
 type ClickhouseWriterQueueItem<Payload> = {
   /** When the item last entered the in-memory queue, including requeues. */
   enqueuedAt: number;
   requeued: boolean;
   attempts: number;
   data: Payload;
+  waiter?: QueueItemWaiter;
 };

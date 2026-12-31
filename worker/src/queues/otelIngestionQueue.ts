@@ -944,6 +944,8 @@ export const otelIngestionQueueProcessorBuilder = (
         // If necessary, we may use a for each instead.
 
         // Process observations via mergeAndWrite
+        const waitForFlush =
+          env.LANGFUSE_INGESTION_CLICKHOUSE_WAIT_FOR_FLUSH === "true";
         const observationWritePromise = Promise.all(
           observations.map((observation) =>
             getIngestionService().mergeAndWrite({
@@ -954,6 +956,7 @@ export const otelIngestionQueueProcessorBuilder = (
               events: [observation],
               forwardToEventsTable: shouldForwardToEventsTable,
               attribution,
+              waitForFlush,
             }),
           ),
         );

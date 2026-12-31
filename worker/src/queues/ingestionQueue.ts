@@ -308,40 +308,67 @@ export const ingestionQueueProcessorBuilder = (
       const canonicalEntityId =
         events[0].body?.id ?? job.data.payload.data.eventBodyId;
 
-      if (
-        env.LANGFUSE_ENABLE_BLOB_STORAGE_FILE_LOG === "true" &&
-        job.data.payload.data.fileKey
-      ) {
-        const fileName = `${job.data.payload.data.fileKey}.json`;
-        clickhouseWriter.addToQueue(TableName.BlobStorageFileLog, {
-          id: randomUUID(),
-          project_id: job.data.payload.authCheck.scope.projectId,
-          entity_type: clickhouseEntityType,
-          entity_id: canonicalEntityId,
-          event_id: job.data.payload.data.fileKey,
-          bucket_name: env.LANGFUSE_S3_EVENT_UPLOAD_BUCKET,
-          bucket_path: `${bucketPrefix}${fileName}`,
-          created_at: toClickhouseDateTime(),
-          updated_at: toClickhouseDateTime(),
-          event_ts: toClickhouseDateTime(),
-          is_deleted: 0,
-        });
-      }
+      const waitForFlush =
+        env.LANGFUSE_INGESTION_CLICKHOUSE_WAIT_FOR_FLUSH === "true";
+      const pendingWrites: Promise<void>[] = [];
+      try {
+        if (
+          env.LANGFUSE_ENABLE_BLOB_STORAGE_FILE_LOG === "true" &&
+          job.data.payload.data.fileKey
+        ) {
+          const fileName = `${job.data.payload.data.fileKey}.json`;
+          const blobLogRecord = {
+            id: randomUUID(),
+            project_id: job.data.payload.authCheck.scope.projectId,
+            entity_type: clickhouseEntityType,
+            entity_id: canonicalEntityId,
+            event_id: job.data.payload.data.fileKey,
+            bucket_name: env.LANGFUSE_S3_EVENT_UPLOAD_BUCKET,
+            bucket_path: `${bucketPrefix}${fileName}`,
+            created_at: toClickhouseDateTime(),
+            updated_at: toClickhouseDateTime(),
+            event_ts: toClickhouseDateTime(),
+            is_deleted: 0,
+          };
+          if (waitForFlush) {
+            pendingWrites.push(
+              clickhouseWriter.addToQueueAndWait(
+                TableName.BlobStorageFileLog,
+                blobLogRecord,
+              ),
+            );
+          } else {
+            clickhouseWriter.addToQueue(
+              TableName.BlobStorageFileLog,
+              blobLogRecord,
+            );
+          }
+        }
 
-      await new IngestionService(
-        redis,
-        prisma,
-        clickhouseWriter,
-        clickhouseClient(),
-      ).mergeAndWrite({
-        eventType: getClickhouseEntityType(events[0].type),
-        projectId: job.data.payload.authCheck.scope.projectId,
-        entityId: canonicalEntityId,
-        createdAtTimestamp: firstS3WriteTime,
-        events,
-        forwardToEventsTable,
-        attribution,
-      });
+        pendingWrites.push(
+          new IngestionService(
+            redis,
+            prisma,
+            clickhouseWriter,
+            clickhouseClient(),
+          ).mergeAndWrite({
+            eventType: getClickhouseEntityType(events[0].type),
+            projectId: job.data.payload.authCheck.scope.projectId,
+            entityId: canonicalEntityId,
+            createdAtTimestamp: firstS3WriteTime,
+            events,
+            forwardToEventsTable,
+            attribution,
+            waitForFlush,
+          }),
+        );
+        await Promise.all(pendingWrites);
+      } catch (err) {
+        for (const write of pendingWrites) {
+          void write.catch(() => undefined);
+        }
+        throw err;
+      }
     } catch (e) {
       // Check if this is a SlowDown error and mark the project for secondary queue
       if (isS3SlowDownError(e)) {

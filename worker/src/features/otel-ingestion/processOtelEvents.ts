@@ -217,9 +217,14 @@ export async function processOtelEvents({
 
       // Step 3: Write to events table (independent of eval scheduling)
       if (shouldWriteToEventsTable) {
+        const waitForFlush =
+          env.LANGFUSE_INGESTION_CLICKHOUSE_WAIT_FOR_FLUSH === "true";
         try {
-          const persistedRecord =
-            await ingestionService.writeEventRecord(eventRecord);
+          const persistedRecord = waitForFlush
+            ? await ingestionService.writeEventRecord(eventRecord, {
+                waitForFlush: true,
+              })
+            : await ingestionService.writeEventRecord(eventRecord);
           // Record activity only after the event writer accepts the span.
           const traceRuleIds = traceActivity && scheduled?.traceRuleIds;
           const sessionRuleIds = sessionActivity && scheduled?.sessionRuleIds;
@@ -248,6 +253,9 @@ export async function processOtelEvents({
             `Failed to write event record for ${eventInput.spanId}`,
             { error, fileKey },
           );
+          if (waitForFlush) {
+            throw error;
+          }
         }
       }
     }),

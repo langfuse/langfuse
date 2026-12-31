@@ -229,6 +229,17 @@ const EnvSchema = z.object({
     .number()
     .positive()
     .default(3),
+  // When "true", OTEL and ingestion queue jobs wait until ClickhouseWriter
+  // flushes their queued rows to ClickHouse before acknowledging the job, and
+  // fail the job if a write is dropped or interrupted during shutdown.
+  // Each waiting job holds its worker concurrency slot until the next flush,
+  // so small-batch throughput is bounded by concurrency / write interval;
+  // raise LANGFUSE_OTEL_INGESTION_QUEUE_PROCESSING_CONCURRENCY (default 5) /
+  // LANGFUSE_INGESTION_QUEUE_PROCESSING_CONCURRENCY (default 20) or lower
+  // LANGFUSE_INGESTION_CLICKHOUSE_WRITE_INTERVAL_MS (default 1000) as needed.
+  LANGFUSE_INGESTION_CLICKHOUSE_WAIT_FOR_FLUSH: z
+    .enum(["true", "false"])
+    .default("false"),
 
   LANGFUSE_USE_AZURE_BLOB: z.enum(["true", "false"]).default("false"),
 
