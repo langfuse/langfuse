@@ -92,8 +92,10 @@ const anthropicMessagesModelIds = [
   "anthropic.claude-opus-4-8",
   "anthropic.claude-opus-5",
   "anthropic.claude-opus-5-5",
+  "anthropic.claude-opus-5-6",
   "anthropic.claude-sonnet-5",
   "anthropic.claude-sonnet-5-5",
+  "anthropic.claude-sonnet-5-6",
 ];
 
 const openAiModelIds = [
@@ -113,7 +115,9 @@ const openAiModelIds = [
   "openai.gpt-6.1-sol",
   "openai.gpt-6.1-terra",
   "openai.gpt-6.2-astra",
+  "openai.gpt-6.2-cyber",
   "openai.gpt-6.2-sol",
+  "openai.gpt-6.3-astra",
   "openai.gpt-daybreak-blue-5.6-sol",
   "openai.gpt-daybreak-blue-6-luna",
   "openai.gpt-daybreak-blue-6-sol",
