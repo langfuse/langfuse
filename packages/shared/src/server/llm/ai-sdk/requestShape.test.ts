@@ -429,6 +429,48 @@ describe("AI SDK request shapes", () => {
     }
   });
 
+  it("Langfuse AI regional OpenAI Chat Completions sends max_completion_tokens instead of max_tokens", async () => {
+    const original = {
+      LANGFUSE_AI_PROVIDER: env.LANGFUSE_AI_PROVIDER,
+      LANGFUSE_AI_MODEL: env.LANGFUSE_AI_MODEL,
+      LANGFUSE_AI_SMALL_MODEL: env.LANGFUSE_AI_SMALL_MODEL,
+      LANGFUSE_AI_API_KEY: env.LANGFUSE_AI_API_KEY,
+      LANGFUSE_AI_BASE_URL: env.LANGFUSE_AI_BASE_URL,
+      LANGFUSE_AI_USE_RESPONSES_API: env.LANGFUSE_AI_USE_RESPONSES_API,
+    };
+    Object.assign(env, {
+      LANGFUSE_AI_PROVIDER: "openai",
+      LANGFUSE_AI_MODEL: "gpt-5.6-sol",
+      LANGFUSE_AI_SMALL_MODEL: "gpt-5.6-luna",
+      LANGFUSE_AI_API_KEY: "sk-test",
+      LANGFUSE_AI_BASE_URL: "https://us.api.openai.com/v1",
+      LANGFUSE_AI_USE_RESPONSES_API: undefined,
+    });
+
+    try {
+      const { calls, fetch } = createCaptureFetch(OPENAI_CHAT_RESPONSE);
+      vi.stubGlobal("fetch", fetch);
+
+      const text = await generateLangfuseAIText({
+        messages,
+        model: "gpt-5.6-luna",
+        maxTokens: 2048,
+        timeout: 10_000,
+      });
+
+      expect(text).toBe("ok");
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.url).toBe(
+        "https://us.api.openai.com/v1/chat/completions",
+      );
+      expect(calls[0]?.body.model).toBe("gpt-5.6-luna");
+      expect(calls[0]?.body.max_completion_tokens).toBe(2048);
+      expect(calls[0]?.body.max_tokens).toBeUndefined();
+    } finally {
+      Object.assign(env, original);
+    }
+  });
+
   it("OpenAI-compatible chat completions: preserves custom provider options on the wire", async () => {
     const { result, request } = await runCompletion({
       modelParams: {
