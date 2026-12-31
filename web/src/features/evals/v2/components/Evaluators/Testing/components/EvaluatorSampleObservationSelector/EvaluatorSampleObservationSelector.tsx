@@ -1,5 +1,5 @@
-/* eslint-disable react/no-unstable-nested-components */
 import { useId, useMemo } from "react";
+import type { CellContext } from "@tanstack/react-table";
 import { Star } from "@langfuse/icons";
 import { EvalTargetObject, type FilterState } from "@langfuse/shared";
 
@@ -13,6 +13,47 @@ import {
   type SampleObservation,
 } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/SampleObservationSelectorBase";
 import { EVALUATOR_FIELD_REGISTRY } from "@/src/features/evals/v2/constants/evaluatorSearchRegistry";
+
+type EvaluatorSampleSelectionColumnMeta = {
+  selectionGroupName: string;
+  selectedObservationId: string | null;
+  onSelect: (observation: SampleObservation | null) => void;
+};
+
+function EvaluatorSampleColumnHeader() {
+  return (
+    <div className="flex w-full justify-center">
+      <Star aria-hidden="true" size="base" />
+      <span className="sr-only">Sample</span>
+    </div>
+  );
+}
+
+function EvaluatorSampleSelectionCell({
+  row,
+  column,
+}: CellContext<SampleObservation, unknown>) {
+  const { selectionGroupName, selectedObservationId, onSelect } = column
+    .columnDef.meta as EvaluatorSampleSelectionColumnMeta;
+  const observation = row.original;
+  const inputId = `sample-selection-${selectionGroupName}-${observation.id}`;
+
+  return (
+    <label
+      className="flex h-full w-full cursor-pointer items-center justify-center px-2"
+      htmlFor={inputId}
+      onClick={(event) => event.stopPropagation()}
+    >
+      <Radio
+        id={inputId}
+        name={selectionGroupName}
+        checked={selectedObservationId === observation.id}
+        aria-label={`Use ${observation.name ?? observation.id} as sample`}
+        onChange={() => onSelect(observation)}
+      />
+    </label>
+  );
+}
 
 const preserveObservedOptions: Parameters<
   typeof SampleObservationSelectorBase
@@ -55,12 +96,7 @@ export function EvaluatorSampleObservationSelector({
       {
         accessorKey: "sample",
         id: "sample",
-        header: () => (
-          <div className="flex w-full justify-center">
-            <Star aria-hidden="true" size="base" />
-            <span className="sr-only">Sample</span>
-          </div>
-        ),
+        header: EvaluatorSampleColumnHeader,
         headerBlock: true,
         headerLabel: "Sample",
         size: 72,
@@ -68,21 +104,12 @@ export function EvaluatorSampleObservationSelector({
         isFixedPosition: true,
         isPinnedLeft: true,
         cellPadding: "none",
-        cell: ({ row }) => (
-          <label
-            className="flex h-full w-full cursor-pointer items-center justify-center px-2"
-            htmlFor={`sample-selection-${selectionGroupName}-${row.original.id}`}
-            onClick={(event) => event.stopPropagation()}
-          >
-            <Radio
-              id={`sample-selection-${selectionGroupName}-${row.original.id}`}
-              name={selectionGroupName}
-              checked={selectedObservationId === row.original.id}
-              aria-label={`Use ${row.original.name ?? row.original.id} as sample`}
-              onChange={() => onSelect(row.original)}
-            />
-          </label>
-        ),
+        meta: {
+          selectionGroupName,
+          selectedObservationId,
+          onSelect,
+        } satisfies EvaluatorSampleSelectionColumnMeta,
+        cell: EvaluatorSampleSelectionCell,
       },
     ],
     [onSelect, selectedObservationId, selectionGroupName],
