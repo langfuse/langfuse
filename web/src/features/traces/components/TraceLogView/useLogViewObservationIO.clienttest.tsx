@@ -8,6 +8,9 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LogViewExpandedContent } from "./LogViewExpandedContent";
+import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
+import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
+import { TraceLogView } from "./TraceLogView";
 import { LogViewJsonMode } from "./LogViewJsonMode";
 import { useLogViewObservationIO } from "./useLogViewObservationIO";
 import { type TreeNode } from "@/src/features/traces/types/treeNode";
@@ -68,7 +71,17 @@ vi.mock("@/src/components/ui/PrettyJsonView", () => ({
 }));
 
 vi.mock("@/src/components/ui/CodeJsonViewer", () => ({
-  JSONView: () => <div data-testid="code-json-view" />,
+  JSONView: ({ json }: { json: unknown }) => (
+    <div data-testid="code-json-view">{JSON.stringify(json)}</div>
+  ),
+}));
+
+vi.mock("@/src/features/traces/contexts/ViewPreferencesProvider", () => ({
+  useViewPreferences: () => ({ logViewMode: "chronological" }),
+}));
+
+vi.mock("@/src/features/traces/contexts/JsonExpansionProvider", () => ({
+  useJsonExpansion: () => ({ formattedExpansion: {} }),
 }));
 
 const startTime = new Date("2026-01-01T00:00:00.000Z");
@@ -87,7 +100,18 @@ const node: TreeNode = {
   childrenDepth: 0,
 };
 
-describe("TraceLogView observation I/O error handling", () => {
+vi.mock("@/src/features/traces/contexts/TraceDataProvider", () => ({
+  useTraceData: () => {
+    const observation = { ...node, startTime: new Date(node.startTime) };
+    return {
+      scope: { type: "trace" },
+      roots: [observation],
+      observations: [observation],
+    };
+  },
+}));
+
+describe("TraceLogView observation I/O", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockUseReadPath.mockReturnValue({ isV4: false });
@@ -373,5 +397,49 @@ describe("TraceLogView observation I/O error handling", () => {
       fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     });
     expect(mockObservationsByIdFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a log search in Formatted when switching to Raw and back", async () => {
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    try {
+      mockGetQueryData.mockReturnValueOnce({ input: "hello" });
+      const props = { traceId: "trace-1", projectId: "proj-1" };
+      const { rerender } = render(
+        <TraceLogView {...props} currentView="pretty" />,
+        {
+          wrapper: ({ children }) => (
+            <LayerProvider>
+              <ClipboardProvider>{children}</ClipboardProvider>
+            </LayerProvider>
+          ),
+        },
+      );
+
+      fireEvent.change(screen.getByPlaceholderText("Search observations..."), {
+        target: { value: "missing" },
+      });
+      const noResults = 'No observations match "missing"';
+      expect(screen.getByText(noResults)).toBeInTheDocument();
+
+      rerender(<TraceLogView {...props} currentView="json" />);
+      const json = await screen.findByText(/router-agent/);
+      expect(json).toHaveTextContent("hello");
+
+      // Rebuilding the same observations must not unmount the scrolled JSON.
+      rerender(<TraceLogView {...props} currentView="json" />);
+      expect(json).toBeInTheDocument();
+
+      rerender(<TraceLogView {...props} currentView="pretty" />);
+      expect(screen.getByDisplayValue("missing")).toBeInTheDocument();
+      expect(screen.getByText(noResults)).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -7,7 +7,7 @@
  * This avoids creating 10k+ queries on mount which would freeze the browser.
  */
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useMemo } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import chunk from "lodash/chunk";
 import { api, shouldRetryResourceQuery } from "@/src/utils/api";
@@ -40,6 +40,27 @@ export interface ObservationIOData {
 export interface LoadAllObservationIOResult {
   data: ObservationIOData[];
   failedObservationIds: string[];
+}
+
+// A trace refresh can rebuild the tree without changing the rows in Raw.
+// Compare the fields used for I/O and display, without walking child trees.
+function hasSameObservations(previous: FlatLogItem[], items: FlatLogItem[]) {
+  if (previous === items) return true;
+  if (previous.length !== items.length) return false;
+  return items.every(({ node }, index) => {
+    const other = previous[index].node;
+    return (
+      node === other ||
+      (node.id === other.id &&
+        node.observationId === other.observationId &&
+        node.traceId === other.traceId &&
+        node.type === other.type &&
+        node.name === other.name &&
+        node.depth === other.depth &&
+        node.startTime.getTime() === other.startTime.getTime() &&
+        node.endTime?.getTime() === other.endTime?.getTime())
+    );
+  });
 }
 
 /**
@@ -79,10 +100,18 @@ export function useLogViewAllObservationsIO({
 
   const [isLoading, setIsLoading] = useState(false);
   const [isError, setIsError] = useState(false);
-  const [data, setData] = useState<ObservationIOData[] | null>(null);
-  const [failedObservationIds, setFailedObservationIds] = useState<string[]>(
-    [],
-  );
+  const [loaded, setLoaded] = useState<
+    | (UseLogViewAllObservationsIOParams & {
+        result: LoadAllObservationIOResult;
+      })
+    | null
+  >(null);
+  const current = useMemo(() => {
+    if (loaded?.projectId !== projectId || loaded.traceId !== traceId) {
+      return null;
+    }
+    return hasSameObservations(loaded.items, items) ? loaded.result : null;
+  }, [items, loaded, projectId, traceId]);
 
   /**
    * Build download data from tree structure + any cached observation I/O.
@@ -142,7 +171,7 @@ export function useLogViewAllObservationsIO({
     useCallback(async (): Promise<LoadAllObservationIOResult> => {
       setIsLoading(true);
       setIsError(false);
-      setFailedObservationIds([]);
+      setLoaded(null);
 
       try {
         const observationItems = items.filter(
@@ -272,10 +301,10 @@ export function useLogViewAllObservationsIO({
             (idOrder.get(`${b.traceId ?? traceId}:${b.id}`) ?? 0),
         );
 
-        setData(allResults);
-        setFailedObservationIds(failures);
+        const result = { data: allResults, failedObservationIds: failures };
+        setLoaded({ items, projectId, traceId, result });
         setIsLoading(false);
-        return { data: allResults, failedObservationIds: failures };
+        return result;
       } catch {
         setIsError(true);
         setIsLoading(false);
@@ -285,13 +314,13 @@ export function useLogViewAllObservationsIO({
 
   return {
     /** Cached/loaded data (null if not yet loaded) */
-    data,
+    data: current?.data ?? null,
     /** Whether data is currently being loaded */
     isLoading,
     /** Whether an error occurred during loading */
     isError,
     /** IDs of observations that failed to load */
-    failedObservationIds,
+    failedObservationIds: current?.failedObservationIds ?? [],
     /** Trigger loading all observation I/O data */
     loadAllData,
     /** Build data from tree + cache without fetching (for virtualized mode) */
