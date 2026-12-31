@@ -11,6 +11,7 @@ import { ElkGraphRenderer } from "./ElkGraphRenderer";
 import { GraphViewModeSwitch } from "./GraphViewModeSwitch";
 import {
   type AgentGraphDataResponse,
+  type GraphCanvasData,
   type GraphViewMode,
   LANGFUSE_START_NODE_NAME,
   LANGFUSE_END_NODE_NAME,
@@ -23,6 +24,7 @@ import {
   transformLanggraphToGeneralized,
 } from "../buildGraphCanvasData";
 import { buildExpandedGraph } from "../buildExpandedGraph";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import {
   matchedGraphNodeNames,
   nearestGraphNodeName,
@@ -57,6 +59,11 @@ type TraceGraphViewProps = {
     matchedObservationIds: ReadonlySet<string>;
     /** Quiet readout — the same "N matches" / "No matches" the timeline shows. */
     label: string;
+    /**
+     * Switches to the Tree with the query kept. Offered when there are matches
+     * but none of them has a node here, e.g. the trace root.
+     */
+    onShowInTree: () => void;
   };
 };
 
@@ -172,6 +179,23 @@ export const TraceGraphView: React.FC<TraceGraphViewProps> = ({
       resolution: nodeResolution,
     });
   }, [search, nodeToObservationsMap, nodeResolution]);
+
+  // The count stays the trace-wide count, so it can name matches the graph has
+  // no node for. When that is every match, point at the view that shows them
+  // rather than lighting a node that is not one of them.
+  // The last graph whose layout settled without drawing any node (too large,
+  // timed out, failed). Compared by identity, so a new graph starts out drawn.
+  const [undrawnGraph, setUndrawnGraph] = useState<GraphCanvasData | null>(
+    null,
+  );
+  const handleLayoutSettled = useCallback(
+    (settled: GraphCanvasData, drawsNodes: boolean) =>
+      setUndrawnGraph(drawsNodes ? null : settled),
+    [],
+  );
+  const hasOnlyOffGraphMatches =
+    !!search?.matchedObservationIds.size &&
+    (matchedNodeNames?.size === 0 || undrawnGraph === graph);
 
   // Reset indices when graph data changes (new trace loaded)
   useEffect(() => {
@@ -325,6 +349,7 @@ export const TraceGraphView: React.FC<TraceGraphViewProps> = ({
           nodeToObservationsMap={nodeToObservationsMap}
           currentObservationIndices={currentObservationIndices}
           matchedNodeNames={matchedNodeNames}
+          onLayoutSettled={handleLayoutSettled}
           // Expanded runs are long chains — left→right reads like a
           // timeline and fits the wide graph panel far better than top-down.
           layoutDirection={isExpanded ? "RIGHT" : "DOWN"}
@@ -340,8 +365,10 @@ export const TraceGraphView: React.FC<TraceGraphViewProps> = ({
       )}
       {(onViewModeChange || search) && (
         // Overlaid sibling of the canvas (top-left, opposite the zoom stack)
-        // so canvas clicks/gestures underneath are untouched.
-        <div className="absolute top-2 left-2 z-10 flex items-center gap-2">
+        // so canvas clicks/gestures underneath are untouched. Capped short of
+        // the zoom stack so a narrow canvas wraps the search readout under the
+        // mode switch instead of running into it.
+        <div className="absolute top-2 left-2 z-10 flex max-w-[calc(100%-3.5rem)] flex-wrap items-center gap-2">
           {onViewModeChange && (
             <GraphViewModeSwitch value={viewMode} onChange={onViewModeChange} />
           )}
@@ -350,13 +377,26 @@ export const TraceGraphView: React.FC<TraceGraphViewProps> = ({
               are off-canvas" look identical. Carries the switch's own
               background so it stays legible over nodes and edges. */}
           {search && (
-            <span
-              className="bg-background/80 text-muted-foreground truncate rounded-md border px-2 py-1 text-xs backdrop-blur"
-              title={search.label}
-              data-testid="graph-search-count"
-            >
-              {search.label}
-            </span>
+            <div className="bg-background/80 text-muted-foreground flex min-w-0 items-center gap-1.5 rounded-md border px-2 py-1 text-xs backdrop-blur">
+              <span
+                className="truncate"
+                title={search.label}
+                data-testid="graph-search-count"
+              >
+                {search.label}
+              </span>
+              {hasOnlyOffGraphMatches && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="shrink-0">
+                    <InlineButton
+                      text="Show in tree"
+                      onClick={search.onShowInTree}
+                    />
+                  </span>
+                </>
+              )}
+            </div>
           )}
         </div>
       )}
