@@ -22,3 +22,11 @@ it("prefixes only the selected line when the selection ends on its line break", 
     "- first\nsecond\nthird",
   );
 });
+
+it("adds a bullet to an empty first line and keeps the caret after it", () => {
+  expect(prefixLines("\nsecond", 0, 0, () => "- ")).toEqual({
+    value: "- \nsecond",
+    from: 2,
+    to: 2,
+  });
+});
