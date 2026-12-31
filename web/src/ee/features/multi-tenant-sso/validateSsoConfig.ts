@@ -14,6 +14,7 @@ import {
 } from "@/src/ee/features/multi-tenant-sso/oidcDiscovery";
 
 const discoveryTimeoutMs = 5000;
+const maxDiscoveryResponseBytes = 1024 * 1024;
 
 const DiscoveryDocSchema = z.object({
   authorization_endpoint: z.string(),
@@ -137,7 +138,7 @@ function discoveryWhitelistFromEnv() {
   };
 }
 
-/** parseJson parses a 2xx response body as JSON, throwing on non-2xx status or invalid JSON. */
+/** parseJson parses a 2xx response body as JSON up to maxDiscoveryResponseBytes. */
 async function parseJson<T = unknown>(response: Response): Promise<T> {
   if (!response.ok) {
     throw new TRPCError({
@@ -145,13 +146,65 @@ async function parseJson<T = unknown>(response: Response): Promise<T> {
       message: `returned ${response.status}. Verify the issuer URL is correct.`,
     });
   }
+  const body = await readResponseTextWithLimit(
+    response,
+    maxDiscoveryResponseBytes,
+  );
   try {
-    return (await response.json()) as T;
+    return JSON.parse(body) as T;
   } catch {
     throw new TRPCError({
       code: "PRECONDITION_FAILED",
       message: "did not return valid JSON.",
     });
+  }
+}
+
+/** readResponseTextWithLimit reads a UTF-8 response body up to maxBytes and cancels the stream on overflow. */
+async function readResponseTextWithLimit(
+  response: Response,
+  maxBytes: number,
+): Promise<string> {
+  const contentLength = response.headers.get("content-length")?.trim();
+  if (
+    contentLength &&
+    /^\d+$/.test(contentLength) &&
+    Number(contentLength) > maxBytes
+  ) {
+    await response.body?.cancel().catch(() => {});
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message: "response body exceeds the 1 MB limit.",
+    });
+  }
+
+  if (!response.body) {
+    return "";
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const chunks: string[] = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: "response body exceeds the 1 MB limit.",
+        });
+      }
+      chunks.push(decoder.decode(value, { stream: true }));
+    }
+    chunks.push(decoder.decode());
+    return chunks.join("");
+  } finally {
+    reader.releaseLock();
   }
 }
 
