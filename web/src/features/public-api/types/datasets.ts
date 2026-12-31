@@ -2,7 +2,6 @@ import {
   deprecationResponseZod,
   jsonSchema,
   publicApiPaginationZod,
-  paginationZod,
   paginationMetaResponseZod,
   queryStringZod,
   versionZod,
@@ -319,7 +318,7 @@ export const PostDatasetsV1Response = APIDataset.extend({
 
 // GET /datasets
 export const GetDatasetsV1Query = z.object({
-  ...paginationZod,
+  ...publicApiPaginationZod,
 });
 export const GetDatasetsV1Response = z
   .object({
