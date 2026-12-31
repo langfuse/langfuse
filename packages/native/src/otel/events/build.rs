@@ -239,6 +239,7 @@ impl<'a> EventAssembly<'a> {
     fn extract_completion_time_and_tags(&mut self) -> &mut Self {
         self.event.row.completion_start_time = extract_completion_start_time(
             &self.source.attributes,
+            self.source.scope_name,
             &self.event.start_time,
             &mut self.source.cache,
         );
