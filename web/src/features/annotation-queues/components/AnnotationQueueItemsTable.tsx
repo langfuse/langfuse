@@ -322,7 +322,7 @@ export function AnnotationQueueItemsTable({
           return {
             type: "link",
             props: {
-              path: `/project/${projectId}/traces/${rowData.source.traceId}?observation=${rowData.source.observationId}`,
+              path: `/project/${projectId}/traces/${encodeURIComponent(rowData.source.traceId)}?observation=${encodeURIComponent(rowData.source.observationId)}`,
               value: `Observation: ${rowData.source.observationId}`,
               icon: ListTree,
             },
@@ -333,7 +333,7 @@ export function AnnotationQueueItemsTable({
           return {
             type: "link",
             props: {
-              path: `/project/${projectId}/traces/${rowData.source.traceId}`,
+              path: `/project/${projectId}/traces/${encodeURIComponent(rowData.source.traceId)}`,
               value: `Trace: ${rowData.source.traceId}`,
               icon: ListTree,
             },
@@ -343,7 +343,7 @@ export function AnnotationQueueItemsTable({
         return {
           type: "link",
           props: {
-            path: `/project/${projectId}/sessions/${rowData.source.sessionId}`,
+            path: `/project/${projectId}/sessions/${encodeURIComponent(rowData.source.sessionId)}`,
             value: `Session: ${rowData.source.sessionId}`,
             icon: ListTree,
           },
@@ -470,8 +470,8 @@ export function AnnotationQueueItemsTable({
         customRowHeight={customRowHeightMenu(rowHeights)}
         actionButtons={[
           selectedItems.length > 0 ? (
-            // eslint-disable-next-line react/jsx-key
             <QueueItemTableMultiSelectAction
+              key="multi-select-action"
               selectedItems={selectedItems}
               projectId={projectId}
               isV4={isV4}
