@@ -426,47 +426,29 @@ export function createMessageSearchController(
     return true;
   };
 
-  const flushPendingQuery = () => {
-    if (pendingQueryTimeout === null) {
-      return false;
-    }
-
-    clearPendingQueryTimeout();
-
-    const queryChanged = commitSearchQuery(state.queryInput);
-    if (queryChanged) {
-      emit();
-    }
-
-    return queryChanged;
-  };
-
   const moveActiveMatch = (direction: 1 | -1) => {
-    flushPendingQuery();
-
-    if (state.matches.length === 0) {
+    const hasPendingQuery = pendingQueryTimeout !== null;
+    if (hasPendingQuery) {
+      clearPendingQueryTimeout();
+      // Choose the destination before scrolling to any of the new matches.
+      state.searchQuery = state.queryInput;
+      state.matches = buildMatches(state);
+    } else if (state.matches.length === 0) {
       return;
     }
 
-    if (!state.activeMatchKey) {
-      state.activeMatchKey =
-        direction > 0
-          ? (state.matches[0]?.key ?? null)
-          : (state.matches[state.matches.length - 1]?.key ?? null);
-    } else {
-      const currentIndex = state.matches.findIndex(
-        (match) => match.key === state.activeMatchKey,
-      );
-      const fallbackIndex = direction > 0 ? 0 : state.matches.length - 1;
-      const nextIndex =
-        currentIndex < 0
-          ? fallbackIndex
-          : (currentIndex + direction + state.matches.length) %
-            state.matches.length;
+    const currentIndex = getActiveMatchIndex(state);
+    const fallbackIndex = direction > 0 ? 0 : state.matches.length - 1;
+    const nextIndex =
+      currentIndex < 0
+        ? fallbackIndex
+        : (currentIndex + direction + state.matches.length) %
+          state.matches.length;
 
-      state.activeMatchKey = state.matches[nextIndex]?.key ?? null;
+    state.activeMatchKey = state.matches[nextIndex]?.key ?? null;
+    if (hasPendingQuery) {
+      syncEditorsToQuery();
     }
-
     syncActiveMatchTarget();
     emit();
   };
