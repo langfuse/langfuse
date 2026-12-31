@@ -55,6 +55,7 @@ import {
 import { Processor, Job } from "bullmq";
 import { backOff } from "exponential-backoff";
 import { env } from "../env";
+import { readWebhookResponse } from "../utils/readWebhookResponse";
 import { SlackMessageBuilder } from "../features/slack/slackMessageBuilder";
 import {
   buildPagerDutyEvent,
@@ -355,11 +356,11 @@ async function executeHttpAction({
           }
 
           httpStatus = res.status;
-          responseBody = await res.text();
+          responseBody = await readWebhookResponse(res);
 
           if (!res.ok) {
             logger.warn(
-              `Webhook does not return 2xx status: failed with status ${res.status} for url ${urlForLog(url)} and project ${projectId}. Body: ${responseBody}`,
+              `Webhook does not return 2xx status: failed with status ${res.status} for url ${urlForLog(url)} and project ${projectId}. Body: ${responseBody.substring(0, 1000)}`,
             );
             throw new Error(
               `Webhook does not return 2xx status: failed with status ${res.status} for url ${urlForLog(url)} and project ${projectId}`,
@@ -933,8 +934,7 @@ async function executeSlackAction({
     // Build message blocks using predefined formats or custom template
     let blocks: any[] = [];
     let attachments:
-      | { color: string; fallback?: string; blocks?: any[] }[]
-      | undefined;
+      { color: string; fallback?: string; blocks?: any[] }[] | undefined;
 
     // TODO: Custom templates not supported via the UI yet
     if (slackConfig.messageTemplate) {
