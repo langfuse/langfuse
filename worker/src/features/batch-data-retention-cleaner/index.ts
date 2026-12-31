@@ -6,6 +6,7 @@ import {
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
   convertDateToClickhouseDateTime,
+  deleteExpiredTraceAnnotationQueueItems,
   logger,
   parseClickhouseUTCDateTimeFormat,
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
@@ -300,6 +301,7 @@ export class BatchDataRetentionCleaner extends PeriodicExclusiveRunner {
         }
 
         // Step 2: Execute DELETE
+        let deletedWorkloads = selectedWorkloads;
         if (selectedWorkloads.length > 0) {
           logger.info(
             `${this.instanceName}: Processing ${selectedWorkloads.length} projects`,
@@ -313,11 +315,17 @@ export class BatchDataRetentionCleaner extends PeriodicExclusiveRunner {
             },
           );
 
-          await this.executeBatchDelete(timestampColumn, selectedWorkloads);
+          // Before the delete from either table the expiry lookup reads.
+          if (this.tableName === "traces" || this.tableName === "events_core") {
+            deletedWorkloads =
+              await this.deleteExpiredAnnotationQueueItems(selectedWorkloads);
+          }
+
+          await this.executeBatchDelete(timestampColumn, deletedWorkloads);
 
           logger.info(`${this.instanceName}: Batch deletion completed`, {
             table: this.tableName,
-            projectsProcessed: selectedWorkloads.length,
+            projectsProcessed: deletedWorkloads.length,
           });
         } else {
           logger.info(
@@ -326,9 +334,11 @@ export class BatchDataRetentionCleaner extends PeriodicExclusiveRunner {
         }
 
         if (projectCountMeasurementComplete) {
-          // selectedWorkloads is the leading PROJECT_LIMIT slice.
+          const deleted = new Set(deletedWorkloads);
           recordBacklog(
-            summarizeBacklog(observedWorkloads.slice(selectedWorkloads.length)),
+            summarizeBacklog(
+              observedWorkloads.filter((workload) => !deleted.has(workload)),
+            ),
             lagMeasurementComplete,
           );
         }
@@ -339,7 +349,7 @@ export class BatchDataRetentionCleaner extends PeriodicExclusiveRunner {
         });
         recordIncrement(
           `${METRIC_PREFIX}.projects_processed`,
-          selectedWorkloads.length,
+          deletedWorkloads.length,
           {
             table: this.tableName,
           },
@@ -743,6 +753,88 @@ export class BatchDataRetentionCleaner extends PeriodicExclusiveRunner {
           complete: false,
         };
       }
+    }
+  }
+
+  /**
+   * Remove the annotation queue items of traces that are about to expire.
+   * Returns the projects whose cleanup succeeded; the others must keep their
+   * ClickHouse rows so that a later run can still find the expiring traces.
+   */
+  private async deleteExpiredAnnotationQueueItems(
+    workloads: ProjectWorkload[],
+  ): Promise<ProjectWorkload[]> {
+    const limit = pLimit(
+      env.LANGFUSE_BATCH_DATA_RETENTION_CLEANER_QUERY_CONCURRENCY,
+    );
+    let leaseLost = false;
+    // Wait for every limited pipeline so no queued query outlives the lock.
+    const results = await Promise.allSettled(
+      workloads.map((workload) =>
+        limit(async () => {
+          if (leaseLost) {
+            return null;
+          }
+
+          try {
+            const cleaned = await this.deleteProjectQueueItems(workload);
+            await this.extendLockOnProgress();
+            return cleaned ? workload : null;
+          } catch (error) {
+            if (error instanceof PeriodicExclusiveRunnerLeaseLostError) {
+              leaseLost = true;
+            }
+            throw error;
+          }
+        }),
+      ),
+    );
+
+    const failed = results.find(
+      (result): result is PromiseRejectedResult => result.status === "rejected",
+    );
+    if (failed) {
+      throw failed.reason;
+    }
+
+    return results.flatMap((result) =>
+      result.status === "fulfilled" && result.value !== null
+        ? [result.value]
+        : [],
+    );
+  }
+
+  /** Returns false when the cleanup failed. Throws only if the lease is lost. */
+  private async deleteProjectQueueItems({
+    projectId,
+    cutoffDate,
+  }: ProjectWorkload): Promise<boolean> {
+    try {
+      const count = await deleteExpiredTraceAnnotationQueueItems(
+        projectId,
+        cutoffDate,
+        () => this.extendLockOnProgress(),
+      );
+      if (count > 0) {
+        logger.info(
+          `${this.instanceName}: Deleted ${count} annotation queue items referencing expired traces`,
+          { table: this.tableName, projectId },
+        );
+      }
+      return true;
+    } catch (error) {
+      if (error instanceof PeriodicExclusiveRunnerLeaseLostError) {
+        throw error;
+      }
+      this.markRunFailed(error);
+      recordIncrement(`${METRIC_PREFIX}.queue_item_cleanup_failures`, 1, {
+        table: this.tableName,
+      });
+      logger.error(
+        `${this.instanceName}: Annotation queue cleanup failed, keeping the project's data`,
+        { error, table: this.tableName, projectId },
+      );
+      return false;
     }
   }
 

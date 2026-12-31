@@ -1,5 +1,9 @@
-import { prisma } from "@langfuse/shared/src/db";
-import { logger, traceException } from "@langfuse/shared/src/server";
+import { AnnotationQueueObjectType, prisma } from "@langfuse/shared/src/db";
+import {
+  deleteAnnotationQueueItemsByObjectIds,
+  logger,
+  traceException,
+} from "@langfuse/shared/src/server";
 
 // Filtering on these ids lets Postgres use the
 // (project_id, job_configuration_id, job_input_trace_id) index instead of
@@ -38,6 +42,20 @@ export const processPostgresTraceDelete = async (
     `Deleting traces ${JSON.stringify(traceIds)} in project ${projectId} from Postgres`,
   );
   try {
+    // Annotation queue items reference traces by objectId with no foreign key to
+    // ClickHouse, so deleting the trace would otherwise leave orphaned items that
+    // render "Trace not found" in the review UI. See langfuse/langfuse#12852.
+    const deletedQueueItems = await deleteAnnotationQueueItemsByObjectIds({
+      projectId,
+      objectType: AnnotationQueueObjectType.TRACE,
+      objectIds: traceIds,
+    });
+    if (deletedQueueItems > 0) {
+      logger.info(
+        `Deleted ${deletedQueueItems} annotation queue items referencing deleted traces in project ${projectId}`,
+      );
+    }
+
     const jobConfigurationIds = await getJobConfigurationIds(projectId);
     if (jobConfigurationIds.length === 0) return;
 
