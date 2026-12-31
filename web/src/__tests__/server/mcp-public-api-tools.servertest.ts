@@ -335,6 +335,37 @@ describe("MCP public API tools", () => {
     expect(mcpRouteConfig.api.bodyParser.sizeLimit).toBe("4.5mb");
   });
 
+  it("filters list tools by exact name", async () => {
+    const { context, projectId } = await createMcpTestSetup();
+    const name = `mcp-name-${uuidv4()}`;
+    for (const value of [name, `${name}-suffix`]) {
+      await prisma.annotationQueue.create({
+        data: { projectId, name: value, scoreConfigIds: [] },
+      });
+      await prisma.scoreConfig.create({
+        data: { projectId, name: value, dataType: "NUMERIC" },
+      });
+      await prisma.model.create({
+        data: {
+          scope: "PROJECT",
+          projectId,
+          modelName: value,
+          matchPattern: `^${value}$`,
+          unit: "TOKENS",
+        },
+      });
+    }
+
+    for (const list of [
+      handleListAnnotationQueues,
+      handleListScoreConfigs,
+      handleListModels,
+    ]) {
+      const result = await list({ page: 1, limit: 10, name }, context);
+      expect(result).toMatchObject({ meta: { totalItems: 1 } });
+    }
+  });
+
   it("covers annotation queue public API routes", async () => {
     const { context, projectId, orgId } = await createMcpTestSetup();
     const scoreConfig = await createScoreConfig(projectId);

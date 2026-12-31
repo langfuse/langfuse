@@ -146,6 +146,25 @@ describe("/api/public/score-configs API Endpoint", () => {
     });
   });
 
+  it("should filter score configs by exact name", async () => {
+    const getByName = (name: string) =>
+      makeZodVerifiedAPICall(
+        GetScoreConfigsResponse,
+        "GET",
+        `/api/public/score-configs?name=${encodeURIComponent(name)}`,
+        undefined,
+        auth,
+      );
+
+    const match = await getByName(configTwo[0].name);
+    expect(match.body.data.map((config) => config.name)).toEqual([
+      configTwo[0].name,
+    ]);
+    expect(match.body.meta).toMatchObject({ totalItems: 1, totalPages: 1 });
+
+    expect((await getByName("Test")).body.data).toEqual([]);
+  });
+
   it("should paginate score configs deterministically when createdAt timestamps tie", async () => {
     const configIDs = [v4(), v4(), v4()];
     const sharedCreatedAt = new Date("2100-05-12T00:00:00.000Z");

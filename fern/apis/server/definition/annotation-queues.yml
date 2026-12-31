@@ -20,6 +20,9 @@ service:
           limit:
             type: optional<integer>
             docs: limit of items per page
+          name:
+            type: optional<string>
+            docs: Filter by exact annotation queue name.
       response: PaginatedAnnotationQueues
 
     createQueue:

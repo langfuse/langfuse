@@ -237,6 +237,47 @@ describe("/models API Endpoints", () => {
     expect(models.body.meta.totalPages).toBeGreaterThanOrEqual(2);
   });
 
+  it("GET /models filters by exact name", async () => {
+    const getByName = (name: string) =>
+      makeZodVerifiedAPICall(
+        GetModelsV1Response,
+        "GET",
+        `/api/public/models?name=${encodeURIComponent(name)}`,
+        undefined,
+        auth,
+      );
+    await prisma.model.create({
+      data: {
+        scope: "PROJECT",
+        projectId,
+        modelName: `${fixtureModelName}-suffix`,
+        matchPattern: "^suffix$",
+        unit: "TOKENS",
+      },
+    });
+
+    const match = await getByName(fixtureModelName);
+    expect(match.body.data.map((model) => model.id)).toEqual([
+      modelOneId,
+      modelTwoId,
+    ]);
+    expect(match.body.meta).toMatchObject({ totalItems: 2, totalPages: 1 });
+
+    // A model of another project stays invisible when asked for by name.
+    const other = await createOrgProjectAndApiKey();
+    const foreignName = `foreign-${v4()}`;
+    await prisma.model.create({
+      data: {
+        scope: "PROJECT",
+        projectId: other.projectId,
+        modelName: foreignName,
+        matchPattern: "^foreign$",
+        unit: "TOKENS",
+      },
+    });
+    expect((await getByName(foreignName)).body.data).toEqual([]);
+  });
+
   it("GET /models pagination returns every model once when sort keys tie", async () => {
     // Rows sharing modelName, unit and startDate tie on the sort keys.
     const tiedName = `000-tie-${v4()}`;

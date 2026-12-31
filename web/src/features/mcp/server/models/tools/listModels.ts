@@ -28,6 +28,7 @@ export const [listModelsTool, handleListModels] = defineTool({
           page: input.page,
           limit: input.limit,
           scope: input.scope,
+          name: input.name,
         });
 
         const parsed = GetModelsV1Response.parse(result);
