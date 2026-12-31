@@ -140,10 +140,12 @@ export function fillDistributionBins(
  * Calculate mode metrics for categorical/boolean scores
  *
  * Finds the most frequent category (mode) and calculates its percentage.
- * Uses distribution for counts and timeSeries for category name mapping.
+ * Uses the distribution's bin order when provided, otherwise the sorted
+ * categories observed in the time series.
  *
  * @param params - Configuration object
  * @param params.distribution - Distribution data (binIndex → count)
+ * @param params.binCategories - Labels for all bins, including empty ones
  * @param params.timeSeries - Time series data (category → count)
  * @param params.totalCount - Total count for percentage calculation
  * @returns Mode metrics or null if no data
@@ -160,6 +162,7 @@ export function fillDistributionBins(
  */
 export function calculateModeMetrics(params: {
   distribution: Distribution;
+  binCategories?: string[];
   timeSeries: Array<{ category: string; count: number }>;
   totalCount: number;
 }): {
@@ -170,15 +173,10 @@ export function calculateModeMetrics(params: {
     return null;
   }
 
-  // Extract unique categories and create mapping
-  // This matches the ORDER BY in the ClickHouse query
-  const uniqueCategories = Array.from(
-    new Set(params.timeSeries.map((item) => item.category)),
-  ).sort();
-
-  const binIndexToCategory = new Map(
-    uniqueCategories.map((cat, idx) => [idx, cat]),
-  );
+  // Boolean distributions keep both bins even if only one value was observed.
+  const categories =
+    params.binCategories ??
+    Array.from(new Set(params.timeSeries.map((item) => item.category))).sort();
 
   // Find bin with max count (mode)
   const maxCount = Math.max(...params.distribution.map((d) => d.count));
@@ -186,7 +184,7 @@ export function calculateModeMetrics(params: {
 
   if (!modeItem) return null;
 
-  const categoryName = binIndexToCategory.get(modeItem.binIndex);
+  const categoryName = categories[modeItem.binIndex];
   if (!categoryName) return null;
 
   const modePercentage = (modeItem.count / params.totalCount) * 100;

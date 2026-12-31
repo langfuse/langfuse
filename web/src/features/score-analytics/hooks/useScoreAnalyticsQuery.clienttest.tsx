@@ -42,9 +42,14 @@ function ScoreAnalyticsProbe({
   });
 
   return (
-    <div data-testid="distribution">
-      {JSON.stringify(result.data?.distribution ?? null)}
-    </div>
+    <>
+      <div data-testid="distribution">
+        {JSON.stringify(result.data?.distribution ?? null)}
+      </div>
+      <div data-testid="statistics">
+        {JSON.stringify(result.data?.statistics ?? null)}
+      </div>
+    </>
   );
 }
 
@@ -154,7 +159,7 @@ describe("useScoreAnalyticsQuery", () => {
     mockedUseQuery.mockReset();
   });
 
-  it("maps true-only boolean data to the True bucket", () => {
+  it("maps true-only boolean data to the True bucket and mode", () => {
     mockedUseQuery.mockReturnValue({
       data: {
         counts: { score1Total: 1, score2Total: 1, matchedCount: 1 },
@@ -214,6 +219,13 @@ describe("useScoreAnalyticsQuery", () => {
     expect(JSON.stringify(distribution.score1)).toBe(
       '[{"binIndex":0,"count":0},{"binIndex":1,"count":1}]',
     );
+    const statistics = JSON.parse(
+      screen.getByTestId("statistics").textContent ?? "null",
+    );
+    expect(statistics.score1).toMatchObject({
+      mode: { category: "True", count: 1 },
+      modePercentage: 100,
+    });
   });
 
   it("keeps score2 boolean distribution aligned when comparing the same score twice", () => {
