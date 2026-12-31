@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseCsvClient, parseValue } from "./helpers";
+import { batchDatasetItems, parseCsvClient, parseValue } from "./helpers";
 
 describe("CSV dataset parsing", () => {
   it("preserves unsafe integer values as strings", () => {
@@ -63,5 +63,20 @@ describe("CSV dataset parsing", () => {
     await expect(
       parseCsvClient(file, { isPreview: true, collectSamples: true }),
     ).rejects.toThrow(/Quote Not Closed/);
+  });
+});
+
+describe("CSV dataset upload", () => {
+  it("keeps later batches within the byte budget when rows grow", () => {
+    const items = [
+      ...Array.from({ length: 50 }, (_, i) => ({ input: String(i) })),
+      { input: "文".repeat(90_000) },
+      { input: "字".repeat(90_000) },
+    ];
+
+    const batches = batchDatasetItems("project", items);
+
+    expect(batches.map((batch) => batch.length)).toEqual([50, 1, 1]);
+    expect(batches.flat()).toEqual(items);
   });
 });

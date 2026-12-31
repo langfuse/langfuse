@@ -270,3 +270,39 @@ export function isFreeformField(field: FieldMapping): field is FreeformField {
 export function isSchemaField(field: FieldMapping): field is SchemaField {
   return field.type === "schema";
 }
+
+const MAX_BATCH_ITEMS = 50;
+const MAX_PAYLOAD_BYTES = 500 * 1024;
+
+// Account for the request envelope once and the UTF-8 length of each
+// serialized item, including the commas separating items in the array.
+export function batchDatasetItems<T extends object>(
+  projectId: string,
+  items: readonly T[],
+): T[][] {
+  const encoder = new TextEncoder();
+  const envelopeBytes = encoder.encode(
+    JSON.stringify({ projectId, items: [] }),
+  ).byteLength;
+  const batches: T[][] = [];
+  let batch: T[] = [];
+  let bytes = envelopeBytes;
+
+  for (const item of items) {
+    const itemBytes = encoder.encode(JSON.stringify(item)).byteLength;
+    // A single large row still has to be sent on its own.
+    if (
+      batch.length === MAX_BATCH_ITEMS ||
+      (batch.length > 0 && bytes + 1 + itemBytes > MAX_PAYLOAD_BYTES)
+    ) {
+      batches.push(batch);
+      batch = [];
+      bytes = envelopeBytes;
+    }
+
+    bytes += itemBytes + (batch.length > 0 ? 1 : 0);
+    batch.push(item);
+  }
+  if (batch.length > 0) batches.push(batch);
+  return batches;
+}
