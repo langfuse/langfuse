@@ -689,6 +689,20 @@ describe("Ingestion end-to-end tests", () => {
       },
       absentUsageDetailKeys: ["cache_creation_input_tokens"],
     },
+    // total: 0 must be preserved — previously || treated 0 as falsy and
+    // replaced it with the input+output fallback
+    {
+      usage: {
+        input: 10,
+        output: 20,
+        total: 0,
+      },
+      expectedUsageDetails: {
+        input: 10,
+        output: 20,
+        total: 0,
+      },
+    },
   ].forEach((testConfig) => {
     it(`should create trace, generation and score without matching models ${JSON.stringify(
       testConfig,
