@@ -1,31 +1,49 @@
 /** @vitest-environment node */
 import { randomUUID } from "node:crypto";
+import type { NextApiRequest } from "next";
 
-import { Role } from "@langfuse/shared";
-import { createOrgMembership } from "@langfuse/shared/memberships";
+import { Role, UnauthorizedError } from "@langfuse/shared";
+import {
+  createOrgMembership,
+  deleteOrgMembership,
+} from "@langfuse/shared/memberships";
 import { prisma } from "@langfuse/shared/src/db";
+import { env } from "@/src/env.mjs";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 
 import {
   approve,
   authorizationUrl,
+  bearer,
   browser,
+  connect,
   decide,
   documentClient,
+  gatewayClient,
+  initializeMcp,
+  mcpAccepts,
   newMember,
   openConsent,
   redeem,
+  resolveAtGateway,
   signInAs,
   toServer,
+  tokenClient,
   useOAuthServer,
 } from "@/src/__tests__/server/oauth/harness";
+import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
+import { GatewayMcpResolveService } from "@/src/features/ai-gateway/server/mcp/resolve/gatewayMcpResolveService";
+import { type GatewayResolveCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import { GATEWAY_SCOPE } from "@/src/features/oauth/scopes";
 import { getOAuthServer } from "@/src/features/oauth/server/provider";
 import {
+  getGatewayResource,
   getIssuer,
   getMcpResource,
+  getMcpResourceMetadataUrl,
   hashOAuthCredential,
 } from "@/src/features/oauth/server/utils";
+import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 
 vi.mock("@/src/env.mjs", async (importOriginal) =>
   (await import("./mocks")).withOAuthServerEnv(
@@ -37,6 +55,18 @@ vi.mock("@/src/server/auth", async () => (await import("./mocks")).authModule);
 useOAuthServer();
 
 const TRACES = { scope: "traces:read", resource: getMcpResource() };
+
+/** whileOAuthServerOff runs a check with LANGFUSE_OAUTH_SERVER_ENABLED off. */
+async function whileOAuthServerOff(check: () => Promise<void>) {
+  const flags = env as { LANGFUSE_OAUTH_SERVER_ENABLED?: string };
+  flags.LANGFUSE_OAUTH_SERVER_ENABLED = "false";
+  try {
+    await check();
+  } finally {
+    flags.LANGFUSE_OAUTH_SERVER_ENABLED = "true";
+  }
+}
+const GATEWAY = { scope: GATEWAY_SCOPE };
 
 describe("OAuth authorization server", () => {
   describe("MCP tokens", () => {
@@ -90,6 +120,223 @@ describe("OAuth authorization server", () => {
       expect(stored).not.toContain(tokens.access_token);
       expect(stored).not.toContain(tokens.refresh_token);
     });
+
+    it("are accepted at MCP and refused by the public API and the AI gateway", async () => {
+      const { orgId } = await newMember();
+      const tokens = await connect(documentClient(), TRACES, {
+        organizationId: orgId,
+      });
+
+      expect(await mcpAccepts(tokens.access_token)).toBe(true);
+      expect(
+        await enforceAuth({
+          req: {
+            headers: bearer(tokens.access_token),
+            query: {},
+            url: "/api/public/traces",
+          } as unknown as NextApiRequest,
+          action: "traces:read",
+        }),
+      ).toMatchObject({ success: false, error: expect.any(UnauthorizedError) });
+      await expect(resolveAtGateway(tokens.access_token)).rejects.toMatchObject(
+        { status: 401 },
+      );
+    });
+
+    it("are refused while the OAuth server is off", async () => {
+      const { orgId } = await newMember();
+      const tokens = await connect(documentClient(), TRACES, {
+        organizationId: orgId,
+      });
+
+      await whileOAuthServerOff(async () => {
+        expect(await mcpAccepts(tokens.access_token)).toBe(false);
+      });
+    });
+
+    it("stop working when the user leaves the organization", async () => {
+      const { orgId, user } = await newMember();
+      const tokens = await connect(documentClient(), TRACES, {
+        organizationId: orgId,
+      });
+
+      await deleteOrgMembership(prisma, { orgId, userId: user.id });
+
+      expect(await mcpAccepts(tokens.access_token)).toBe(false);
+    });
+  });
+
+  describe("AI gateway tokens", () => {
+    it("are issued to the built-in gateway client without registration, and the gateway resolves them as the user", async () => {
+      const { orgId, user } = await newMember();
+      const consent = await openConsent(gatewayClient, GATEWAY);
+      // Langfuse's own app, though a program on the device could pose as it.
+      expect(consent.view).toMatchObject({
+        clientName: "Langfuse AI gateway",
+        trust: "langfuse",
+        local: true,
+        clientHost: null,
+        scopes: [GATEWAY_SCOPE],
+      });
+
+      const callback = await approve(consent, { organizationId: orgId });
+      const tokens = await (await redeem(consent, callback)).json();
+
+      expect(tokens.scope).toBe(GATEWAY_SCOPE);
+      expect(await resolveAtGateway(tokens.access_token)).toMatchObject({
+        organizationId: orgId,
+        userId: user.id,
+        apiKeyName: "Langfuse AI gateway (OAuth)",
+        keyAllowedModels: null,
+      });
+    });
+
+    it("are accepted nowhere else: not at MCP, not for the gateway's MCP servers, and not as refresh tokens", async () => {
+      const { orgId } = await newMember();
+      const tokens = await connect(gatewayClient, GATEWAY, {
+        organizationId: orgId,
+      });
+
+      expect(await mcpAccepts(tokens.access_token)).toBe(false);
+      await expect(
+        new GatewayMcpResolveService(prisma).resolve({
+          fastHashedSecretKey: hashOAuthCredential(tokens.access_token),
+          serverName: "any",
+          requestBytes: 1,
+        }),
+      ).rejects.toMatchObject({
+        status: 403,
+        code: "invalid_gateway_authorization",
+      });
+      await expect(
+        resolveAtGateway(tokens.refresh_token),
+      ).rejects.toMatchObject({ status: 401 });
+    });
+
+    it("stop working once the client revokes its refresh token", async () => {
+      const { orgId } = await newMember();
+      const tokens = await connect(gatewayClient, GATEWAY, {
+        organizationId: orgId,
+      });
+
+      await tokenClient(gatewayClient).revoke(tokens.refresh_token);
+
+      await expect(resolveAtGateway(tokens.access_token)).rejects.toMatchObject(
+        { status: 401 },
+      );
+    });
+
+    it("stop working once the user leaves the organization, even when the gateway cached them", async () => {
+      const { orgId, user } = await newMember();
+      const tokens = await connect(gatewayClient, GATEWAY, {
+        organizationId: orgId,
+      });
+      // Leaving deletes the tokens without evicting the gateway's cache.
+      const context = await resolveAtGateway(tokens.access_token);
+      const cachingGateway = new GatewayApiKeyAuthenticator(prisma, {
+        resolveCache: {
+          get: async () => context,
+          invalidateApiKey: async () => {},
+        } as unknown as GatewayResolveCache,
+      });
+
+      await deleteOrgMembership(prisma, { orgId, userId: user.id });
+
+      await expect(
+        cachingGateway.authenticateKey({
+          fastHashedSecretKey: hashOAuthCredential(tokens.access_token),
+          apiFormat: "anthropic.messages",
+        }),
+      ).rejects.toMatchObject({ status: 401 });
+    });
+
+    it("are refused while the OAuth server is off, even when the gateway cached them", async () => {
+      const { orgId } = await newMember();
+      const tokens = await connect(gatewayClient, GATEWAY, {
+        organizationId: orgId,
+      });
+      const context = await resolveAtGateway(tokens.access_token);
+      const cachingGateway = new GatewayApiKeyAuthenticator(prisma, {
+        resolveCache: {
+          get: async () => context,
+          invalidateApiKey: async () => {},
+        } as unknown as GatewayResolveCache,
+      });
+
+      await whileOAuthServerOff(async () => {
+        await expect(
+          resolveAtGateway(tokens.access_token),
+        ).rejects.toMatchObject({ status: 401 });
+        await expect(
+          cachingGateway.authenticateKey({
+            fastHashedSecretKey: hashOAuthCredential(tokens.access_token),
+            apiFormat: "anthropic.messages",
+          }),
+        ).rejects.toMatchObject({ status: 401 });
+      });
+    });
+  });
+
+  it("lets MCP clients discover the server, with no dynamic registration and no OpenID Connect", async () => {
+    const unauthenticated = await initializeMcp();
+    expect(unauthenticated.status).toBe(401);
+    const challenge = unauthenticated.headers.get("www-authenticate");
+    expect(challenge).toContain(
+      `Bearer resource_metadata="${getMcpResourceMetadataUrl()}"`,
+    );
+    expect(challenge).toContain("prompts:read");
+    expect(
+      (await initializeMcp(bearer("unknown-token"))).headers.get(
+        "www-authenticate",
+      ),
+    ).toContain('Bearer error="invalid_token"');
+
+    const resourceMetadata = (path: string) =>
+      fetch(toServer(`/api/well-known/oauth-protected-resource${path}`));
+    for (const path of ["", "?path=api&path=public&path=mcp"]) {
+      expect(await (await resourceMetadata(path)).json()).toMatchObject({
+        resource: getMcpResource(),
+        authorization_servers: [getIssuer()],
+      });
+    }
+    expect(await (await resourceMetadata("?path=ai-gateway")).json()).toEqual(
+      expect.objectContaining({
+        resource: getGatewayResource(),
+        scopes_supported: [GATEWAY_SCOPE],
+      }),
+    );
+    expect((await resourceMetadata("?path=api&path=public")).status).toBe(404);
+
+    const metadata = await (
+      await fetch(toServer("/api/oauth/.well-known/openid-configuration"))
+    ).json();
+    expect(metadata).toMatchObject({
+      issuer: getIssuer(),
+      token_endpoint: `${getIssuer()}/api/oauth/token`,
+      code_challenge_methods_supported: ["S256"],
+      token_endpoint_auth_methods_supported: ["none"],
+      revocation_endpoint_auth_methods_supported: ["none"],
+      grant_types_supported: ["authorization_code", "refresh_token"],
+      client_id_metadata_document_supported: true,
+      authorization_response_iss_parameter_supported: true,
+    });
+    for (const key of [
+      "registration_endpoint",
+      "userinfo_endpoint",
+      "introspection_endpoint",
+      "id_token_signing_alg_values_supported",
+    ]) {
+      expect(metadata).not.toHaveProperty(key);
+    }
+    expect(
+      (
+        await fetch(toServer("/api/oauth/register"), {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ redirect_uris: ["http://127.0.0.1/cb"] }),
+        })
+      ).status,
+    ).toBe(404);
   });
 
   describe("consent", () => {

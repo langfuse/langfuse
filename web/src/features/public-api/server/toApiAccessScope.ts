@@ -1,7 +1,11 @@
 import { InternalServerError } from "@langfuse/shared";
 import { type ApiAccessScope } from "@langfuse/shared/src/server";
 
-import { type Principal } from "@/src/features/auth/policy/types";
+import {
+  type OAuthGrantBinding,
+  type Principal,
+} from "@/src/features/auth/policy/types";
+import { OAUTH_GRANT_KEY_PREFIX } from "@/src/features/oauth/server/utils";
 
 /** toApiAccessScope maps an authenticated principal and its resolved target onto the legacy ApiAccessScope. */
 // Legacy compatibility; delete once the migration retires ApiAccessScope.
@@ -10,6 +14,9 @@ export function toApiAccessScope(
   target: TargetResource,
 ): ApiAccessScope {
   if (principal.kind === "admin") return adminScope(target);
+  if (principal.kind === "ephemeral" && principal.oauthGrant) {
+    return oauthScope(principal, principal.oauthGrant, target);
+  }
   if (principal.kind !== "apiKey") {
     throw new InternalServerError(
       `unexpected principal on the public-API seam: ${principal.kind}`,
@@ -50,6 +57,31 @@ function apiKeyScope(
     publicKey: principal.publicKey,
     isIngestionSuspended: org.isIngestionSuspended,
     isInAppAgentKey: principal.isInAppAgentKey,
+    accessAuditLogEnabled: org.accessAuditLogEnabled ?? false,
+  };
+}
+
+/**
+ * oauthScope maps an OAuth access token's principal onto the ApiAccessScope.
+ * The legacy scope names an api key, so the grant and client stand in for it,
+ * e.g. as the actor of audit log entries.
+ */
+function oauthScope(
+  principal: Extract<Principal, { kind: "ephemeral" }>,
+  grant: OAuthGrantBinding,
+  target: TargetResource,
+): ApiAccessScope {
+  const [org] = principal.organizations;
+  return {
+    orgId: target.orgId,
+    organizationCreatedAt: org.organizationCreatedAt,
+    projectId: target.projectId,
+    plan: org.plan,
+    rateLimitOverrides: org.rateLimitOverrides,
+    apiKeyId: `${OAUTH_GRANT_KEY_PREFIX}${grant.grantId}`,
+    publicKey: `oauth-client:${grant.clientId}`,
+    isIngestionSuspended: org.isIngestionSuspended,
+    isInAppAgentKey: false,
     accessAuditLogEnabled: org.accessAuditLogEnabled ?? false,
   };
 }

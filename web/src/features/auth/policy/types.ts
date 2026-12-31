@@ -37,9 +37,12 @@ export type Principal =
       organizations: PrincipalOrganization[];
     }
   | {
+      /** A short-lived credential acting for a user, such as an OAuth access token. */
       kind: "ephemeral";
       userId: string;
       organizations: PrincipalOrganization[];
+      /** The OAuth grant an access token was issued under, which binds the credential to the grant's organization. */
+      oauthGrant?: OAuthGrantBinding;
     }
   | {
       kind: "apiKey";
@@ -52,6 +55,13 @@ export type Principal =
       organizations: PrincipalOrganization[];
       boundResource: BoundResource;
     };
+
+/** OAuthGrantBinding is the grant, application and organization an OAuth access token acts under. */
+export type OAuthGrantBinding = {
+  grantId: string;
+  clientId: string;
+  orgId: string;
+};
 
 /** OrgResource identifies an org node. */
 type OrgResource = { orgId: string };

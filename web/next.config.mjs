@@ -248,6 +248,11 @@ const nextConfig = {
         destination: "/api/oauth/.well-known/:document",
       },
       {
+        // RFC 9728 puts the resource path after the well-known segment.
+        source: "/.well-known/oauth-protected-resource/:path*",
+        destination: "/api/well-known/oauth-protected-resource",
+      },
+      {
         source: "/api/openapi.yaml",
         destination: "/generated/api/openapi.yml",
       },

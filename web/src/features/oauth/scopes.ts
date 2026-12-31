@@ -192,6 +192,16 @@ export const MCP_SCOPES: ApiScope[] = [
   ),
 ].filter(isApiScope);
 
+export function apiScopeActions(scopes: Iterable<string>): ProjectScope[] {
+  const actions = new Set<ProjectScope>();
+  for (const scope of scopes) {
+    if (isApiScope(scope)) {
+      for (const action of API_SCOPES[scope].actions) actions.add(action);
+    }
+  }
+  return [...actions];
+}
+
 export function isApiScope(scope: string): scope is ApiScope {
   return Object.hasOwn(API_SCOPES, scope);
 }

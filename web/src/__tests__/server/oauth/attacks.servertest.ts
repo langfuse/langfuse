@@ -14,10 +14,12 @@ import {
   decide,
   documentClient,
   gatewayClient,
+  mcpAccepts,
   newMember,
   openConsent,
   postJson,
   redeem,
+  resolveAtGateway,
   serveDocument,
   toServer,
   tokenClient,
@@ -25,7 +27,11 @@ import {
 } from "@/src/__tests__/server/oauth/harness";
 import { REAL_CLIENT_DOCUMENTS } from "@/src/__tests__/server/oauth/clientDocuments";
 import { GATEWAY_SCOPE } from "@/src/features/oauth/scopes";
-import { getIssuer, getMcpResource } from "@/src/features/oauth/server/utils";
+import {
+  getGatewayResource,
+  getIssuer,
+  getMcpResource,
+} from "@/src/features/oauth/server/utils";
 
 vi.mock("@/src/env.mjs", async (importOriginal) =>
   (await import("./mocks")).withOAuthServerEnv(
@@ -43,8 +49,91 @@ useOAuthServer();
 
 const TRACES = { scope: "traces:read", resource: getMcpResource() };
 
+/**
+ * overlapConsumes holds the first two calls that mark a credential used until
+ * both have arrived, so two racing requests have both passed the provider's
+ * own replay check, which a quicker request would otherwise fail by chance.
+ */
+function overlapConsumes(table: {
+  updateMany(args: never): Promise<unknown>;
+}): void {
+  const updateMany = table.updateMany.bind(table);
+  let arrived = 0;
+  let release = () => {};
+  const bothArrived = new Promise<void>((resolve) => (release = resolve));
+  const spy = vi.spyOn(table, "updateMany").mockImplementation(async (args) => {
+    if (++arrived === 2) release();
+    await bothArrived;
+    return updateMany(args);
+  });
+  onTestFinished(() => spy.mockRestore());
+}
+
 describe("attacks on the authorization server", () => {
   describe("replay and races", () => {
+    it("redeems an authorization code once, even when the client races itself, and ends the grant on reuse", async () => {
+      const { orgId } = await newMember();
+      const consent = await openConsent(documentClient(), TRACES);
+      const callback = await approve(consent, { organizationId: orgId });
+      overlapConsumes(prisma.oAuthFlowState);
+
+      const raced = await Promise.all([
+        redeem(consent, callback),
+        redeem(consent, callback),
+      ]);
+
+      const bodies = await Promise.all(raced.map((r) => r.json()));
+      const issued = bodies.filter((body) => body.access_token);
+      expect(issued.length).toBeLessThanOrEqual(1);
+      expect(bodies.filter((body) => body.error)).not.toHaveLength(0);
+      for (const body of bodies.filter((body) => body.error)) {
+        expect(body.error).toBe("invalid_grant");
+      }
+      for (const body of issued) {
+        expect(await mcpAccepts(body.access_token)).toBe(false);
+      }
+    });
+
+    it("ends the grant when a redeemed authorization code comes back", async () => {
+      const { orgId } = await newMember();
+      const consent = await openConsent(documentClient(), TRACES);
+      const callback = await approve(consent, { organizationId: orgId });
+      const tokens = await (await redeem(consent, callback)).json();
+      expect(await mcpAccepts(tokens.access_token)).toBe(true);
+
+      const replay = await redeem(consent, callback);
+
+      expect((await replay.json()).error).toBe("invalid_grant");
+      expect(await mcpAccepts(tokens.access_token)).toBe(false);
+      const refresh = await tokenClient(consent.client).refresh(
+        tokens.refresh_token,
+      );
+      expect(refresh.status).toBe(400);
+    });
+
+    it("never forks a refresh token: concurrent refreshes get at most one answer, and the others end the grant", async () => {
+      const { orgId } = await newMember();
+      const client = documentClient();
+      const tokens = await connect(client, TRACES, { organizationId: orgId });
+      const { refresh } = tokenClient(client);
+      overlapConsumes(prisma.oAuthToken);
+
+      const responses = await Promise.all([
+        refresh(tokens.refresh_token),
+        refresh(tokens.refresh_token),
+      ]);
+
+      const issued = (await Promise.all(responses.map((r) => r.json()))).filter(
+        (body) => body.access_token,
+      );
+      expect(issued.length).toBeLessThanOrEqual(1);
+      // The other use is replay, which ends the grant and all its tokens.
+      for (const body of [tokens, ...issued]) {
+        expect(await mcpAccepts(body.access_token)).toBe(false);
+        expect((await refresh(body.refresh_token)).status).toBe(400);
+      }
+    });
+
     it("answers a refresh whose grant ends mid-rotation with invalid_grant, not a server error", async () => {
       const { orgId } = await newMember();
       const client = documentClient();
@@ -67,6 +156,26 @@ describe("attacks on the authorization server", () => {
   });
 
   describe("consent", () => {
+    it("grants no more than the client asked for, whatever the decision body adds", async () => {
+      const { orgId } = await newMember(Role.OWNER);
+      const consent = await openConsent(documentClient(), {
+        scope: "prompts:read",
+        resource: getMcpResource(),
+      });
+
+      const callback = await approve(consent, {
+        organizationId: orgId,
+        // An MCP scope and the gateway scope the client never asked for.
+        scopes: ["prompts:read", "llm_connections:write", GATEWAY_SCOPE],
+      });
+
+      const tokens = await (await redeem(consent, callback)).json();
+      expect(tokens.scope).toBe("prompts:read");
+      await expect(resolveAtGateway(tokens.access_token)).rejects.toMatchObject(
+        { status: 401 },
+      );
+    });
+
     it("does not let a refresh ask for a permission the user declined", async () => {
       const { orgId } = await newMember(Role.OWNER);
       const consent = await openConsent(documentClient(), {
@@ -406,5 +515,20 @@ describe("attacks on the authorization server", () => {
         expect(wait).toBeLessThan(3500);
       }
     });
+  });
+
+  it("keeps a token to the API it was issued for: a refresh cannot move it to the gateway", async () => {
+    const { orgId } = await newMember();
+    const client = documentClient();
+    const tokens = await connect(client, TRACES, { organizationId: orgId });
+
+    const moved = await tokenClient(client).token({
+      grant_type: "refresh_token",
+      refresh_token: tokens.refresh_token,
+      resource: getGatewayResource(),
+    });
+
+    expect(moved.status).toBe(400);
+    expect((await moved.json()).error).toBe("invalid_target");
   });
 });

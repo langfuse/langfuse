@@ -20,7 +20,10 @@ import {
   type OrganizationWithProjects,
 } from "@/src/features/auth/policy/organizationRepository";
 import { ContextResolver } from "@/src/features/auth/policy/contextResolver";
-import { Verifier } from "@/src/features/apiKeys/server/auth/verifier";
+import {
+  Verifier,
+  invalidCredentials,
+} from "@/src/features/apiKeys/server/auth/verifier";
 import { type ApiKeyRepository } from "@/src/features/apiKeys/server/auth/repository";
 import { env } from "@/src/env.mjs";
 
@@ -194,6 +197,74 @@ describe("Authenticator consolidated context cache", () => {
     }
     expect(verifySpy).toHaveBeenCalledTimes(2);
     expect(redis.map.size).toBe(0);
+  });
+
+  describe("where OAuth tokens are also accepted", () => {
+    const legacySecret = "secret-from-before-the-prefix";
+    const atMcp = {
+      ...bearer(legacySecret),
+      oauthResource: "https://langfuse.example/api/public/mcp",
+    };
+
+    it("accepts a secret key without the sk-lf- prefix as Bearer", async () => {
+      const auth = new Authenticator(
+        new Verifier(
+          store(
+            apiKey({ fastHashedSecretKey: createShaHash(legacySecret, SALT) }),
+          ),
+          SALT,
+        ),
+        resolver,
+        new AuthenticatorCache(fakeRedis(), SALT),
+      );
+
+      expect((await auth.authenticate(atMcp)).success).toBe(true);
+    });
+
+    it("answers as it did before OAuth while the OAuth server is off", async () => {
+      const original = env.LANGFUSE_OAUTH_SERVER_ENABLED;
+      (
+        env as { LANGFUSE_OAUTH_SERVER_ENABLED: string }
+      ).LANGFUSE_OAUTH_SERVER_ENABLED = "false";
+      try {
+        const auth = new Authenticator(
+          verifier,
+          resolver,
+          new AuthenticatorCache(fakeRedis(), SALT),
+        );
+
+        const result = await auth.authenticate(atMcp);
+
+        expect(result.success).toBe(false);
+        expect(result.error?.message).toBe(invalidCredentials);
+      } finally {
+        (
+          env as { LANGFUSE_OAUTH_SERVER_ENABLED: string }
+        ).LANGFUSE_OAUTH_SERVER_ENABLED = original;
+      }
+    });
+
+    it("keeps a failed key lookup a server error the client can retry", async () => {
+      const keyStoreDown = new Authenticator(
+        new Verifier(
+          {
+            ...store(apiKey()),
+            findByFastHash: async () => ({
+              success: false,
+              error: new InternalServerError("db down"),
+            }),
+          } as unknown as ApiKeyRepository,
+          SALT,
+        ),
+        resolver,
+        new AuthenticatorCache(fakeRedis(), SALT),
+      );
+
+      const result = await keyStoreDown.authenticate(atMcp);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBeInstanceOf(InternalServerError);
+    });
   });
 
   it("does not let a Basic failure poison a public Bearer credential", async () => {

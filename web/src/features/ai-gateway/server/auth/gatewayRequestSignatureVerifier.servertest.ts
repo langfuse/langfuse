@@ -4,9 +4,12 @@ import { propagation, ROOT_CONTEXT } from "@opentelemetry/api";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { prisma } from "@langfuse/shared/src/db";
+import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 import { createShaHash } from "@langfuse/shared/src/server/auth/apiKeys";
 
 import { MAX_GATEWAY_RESOLVE_VERSION } from "@/src/features/ai-gateway/server/provider/registry";
+import { hashOAuthCredential } from "@/src/features/oauth/server/utils";
 
 import { signGatewayAuthorization } from "./__tests__/signGatewayRequest";
 import {
@@ -84,7 +87,7 @@ function gatewayAuthorization(input: {
 }) {
   return signGatewayAuthorization({
     secret: input.secret,
-    credential: input.key ?? "sk-gateway",
+    credential: input.key ?? "sk-lf-gateway",
     timestamp: input.timestamp ?? Math.floor(now.getTime() / 1000),
     method: input.method,
     pathAndQuery: input.pathAndQuery,
@@ -96,11 +99,11 @@ function gatewayAuthorization(input: {
 describe("withGatewayResolveSignatureVerification", () => {
   it.each([
     undefined,
-    "Basic sk-gateway",
+    "Basic sk-lf-gateway",
     "Bearer",
     "Bearer   ",
-    "bearer sk-gateway",
-    "Bearer sk-gateway extra",
+    "bearer sk-lf-gateway",
+    "Bearer sk-lf-gateway extra",
   ])("rejects an invalid Bearer header: %s", async (authorization) => {
     const handler = vi.fn();
     const res = response();
@@ -165,7 +168,7 @@ describe("withGatewayResolveSignatureVerification", () => {
       const body =
         '{ "apiFormat": "openai.responses", "model": "gpt-5", "requestBytes": 512 }\n';
       const req = request({
-        authorization: "  Bearer   sk-gateway  ",
+        authorization: "  Bearer   sk-lf-gateway  ",
         gatewayAuthorization: gatewayAuthorization({ secret, body }),
         url: RESOLVE_PATH,
         body,
@@ -178,7 +181,7 @@ describe("withGatewayResolveSignatureVerification", () => {
       expect(handler).toHaveBeenCalledWith({
         req,
         res,
-        fastHashedSecretKey: createShaHash("sk-gateway", "test-salt"),
+        fastHashedSecretKey: createShaHash("sk-lf-gateway", "test-salt"),
         apiFormat: "openai.responses",
         model: "gpt-5",
         requestBytes: 512,
@@ -205,7 +208,7 @@ describe("withGatewayResolveSignatureVerification", () => {
       const body =
         '{"apiFormat":"openai.responses","model":"gpt-5","requestBytes":0}';
       const req = request({
-        authorization: "Bearer sk-gateway",
+        authorization: "Bearer sk-lf-gateway",
         gatewayAuthorization: gatewayAuthorization({
           secret: "current-service-secret",
           body,
@@ -232,7 +235,7 @@ describe("withGatewayResolveSignatureVerification", () => {
 
       await withGatewayResolveSignatureVerification(handler)(
         request({
-          authorization: "Bearer sk-gateway",
+          authorization: "Bearer sk-lf-gateway",
           body: JSON.stringify({
             apiFormat: "openai.responses",
             model,
@@ -269,7 +272,7 @@ describe("withGatewayResolveSignatureVerification", () => {
     const req = request({
       method: "GET",
       url: `${MODELS_PATH}?api_format=anthropic.messages`,
-      authorization: "Bearer sk-gateway",
+      authorization: "Bearer sk-lf-gateway",
       gatewayAuthorization: gatewayAuthorization({
         secret: "current-service-secret",
         method: "GET",
@@ -284,9 +287,74 @@ describe("withGatewayResolveSignatureVerification", () => {
     expect(handler).toHaveBeenCalledWith({
       req,
       res,
-      fastHashedSecretKey: createShaHash("sk-gateway", "test-salt"),
+      fastHashedSecretKey: createShaHash("sk-lf-gateway", "test-salt"),
       apiFormat: "anthropic.messages",
     });
+  });
+
+  it("hashes an OAuth access token the way the OAuth server stores it", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    const token = "oauth-access-token";
+    const handler = vi.fn().mockResolvedValue(undefined);
+    const req = request({
+      method: "GET",
+      url: `${MODELS_PATH}?api_format=anthropic.messages`,
+      authorization: `Bearer ${token}`,
+      gatewayAuthorization: gatewayAuthorization({
+        secret: "current-service-secret",
+        key: token,
+        method: "GET",
+        pathAndQuery: `${MODELS_PATH}?api_format=anthropic.messages`,
+      }),
+      query: { api_format: "anthropic.messages" },
+    });
+
+    await withGatewayModelsSignatureVerification(handler)(req, response());
+
+    expect(handler).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fastHashedSecretKey: hashOAuthCredential(token),
+      }),
+    );
+  });
+
+  it("looks up a secret key without the sk-lf- prefix as an API key, as before OAuth", async () => {
+    const secret = "secret-from-before-the-prefix";
+    const { orgId, publicKey } = await createOrgProjectAndApiKey();
+    await prisma.apiKey.update({
+      where: { publicKey },
+      data: { fastHashedSecretKey: createShaHash(secret, "test-salt") },
+    });
+    const handler = vi.fn().mockResolvedValue(undefined);
+    const pathAndQuery = `${MODELS_PATH}?api_format=anthropic.messages`;
+
+    try {
+      await withGatewayModelsSignatureVerification(handler)(
+        request({
+          method: "GET",
+          url: pathAndQuery,
+          authorization: `Bearer ${secret}`,
+          gatewayAuthorization: gatewayAuthorization({
+            secret: "current-service-secret",
+            key: secret,
+            method: "GET",
+            pathAndQuery,
+            timestamp: Math.floor(Date.now() / 1000),
+          }),
+          query: { api_format: "anthropic.messages" },
+        }),
+        response(),
+      );
+
+      expect(handler).toHaveBeenCalledWith(
+        expect.objectContaining({
+          fastHashedSecretKey: createShaHash(secret, "test-salt"),
+        }),
+      );
+    } finally {
+      await prisma.organization.delete({ where: { id: orgId } });
+    }
   });
 
   it("rejects replaying a /resolve signature on another endpoint, tampered body/query, or stripped v=2", async () => {
@@ -314,7 +382,7 @@ describe("withGatewayResolveSignatureVerification", () => {
     await expectRejected(
       withGatewaySpendLimitAlertSignatureVerification,
       request({
-        authorization: "Bearer sk-gateway",
+        authorization: "Bearer sk-lf-gateway",
         gatewayAuthorization: resolveHeader,
         url: "/api/internal/ai-gateway/v1/spend-limit-alerts",
         body: JSON.stringify({
@@ -326,7 +394,7 @@ describe("withGatewayResolveSignatureVerification", () => {
       withGatewayModelsSignatureVerification,
       request({
         method: "GET",
-        authorization: "Bearer sk-gateway",
+        authorization: "Bearer sk-lf-gateway",
         gatewayAuthorization: gatewayAuthorization({
           secret: "current-service-secret",
           method: "GET",
@@ -352,7 +420,7 @@ describe("withGatewayResolveSignatureVerification", () => {
       await expectRejected(
         withGatewayResolveSignatureVerification,
         request({
-          authorization: "Bearer sk-gateway",
+          authorization: "Bearer sk-lf-gateway",
           gatewayAuthorization: tampered.header,
           url: tampered.url,
           body: tampered.body,
@@ -368,7 +436,7 @@ describe("withGatewayResolveSignatureVerification", () => {
 
     await withGatewayResolveSignatureVerification(handler)(
       request({
-        authorization: "Bearer sk-gateway",
+        authorization: "Bearer sk-lf-gateway",
         gatewayAuthorization: gatewayAuthorization({
           secret: "current-service-secret",
           version: 1,
@@ -392,7 +460,7 @@ describe("withGatewayResolveSignatureVerification", () => {
 
     await withGatewayResolveSignatureVerification(handler)(
       request({
-        authorization: "Bearer sk-gateway",
+        authorization: "Bearer sk-lf-gateway",
         gatewayAuthorization: gatewayAuthorization({
           secret: "current-service-secret",
           key: "sk-other-gateway",
@@ -428,7 +496,7 @@ describe("withGatewayResolveSignatureVerification", () => {
       const res = response();
       await withGatewayResolveSignatureVerification(handler)(
         request({
-          authorization: "Bearer sk-gateway",
+          authorization: "Bearer sk-lf-gateway",
           gatewayAuthorization: header,
           url: RESOLVE_PATH,
           body,

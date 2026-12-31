@@ -15,16 +15,24 @@ import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { setSession } from "@/src/__tests__/server/oauth/mocks";
-import { getIssuer, getMcpResource } from "@/src/features/oauth/server/utils";
+import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
+import { authenticator } from "@/src/features/apiKeys/server/auth/authenticator";
+import {
+  getIssuer,
+  getMcpResource,
+  hashOAuthCredential,
+} from "@/src/features/oauth/server/utils";
 import { type ConsentRequest } from "@/src/features/oauth/server/consent";
 import oidcRoute from "@/src/pages/api/oauth/[...oidc]";
 import decisionRoute from "@/src/pages/api/oauth/interaction/[uid]/decision";
 import detailsRoute from "@/src/pages/api/oauth/interaction/[uid]/details";
 import interactionRoute from "@/src/pages/api/oauth/interaction/[uid]/index";
+import mcpRoute from "@/src/pages/api/public/mcp/index";
+import protectedResourceRoute from "@/src/pages/api/well-known/oauth-protected-resource";
 
 /*
- * The OAuth test harness. It serves the authorization server and the consent
- * API from their real Next.js route handlers on a local port, against
+ * The OAuth test harness. It serves the authorization server, the consent
+ * API and MCP from their real Next.js route handlers on a local port, against
  * the test Postgres, with only the NextAuth session replaced (see mocks.ts).
  * Clients address the issuer's real URLs; `toServer` sends them here.
  *
@@ -43,6 +51,11 @@ const INTERACTION_STEPS: Record<string, Route> = {
   "/decision": decisionRoute,
 };
 
+const JSON_ROUTES: Record<string, Route> = {
+  "/api/public/mcp": mcpRoute,
+  "/api/well-known/oauth-protected-resource": protectedResourceRoute,
+};
+
 /** rewriteWellKnown applies next.config.mjs's discovery rewrites, which the e2e suite checks on the real server. Like Next.js, it picks the route and leaves `req.url` as requested. */
 function rewriteWellKnown(url: URL): URL {
   const discovery = url.pathname.match(
@@ -50,6 +63,15 @@ function rewriteWellKnown(url: URL): URL {
   );
   if (discovery) {
     url.pathname = `/api/oauth/.well-known/${discovery[1]}`;
+  }
+  const resource = url.pathname.match(
+    /^\/\.well-known\/oauth-protected-resource(\/.*)?$/,
+  );
+  if (resource) {
+    url.pathname = "/api/well-known/oauth-protected-resource";
+    for (const segment of (resource[1] ?? "").split("/").filter(Boolean)) {
+      url.searchParams.append("path", segment);
+    }
   }
   return url;
 }
@@ -75,7 +97,9 @@ function jsonRouteFor(pathname: string) {
       query: { uid: interaction[1] },
     };
   }
-  return null;
+  return Object.hasOwn(JSON_ROUTES, pathname)
+    ? { route: JSON_ROUTES[pathname], query: {} }
+    : null;
 }
 
 async function serve(req: IncomingMessage, res: ServerResponse) {
@@ -189,6 +213,16 @@ export function toServer(url: string | URL): URL {
   return new URL(local, baseUrl);
 }
 
+/** issuerFetch is a fetch for client libraries: they use the issuer's real URLs, and it delivers them here. */
+export const issuerFetch: typeof fetch = (input, init) => {
+  const request = input instanceof Request ? input : undefined;
+  const url = request ? request.url : String(input);
+  if (!url.startsWith(getIssuer())) return fetch(input, init);
+  return request
+    ? fetch(new Request(toServer(url), request), init)
+    : fetch(toServer(url), init);
+};
+
 /** LOOPBACK_CALLBACK is the callback a test client registers, as native MCP clients do; it matches on any port. */
 const LOOPBACK_CALLBACK = "http://127.0.0.1/callback";
 
@@ -245,6 +279,8 @@ export const postJson = (body: Record<string, unknown>): RequestInit => ({
   },
   body: JSON.stringify(body),
 });
+
+export const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 
 type TestClient = { clientId: string; redirectUri: string };
 
@@ -345,7 +381,7 @@ export async function authorizeStatus(
 type Consent = { go: Browser; uid: string; view: ConsentRequest };
 
 /** openConsentAt takes a new browser from an authorize URL, through sign-in, to the consent page, and reads what the page shows. */
-async function openConsentAt(
+export async function openConsentAt(
   url: string | URL,
   headers?: Record<string, string>,
 ): Promise<Consent> {
@@ -434,4 +470,64 @@ export async function connect(
   const response = await redeem(consent, await approve(consent, approval));
   expect(response.status).toBe(200);
   return response.json();
+}
+
+/** mcpAuthContext is what MCP authorizes the token's tool calls with; it throws for a token MCP refuses. */
+export async function mcpAuthContext(token: string) {
+  const auth = await authenticator.authenticate({
+    headers: bearer(token),
+    oauthResource: getMcpResource(),
+  });
+  if (!auth.success) throw auth.error;
+  return auth.context;
+}
+
+/** resolveAtGateway authenticates a token as the AI gateway's models API does; it throws a 401 for a token the gateway refuses. */
+export const resolveAtGateway = (token: string) =>
+  new GatewayApiKeyAuthenticator(prisma).authenticateKey({
+    fastHashedSecretKey: hashOAuthCredential(token),
+    apiFormat: "anthropic.messages",
+  });
+
+/** callMcp sends one JSON-RPC request to MCP. */
+const callMcp = (
+  method: string,
+  params: Record<string, unknown>,
+  headers: Record<string, string> = {},
+) =>
+  fetch(toServer("/api/public/mcp"), {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      ...headers,
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+
+export const initializeMcp = (headers: Record<string, string> = {}) =>
+  callMcp(
+    "initialize",
+    {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "oauth-test", version: "1.0.0" },
+    },
+    headers,
+  );
+
+/** mcpAccepts tells whether MCP lets a client in with the token; any answer but success or 401 fails the test. */
+export async function mcpAccepts(token: string): Promise<boolean> {
+  const { status } = await initializeMcp(bearer(token));
+  expect([200, 401]).toContain(status);
+  return status === 200;
+}
+
+/**
+ * advanceClock moves the clock the provider and the token checks read, which
+ * stays where it is put until moved again; useOAuthServer puts it back after
+ * each test. Postgres's own clock does not move.
+ */
+export function advanceClock(ms: number): void {
+  vi.setSystemTime(Date.now() + ms);
 }

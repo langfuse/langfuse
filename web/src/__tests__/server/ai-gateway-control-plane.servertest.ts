@@ -124,6 +124,7 @@ import { GatewayModelCatalogService } from "@/src/features/ai-gateway/server/pro
 import { GatewayProviderService } from "@/src/features/ai-gateway/server/provider/connection/gatewayProviderService";
 import { encodeBedrockCredential } from "@/src/features/ai-gateway/server/provider/bedrock";
 import { testGatewayModel } from "@/src/features/ai-gateway/server/provider/connection/testGatewayModel";
+import { hashOAuthCredential } from "@/src/features/oauth/server/utils";
 import { getGatewayFetch } from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
 import { getModelDiscoveryAdapter } from "@/src/features/ai-gateway/server/provider/models/modelDiscoveryRegistry";
 import { createEs256JwtVerifier } from "@/src/server/utils/jwt";
@@ -5419,6 +5420,78 @@ describe("AI gateway control plane", () => {
         where: { spendLimitId: { in: otherLimits.map(({ id }) => id) } },
       }),
     ).toBe(0);
+  });
+
+  it("emails budget alerts for gateway traffic sent with an OAuth access token", async () => {
+    Object.assign(env, {
+      SMTP_CONNECTION_URL: "smtp://localhost:1025",
+      EMAIL_FROM_ADDRESS: "gateway@example.test",
+    });
+    const owner = await prepare();
+    await owner.caller.aiGateway.updateConfig({
+      orgId: owner.org.id,
+      defaultIngestionProjectId: owner.project.id,
+      ingestionMode: "USAGE",
+    });
+    await owner.caller.aiGateway.setOrganizationSpendLimit({
+      orgId: owner.org.id,
+      spendLimit: { interval: "MONTHLY", limitUsd: 500, alertThresholds: [85] },
+    });
+    const orgLimit = await prisma.gatewaySpendLimit.findFirstOrThrow({
+      where: { organizationId: owner.org.id, scope: "ORGANIZATION" },
+    });
+    const membership = await prisma.organizationMembership.findUniqueOrThrow({
+      where: { orgId_userId: { orgId: owner.org.id, userId: owner.user.id } },
+    });
+    const client = await prisma.oAuthClient.create({
+      data: {
+        clientId: `gateway-tool-${randomUUID()}`,
+        registration: "BUILT_IN",
+        name: "Gateway tool",
+      },
+    });
+    const accessToken = randomUUID();
+    await prisma.oAuthGrant.create({
+      data: {
+        id: randomUUID(),
+        clientId: client.id,
+        orgMembershipId: membership.id,
+        scopes: ["gateway:invoke"],
+        resources: [],
+        payload: {},
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+        tokens: {
+          create: {
+            id: hashOAuthCredential(accessToken),
+            type: "ACCESS",
+            scopes: ["gateway:invoke"],
+            payload: {},
+            expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+          },
+        },
+      },
+    });
+
+    await new GatewaySpendLimitAlertService(prisma).reportReached({
+      fastHashedSecretKey: hashOAuthCredential(accessToken),
+      limits: [
+        {
+          limitId: orgLimit.id,
+          countingStartedAt: orgLimit.countingStartedAt,
+          windowStart: new Date("2026-11-01T00:00:00Z"),
+          thresholdPercent: 85,
+        },
+      ],
+    });
+
+    expect(queuedNotifications()).toContainEqual(
+      expect.objectContaining({
+        type: "AI_GATEWAY_SPEND_LIMIT_ALERT",
+        to: owner.user.email,
+        scope: { type: "ORGANIZATION" },
+      }),
+    );
+    await prisma.oAuthClient.delete({ where: { id: client.id } });
   });
 
   it("persists alert thresholds, emails per enabled threshold once per window, and supports organization budget alerts", async () => {
