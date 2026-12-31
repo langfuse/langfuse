@@ -12,6 +12,7 @@ export function MarkdownView({
   className,
   variant = "default",
   taskLists,
+  enableMentions,
 }: Pick<
   ComponentProps<typeof MarkdownViewController>,
   "markdown" | "audio" | "media"
@@ -21,6 +22,8 @@ export function MarkdownView({
   variant?: "default" | "muted";
   /** `text`: task items show `[x]` / `[ ]` as typed, not a checkbox. */
   taskLists?: ComponentProps<typeof MarkdownViewContent>["taskLists"];
+  /** Render `@[Name](user:id)` comment mentions as mention badges. Comment views only; untrusted markdown keeps `user:` URLs blocked. */
+  enableMentions?: ComponentProps<typeof MarkdownViewContent>["enableMentions"];
 }) {
   const { forcedTheme, resolvedTheme } = useTheme();
   const theme = forcedTheme ?? resolvedTheme;
@@ -39,6 +42,7 @@ export function MarkdownView({
             state={state}
             muted={variant === "muted"}
             taskLists={taskLists}
+            enableMentions={enableMentions}
           />
         </div>
       )}
