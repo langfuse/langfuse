@@ -1,9 +1,8 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
-import { type IconComponent } from "@langfuse/icons";
-
 import { type SystemRole } from "@langfuse/shared/src/db";
 
 import { BadgeShell } from "@/src/components/design-system/Badge/Badge";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import {
   Dialog,
   DialogBody,
@@ -13,10 +12,12 @@ import {
   DialogTitle,
 } from "@/src/components/ui/dialog";
 import {
+  limitedPermissionCount,
   RolePermissionList,
   rolePermissionCount,
   rolePermissionNoun,
   toRoles,
+  type PermissionLimit,
   type ResourceKind,
   type RoleOrRoles,
 } from "@/src/features/rbac/components/RolePermissionList";
@@ -33,6 +34,7 @@ export function RolePermissionPopup({
   display = roleDisplay,
   resourceKinds,
   emptyStateComment,
+  limit,
   onCloseAutoFocus,
 }: {
   open: boolean;
@@ -43,16 +45,16 @@ export function RolePermissionPopup({
   /** resourceKinds limits the popup to the permission kinds that apply. */
   resourceKinds?: ResourceKind[];
   emptyStateComment?: string;
+  /** limit shows the role's permissions as "N of M", marking the withheld ones missing. */
+  limit?: PermissionLimit;
   /** Where the focus goes on close; opened without a trigger, it would otherwise fall to the page. */
   onCloseAutoFocus?: (event: Event) => void;
 }) {
   const shownRoles = role ? toRoles(role).map(display) : [];
   const shown = shownRoles[0] && {
-    Icon: shownRoles[0].Icon,
     name: shownRoles.map((r) => r.name).join(" + "),
     note: shownRoles[0].note,
   };
-  const Icon = shown?.Icon;
   const showEmptyStateComment =
     role !== null &&
     emptyStateComment !== undefined &&
@@ -69,16 +71,12 @@ export function RolePermissionPopup({
           <>
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
-                {Icon && <Icon size="base" />}
                 <span>{shown?.name}</span>
-                <span className="ml-1 shrink-0 tabular-nums">
-                  <BadgeShell color="filled" size="sm">
-                    <span className="font-bold">
-                      {rolePermissionCount(role, resourceKinds)}
-                    </span>{" "}
-                    {rolePermissionNoun(role, resourceKinds)}
-                  </BadgeShell>
-                </span>
+                <PermissionCountBadge
+                  role={role}
+                  resourceKinds={resourceKinds}
+                  limit={limit}
+                />
               </DialogTitle>
             </DialogHeader>
             <DialogBody className={showEmptyStateComment ? undefined : "p-0"}>
@@ -87,7 +85,11 @@ export function RolePermissionPopup({
                   {emptyStateComment}
                 </p>
               ) : (
-                <RolePermissionList role={role} resourceKinds={resourceKinds} />
+                <RolePermissionList
+                  role={role}
+                  resourceKinds={resourceKinds}
+                  limit={limit}
+                />
               )}
             </DialogBody>
             {shown.note && (
@@ -102,8 +104,47 @@ export function RolePermissionPopup({
   );
 }
 
-/** RolePermissionPopupDisplay is a role's popup title, with an optional icon and fine-print note. */
+/** PermissionCountBadge counts the role's permissions, as "N of M" with the limit's tooltip when it withholds any. */
+function PermissionCountBadge({
+  role,
+  resourceKinds,
+  limit,
+}: {
+  role: RoleOrRoles;
+  resourceKinds?: ResourceKind[];
+  limit?: PermissionLimit;
+}) {
+  const total = rolePermissionCount(role, resourceKinds);
+  const held = limitedPermissionCount(role, resourceKinds, limit);
+
+  if (!limit || held === total)
+    return (
+      <span className="ml-1 shrink-0 tabular-nums">
+        <BadgeShell color="filled" size="sm">
+          <span className="font-bold">{total}</span>{" "}
+          {rolePermissionNoun(role, resourceKinds)}
+        </BadgeShell>
+      </span>
+    );
+
+  return (
+    <Tooltip label={limit.label}>
+      {({ getTriggerProps }) => (
+        <span
+          {...getTriggerProps()}
+          tabIndex={0}
+          className="ml-1 shrink-0 tabular-nums outline-none"
+        >
+          <BadgeShell color="filled" size="sm">
+            <span className="font-bold">{held}</span> of {total} permissions
+          </BadgeShell>
+        </span>
+      )}
+    </Tooltip>
+  );
+}
+
+/** RolePermissionPopupDisplay is a role's popup title, with an optional fine-print note. */
 type RolePermissionPopupDisplay = Pick<RoleDisplay, "name"> & {
-  Icon?: IconComponent;
   note?: string;
 };

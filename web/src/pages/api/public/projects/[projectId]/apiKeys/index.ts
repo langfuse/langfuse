@@ -79,13 +79,7 @@ export default async function handler(
           projectId,
         });
       case "POST":
-        return await handleCreateApiKey(
-          req,
-          res,
-          projectId,
-          authCheck.scope.orgId,
-          authCheck.ctx,
-        );
+        return await handleCreateApiKey(req, res, projectId, authCheck.ctx);
       default:
         res.status(405).json({ message: "Method Not Allowed" });
         return;
