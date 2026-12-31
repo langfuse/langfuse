@@ -1,9 +1,12 @@
-// @vitest-environment node
+import { fireEvent, waitFor } from "@testing-library/react";
+import { EditorView } from "@uiw/react-codemirror";
+import { beforeAll, describe, expect, it } from "vitest";
 
-import { describe, expect, it } from "vitest";
+import { mockRangeClientRects } from "@/src/__tests__/mocks/rangeClientRects";
 
 import {
   collectMediaReferenceStrings,
+  createMediaDropPasteExtension,
   getMediaReferenceInsertRange,
 } from "./DatasetItemMediaAttachments";
 
@@ -73,5 +76,34 @@ describe("getMediaReferenceInsertRange", () => {
     expect(
       getMediaReferenceInsertRange(doc('{ "image": "x" }'), 12, 12),
     ).toEqual({ from: 12, to: 12 });
+  });
+});
+
+describe("pasting media into a dataset item", () => {
+  beforeAll(mockRangeClientRects);
+
+  it("replaces the value selected at paste time even if the cursor moves", async () => {
+    const view = new EditorView({
+      doc: '{"image":null,"caption":"Photo"}',
+      selection: { anchor: 13, head: 9 },
+      extensions: [
+        createMediaDropPasteExtension({ onUploadMedia: async () => imageRef }),
+      ],
+      parent: document.body,
+    });
+
+    try {
+      const file = new File(["image"], "photo.png", { type: "image/png" });
+      fireEvent.paste(view.contentDOM, { clipboardData: { files: [file] } });
+      view.dispatch({ selection: { anchor: 0 } });
+
+      await waitFor(() =>
+        expect(view.state.doc.toString()).toBe(
+          JSON.stringify({ image: imageRef, caption: "Photo" }),
+        ),
+      );
+    } finally {
+      view.destroy();
+    }
   });
 });
