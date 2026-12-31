@@ -166,10 +166,14 @@ const getShareUrlWithBasePath = (shareUrl: string) => {
   return shouldPrependBasePath ? `${basePath}${shareUrl}` : shareUrl;
 };
 
-export const getShareUrl = (shareUrl?: string) =>
-  shareUrl
-    ? new URL(
-        getShareUrlWithBasePath(shareUrl),
-        window.location.origin,
-      ).toString()
-    : window.location.href;
+export const getShareUrl = (shareUrl?: string) => {
+  if (!shareUrl) return window.location.href;
+  try {
+    return new URL(
+      getShareUrlWithBasePath(shareUrl),
+      window.location.origin,
+    ).toString();
+  } catch {
+    return window.location.href;
+  }
+};
