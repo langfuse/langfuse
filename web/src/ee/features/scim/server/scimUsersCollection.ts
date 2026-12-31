@@ -9,7 +9,12 @@ import { assertValidOrgOwnershipChange } from "@/src/features/rbac/server/owners
 import { requireGatewayEnabledForRole } from "@/src/features/ai-gateway/server/availability";
 import { getSfdcService } from "@/src/ee/features/sfdc-sync/server/sfdcService";
 import { writeScimError } from "@/src/features/public-api/server/writeError";
+import { writeScimErrorResponse } from "@/src/features/scim/server/scimGroups";
 import { type ScimUsersActor } from "@/src/features/scim/server/scimUsers";
+import {
+  InvalidScimFilterError,
+  parseScimUserFilter,
+} from "@/src/ee/features/scim/server/parseScimUserFilter";
 import {
   readScimUser,
   requireCreateRole,
@@ -32,16 +37,19 @@ export async function handleScimUsersCollection(
       const parsedStartIndex = parseInt(startIndex as string, 10) || 1;
       const parsedCount = parseInt(count as string, 10) || 100;
 
-      let whereClause = {};
-      if (filter && typeof filter === "string") {
-        // Parse filter for userName eq "value"
-        const match = filter.match(/userName eq "([^"]+)"/i);
-        if (match && match[1]) {
-          whereClause = {
-            ...whereClause,
-            email: match[1].toLowerCase(),
-          };
+      let whereClause;
+      try {
+        whereClause = parseScimUserFilter(filter);
+      } catch (error) {
+        if (error instanceof InvalidScimFilterError) {
+          return writeScimErrorResponse(
+            res,
+            400,
+            error.message,
+            "invalidFilter",
+          );
         }
+        throw error;
       }
 
       // Get total count for pagination
@@ -58,6 +66,7 @@ export async function handleScimUsersCollection(
           user: whereClause,
           orgId: actor.orgId,
         },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         skip: parsedStartIndex - 1, // SCIM uses 1-based indexing
         take: parsedCount,
         select: {
