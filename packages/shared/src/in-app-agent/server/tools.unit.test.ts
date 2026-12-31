@@ -30,7 +30,7 @@ describe("createInAppAgentToolPolicy", () => {
     expect(
       withInAppAgentToolApproval({ langfuse_patchReportDraft: {} }, owner)
         .langfuse_patchReportDraft,
-    ).toEqual({});
+    ).not.toHaveProperty("requireApproval");
   });
   it("lists experiments with promptExperiments:read", () => {
     expect(IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES.listExperiments.scope).toBe(

@@ -3,6 +3,7 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   createInAppAgentToolPolicy,
   getInAppAgentMcpAllowedToolNames,
+  isInAppAgentReadOnlyToolName,
 } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 import {
   IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES,
@@ -80,6 +81,19 @@ describe("IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES", () => {
       expect([...policy.available]).not.toContain(definition.name);
       expect([...policy.autoApproved]).not.toContain(definition.name);
     }
+  });
+
+  it("runs only tools marked read-only at the same time", () => {
+    const parallelTools = MCP_TOOLS.filter(({ definition }) =>
+      isInAppAgentReadOnlyToolName(`langfuse_${definition.name}`),
+    );
+
+    expect(parallelTools.length).toBeGreaterThan(0);
+    expect(
+      parallelTools
+        .filter(({ definition }) => !definition.annotations?.readOnlyHint)
+        .map(({ definition }) => definition.name),
+    ).toEqual([]);
   });
 
   it("classifies every Langfuse MCP tool exactly once", () => {
