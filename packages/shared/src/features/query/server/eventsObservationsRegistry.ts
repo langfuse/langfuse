@@ -36,6 +36,7 @@ import {
   literal,
   literalInt,
   mapKeys,
+  mapLength,
   firstMetadataValue,
   ifNull,
   mapValue,
@@ -384,6 +385,19 @@ export const EVENTS_OBSERVATIONS_DIMENSIONS = {
   sessionId: nullIfEmptyDimension((eb) => eb.ref("e.session_id"), {
     ngramIndexed: true,
   }),
+  hasUnpricedUsage: scalarDimension((eb) =>
+    toBool(
+      eb.and([
+        eb(
+          mapValue(eb.ref("e.usage_details"), literal("total")),
+          ">",
+          literal(0),
+        ),
+        eb(mapLength(eb.ref("e.cost_details")), "=", literal(0)),
+        eb(mapLength(eb.ref("e.provided_cost_details")), "=", literal(0)),
+      ]),
+    ),
+  ),
   // Ingestion only writes the gateway service name on uploads the gateway
   // authenticated, and then sets ingestion_api_key to the gateway key id.
   aiGatewayKeyId: nullableStringDimension((eb) =>

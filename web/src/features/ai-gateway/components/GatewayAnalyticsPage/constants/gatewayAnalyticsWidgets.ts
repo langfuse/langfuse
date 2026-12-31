@@ -127,19 +127,20 @@ export const GATEWAY_ANALYTICS_WIDGETS: readonly GatewayAnalyticsWidget[] = [
   },
 ];
 
-/** Not rendered: a per-model breakdown that finds usage without a model price. */
+/** Counts observations with missing cost by model for the coverage warning. */
 export const GATEWAY_UNPRICED_USAGE_QUERY: GatewayAnalyticsWidget = {
   id: "unpriced-usage",
   name: "Unpriced usage",
-  description: "Requests and tokens of models without a price",
+  description: "Requests and tokens without recorded cost",
   view: "observations",
   dimensions: [{ field: "providedModelName" }],
   metrics: [
     { measure: "count", agg: "count" },
     { measure: "totalTokens", agg: "sum" },
-    { measure: "totalCost", agg: "sum" },
   ],
-  filters: [],
+  filters: [
+    { column: "hasUnpricedUsage", type: "boolean", operator: "=", value: true },
+  ],
   chartType: "HORIZONTAL_BAR",
   chartConfig: { type: "HORIZONTAL_BAR", row_limit: 1000 },
   size: "full",

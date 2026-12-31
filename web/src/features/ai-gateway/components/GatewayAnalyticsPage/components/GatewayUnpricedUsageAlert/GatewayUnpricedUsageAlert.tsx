@@ -33,9 +33,8 @@ export function GatewayUnpricedUsageAlert({
           : undefined
       }
     >
-      {describeUnpricedUsage(usage)} used models without a price (
-      <span className="ph-no-capture">{usage.models.join(", ")}</span>), so the
-      cost widgets count them as $0.
+      Cost was missing for {describeUnpricedUsage(usage)} using{" "}
+      <span className="ph-no-capture">{usage.models.join(", ")}</span>.
     </Banner>
   );
 }
