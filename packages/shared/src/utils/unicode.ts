@@ -50,7 +50,7 @@ function decode(
   greedy: boolean,
   keepJsonUnsafe: boolean,
 ): string {
-  if (input.indexOf("\\") === -1) return input;
+  if (!input.includes("\\")) return input;
 
   const n = input.length;
   const out: string[] = [];
