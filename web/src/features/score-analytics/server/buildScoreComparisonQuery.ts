@@ -591,6 +591,20 @@ export function buildScoreComparisonQuery(params: {
         FROM matched_scores
       ),
 
+      ${
+        isNumeric && !isIdenticalScores
+          ? `-- CTE 7a: Average ranks for Spearman correlation
+      -- Tied values share the mean of the ranks they span. Spearman is the Pearson
+      -- correlation of these ranks; rankCorr() omits the tie correction.
+      ranked_scores AS (
+        SELECT
+          rank() OVER (ORDER BY value1) + (count() OVER (PARTITION BY value1) - 1) / 2 AS rank1,
+          rank() OVER (ORDER BY value2) + (count() OVER (PARTITION BY value2) - 1) / 2 AS rank2
+        FROM matched_scores
+      ),`
+          : ""
+      }
+
       -- CTE 8: Statistics
       -- IMPORTANT: Calculate mean/std from individual filtered scores, NOT matched_scores
       -- This ensures statistics are available even when matchedCount = 0
@@ -624,7 +638,7 @@ export function buildScoreComparisonQuery(params: {
               ? "NULL"
               : `if(
             (SELECT is_safe FROM correlation_check),
-            (SELECT rankCorr(value1, value2) FROM matched_scores),
+            (SELECT corr(rank1, rank2) FROM ranked_scores),
             NULL
           )`
           } as spearman_correlation`

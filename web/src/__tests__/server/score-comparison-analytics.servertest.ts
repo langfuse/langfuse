@@ -1126,6 +1126,73 @@ describe("Score Comparison Analytics tRPC", () => {
       }
     });
 
+    it.each([
+      {
+        name: "tied values that are independent",
+        pairs: [
+          ...Array<[number, number]>(1).fill([0, 0]),
+          ...Array<[number, number]>(9).fill([0, 1]),
+          ...Array<[number, number]>(9).fill([1, 0]),
+          ...Array<[number, number]>(81).fill([1, 1]),
+        ],
+        expected: 0,
+      },
+      {
+        // Ranks differ by 1 in every pair: 1 - 6 * 6 / (6 * (6^2 - 1))
+        name: "values without ties",
+        pairs: [
+          [1, 20],
+          [2, 10],
+          [3, 40],
+          [4, 30],
+          [5, 1000],
+          [6, 50],
+        ] satisfies [number, number][],
+        expected: 1 - 36 / 210,
+      },
+    ])(
+      "should calculate Spearman correlation for $name",
+      async ({ pairs, expected }) => {
+        const { now, fromTimestamp, toTimestamp } = createOneHourWindow();
+        const scoreName1 = `test-spearman1-${v4()}`;
+        const scoreName2 = `test-spearman2-${v4()}`;
+
+        await createScoresCh(
+          pairs.flatMap((pair) => {
+            const traceId = v4();
+            return [scoreName1, scoreName2].map((name, idx) =>
+              createTraceScore({
+                project_id: projectId,
+                trace_id: traceId,
+                observation_id: null,
+                name,
+                source: "API",
+                data_type: "NUMERIC",
+                value: pair[idx],
+                timestamp: now.getTime(),
+              }),
+            );
+          }),
+        );
+
+        const result = await caller.scoreAnalytics.getScoreComparisonAnalytics({
+          projectId,
+          score1: { name: scoreName1, dataType: "NUMERIC", source: "API" },
+          score2: { name: scoreName2, dataType: "NUMERIC", source: "API" },
+          fromTimestamp,
+          toTimestamp,
+          interval: { count: 1, unit: "day" },
+          nBins: 10,
+        });
+
+        expect(result.counts.matchedCount).toBe(pairs.length);
+        expect(result.statistics?.spearmanCorrelation).toBeCloseTo(
+          expected,
+          10,
+        );
+      },
+    );
+
     // Test 13: Aggregates time series by hour
     it("should aggregate time series correctly by hour", async () => {
       const traceId = v4();
