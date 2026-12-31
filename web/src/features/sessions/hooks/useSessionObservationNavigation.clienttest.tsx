@@ -2,6 +2,16 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { useSessionObservationNavigation } from "./useSessionObservationNavigation";
 
+function appendObservation(feed: HTMLElement, index: number, id: string) {
+  const row = document.createElement("div");
+  row.dataset.sessionRowIndex = String(index);
+  const observation = document.createElement("div");
+  observation.dataset.sessionObservationId = id;
+  row.append(observation);
+  feed.append(row);
+  return observation;
+}
+
 describe("useSessionObservationNavigation", () => {
   it("falls back when the selected observation never mounts", () => {
     vi.useFakeTimers();
@@ -54,11 +64,10 @@ describe("useSessionObservationNavigation", () => {
     }
   });
 
-  it("selects the trace and centers a mounted observation", () => {
+  it("centers the observation in the selected trace when IDs repeat", () => {
     const feed = document.createElement("div");
-    const observation = document.createElement("div");
-    observation.dataset.sessionObservationId = "observation";
-    feed.append(observation);
+    appendObservation(feed, 1, "observation");
+    const observation = appendObservation(feed, 2, "observation");
     Object.defineProperty(feed, "clientHeight", { value: 400 });
     Object.defineProperty(observation, "clientHeight", { value: 100 });
     vi.spyOn(observation, "getBoundingClientRect").mockReturnValue(
@@ -77,7 +86,10 @@ describe("useSessionObservationNavigation", () => {
     act(() => result.current(2, "observation"));
 
     expect(selectTrace).toHaveBeenCalledWith(2);
-    expect(scrollTo).toHaveBeenCalledWith({ top: 350, behavior: "smooth" });
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({
+      top: 350,
+      behavior: "smooth",
+    });
   });
 
   it("waits for the selected observation to mount", async () => {
@@ -94,9 +106,7 @@ describe("useSessionObservationNavigation", () => {
     act(() => result.current(0, "lazy-observation"));
     expect(scrollTo).not.toHaveBeenCalled();
 
-    const observation = document.createElement("div");
-    observation.dataset.sessionObservationId = "lazy-observation";
-    feed.append(observation);
+    appendObservation(feed, 0, "lazy-observation");
 
     await waitFor(() => expect(scrollTo).toHaveBeenCalledOnce());
   });
@@ -115,9 +125,7 @@ describe("useSessionObservationNavigation", () => {
 
     act(() => result.current(0, "old-observation"));
     act(() => result.current(1, undefined));
-    const observation = document.createElement("div");
-    observation.dataset.sessionObservationId = "old-observation";
-    feed.append(observation);
+    appendObservation(feed, 0, "old-observation");
     await Promise.resolve();
 
     expect(selectTrace).toHaveBeenLastCalledWith(1);
