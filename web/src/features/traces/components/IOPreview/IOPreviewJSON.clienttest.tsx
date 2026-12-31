@@ -9,7 +9,7 @@
  * with their data as before. (A string is 1 node, so it is never node-gated
  * here; gated ⟹ structured.)
  */
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 
 // Mock MultiSectionJsonViewer: expose each section's key, whether it carries
 // data (hideData=false) vs. is gated (hideData=true, tree never built), and
@@ -126,6 +126,35 @@ const manyRows = () =>
 // lazy viewer, same as any over-threshold field. Fixed count, independent of the
 // gate constant, so it keeps guarding the regression if the constant moves.
 const deadZoneRows = () => Array.from({ length: 5_000 }, (_, i) => i);
+
+describe("IOPreviewJSON search shortcuts", () => {
+  it("ignores search shortcuts while composing text", () => {
+    render(
+      <IOPreviewJSON
+        input={{ city: "東京" }}
+        hideIfNull
+        showCorrections={false}
+        projectId="p"
+        traceId="t"
+      />,
+    );
+    const input = screen.getByPlaceholderText("Search across all sections...");
+    fireEvent.change(input, { target: { value: "東京" } });
+
+    // The confirming Enter must reach the IME, including Safari's keyCode 229.
+    expect(fireEvent.keyDown(input, { key: "Enter", isComposing: true })).toBe(
+      true,
+    );
+    expect(
+      fireEvent.keyDown(input, { key: "Enter", keyCode: 229, shiftKey: true }),
+    ).toBe(true);
+    fireEvent.keyDown(input, { key: "Escape", isComposing: true });
+    expect(input).toHaveValue("東京");
+
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(input).toHaveValue("");
+  });
+});
 
 describe("IOPreviewJSON session recording privacy", () => {
   it("blocks trace input and output from session recordings", () => {
