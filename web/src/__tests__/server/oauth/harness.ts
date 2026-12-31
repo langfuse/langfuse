@@ -16,7 +16,7 @@ import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { setSession } from "@/src/__tests__/server/oauth/mocks";
 import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
-import { authenticator } from "@/src/features/apiKey/authenticator";
+import { authenticator } from "@/src/features/apiKeys/server/auth/authenticator";
 import {
   getIssuer,
   getMcpResource,
