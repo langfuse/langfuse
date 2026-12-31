@@ -1,7 +1,7 @@
 import { prisma } from "@langfuse/shared/src/db";
 import { ProjectId } from "@langfuse/shared/rbac";
 
-import { type ApiKeyAuthResults } from "@/src/features/apiKey/authenticator";
+import { type ApiKeyAuthResults } from "@/src/features/apiKeys/server/auth/authenticator";
 import { type ContextResolver } from "@/src/features/auth/policy/contextResolver";
 import { infrastructureError } from "@/src/features/auth/policy/infrastructureError";
 import { unauthorizedError } from "@/src/features/auth/policy/types";

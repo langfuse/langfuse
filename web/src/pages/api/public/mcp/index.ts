@@ -42,7 +42,7 @@ import {
 import { ProtocolErrorCode } from "@modelcontextprotocol/server";
 import { ZodError } from "zod";
 import { isUserInputError } from "@/src/features/mcp/core/errors";
-import { authenticator } from "@/src/features/apiKey/authenticator";
+import { authenticator } from "@/src/features/apiKeys/server/auth/authenticator";
 import {
   type AuthorizationContext,
   type Principal,

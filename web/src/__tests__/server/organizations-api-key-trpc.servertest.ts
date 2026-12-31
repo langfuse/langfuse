@@ -661,6 +661,27 @@ describe("organization API keys trpc", () => {
       ).resolves.toBeDefined();
     });
 
+    it("does not delete a user-scoped in-app agent API key", async () => {
+      const inAppAgentKey = await createApiKey(prisma, {
+        tenant: OrganizationId(organizationId),
+        scope: UserId("user-1"),
+        role: SystemRoleId("VIEWER"),
+        createdBy: UserId("user-1"),
+        isInAppAgentKey: true,
+      });
+
+      await expect(
+        ownerCaller.organizationApiKeys.delete({
+          orgId: organizationId,
+          id: inAppAgentKey.id,
+        }),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+      await expect(
+        prisma.apiKey.findUniqueOrThrow({ where: { id: inAppAgentKey.id } }),
+      ).resolves.toBeDefined();
+    });
+
     it("regular member cannot delete API key", async () => {
       // Create a key as owner
       const apiKeyResult = await ownerCaller.organizationApiKeys.create({
@@ -675,6 +696,22 @@ describe("organization API keys trpc", () => {
           id: apiKeyResult.id,
         }),
       ).rejects.toThrow(TRPCError);
+    });
+
+    it("rejects a regular member with FORBIDDEN for a missing key id", async () => {
+      await expect(
+        memberCaller.organizationApiKeys.delete({
+          orgId: organizationId,
+          id: randomUUID(),
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(
+        memberCaller.organizationApiKeys.updateName({
+          orgId: organizationId,
+          keyId: randomUUID(),
+          name: "probe",
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
     });
 
     it("admin cannot delete API key", async () => {
