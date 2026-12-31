@@ -18,8 +18,8 @@ export const calculateAggregatedUsage = (
   const aggregatedDetails = Array.isArray(details)
     ? details.reduce<Details>((acc, curr) => {
         Object.entries(curr).forEach(([key, value]) => {
-          acc[key] = new Decimal(acc[key] || 0)
-            .plus(new Decimal(value || 0))
+          acc[key] = new Decimal(acc[key] ?? 0)
+            .plus(new Decimal(value ?? 0))
             .toNumber();
         });
         return acc;
