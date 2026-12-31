@@ -8,6 +8,8 @@ const ENV_GATE_PREFIX = "LANGFUSE_BACKGROUND_MIGRATION_";
 
 export class BackgroundMigrationManager {
   private static workerId = randomUUID();
+  private static closing = false;
+  private static heartbeatTimer: NodeJS.Timeout | undefined;
   private static activeMigration:
     | {
         id: string;
@@ -18,7 +20,10 @@ export class BackgroundMigrationManager {
     | undefined;
 
   private static async heartBeat(): Promise<void> {
-    if (!BackgroundMigrationManager.activeMigration) {
+    if (
+      BackgroundMigrationManager.closing ||
+      !BackgroundMigrationManager.activeMigration
+    ) {
       return;
     }
 
@@ -34,8 +39,12 @@ export class BackgroundMigrationManager {
       },
     });
 
-    // Schedule next heartbeat in 15s
-    setTimeout(BackgroundMigrationManager.heartBeat, 15 * 1000);
+    if (!BackgroundMigrationManager.closing) {
+      BackgroundMigrationManager.heartbeatTimer = setTimeout(
+        BackgroundMigrationManager.heartBeat,
+        15 * 1000,
+      );
+    }
   }
 
   public static async run(): Promise<void> {
@@ -56,9 +65,10 @@ export class BackgroundMigrationManager {
 
       let migrationToRun = true;
 
-      while (migrationToRun) {
+      while (migrationToRun && !BackgroundMigrationManager.closing) {
         await prisma.$transaction(
           async (tx) => {
+            if (BackgroundMigrationManager.closing) return;
             // Read background migrations from database, ignoring any row whose
             // envGate is set to an env var that is not currently "true".
             const migration = await tx.backgroundMigration.findFirst({
@@ -79,6 +89,7 @@ export class BackgroundMigrationManager {
             // We do not check lockedAt in the DB query, because findFirst might return other uncompleted migrations
             // which would lead to concurrent execution.
             if (
+              BackgroundMigrationManager.closing ||
               !migration ||
               (migration.lockedAt &&
                 migration.lockedAt > new Date(Date.now() - 60 * 1000))
@@ -104,6 +115,13 @@ export class BackgroundMigrationManager {
                 lockedAt: new Date(),
               },
             });
+            if (BackgroundMigrationManager.closing) {
+              await tx.backgroundMigration.update({
+                where: { id: migration.id },
+                data: { lockedAt: null },
+              });
+              return;
+            }
             logger.info(
               `[Background Migration] Acquired lock for background migration ${migration.name}`,
             );
@@ -120,18 +138,21 @@ export class BackgroundMigrationManager {
           },
         );
 
+        if (BackgroundMigrationManager.closing) break;
         if (!BackgroundMigrationManager.activeMigration) {
           continue;
         }
 
         // Initiate heartbeats every couple seconds
         await BackgroundMigrationManager.heartBeat();
+        if (BackgroundMigrationManager.closing) break;
 
         // Capture a local reference so the catch handler stays type-safe even if
         // close() concurrently nulls activeMigration during shutdown.
         const active = BackgroundMigrationManager.activeMigration;
         const { migration, args } = active;
         const { valid, invalidReason } = await migration.validate(args);
+        if (BackgroundMigrationManager.closing) break;
         if (!valid) {
           logger.error(
             `[Background Migration] Validation failed for background migration ${active.name}: ${invalidReason}`,
@@ -153,7 +174,10 @@ export class BackgroundMigrationManager {
         try {
           await migration.run(args);
 
-          if (BackgroundMigrationManager.activeMigration !== undefined) {
+          if (
+            !BackgroundMigrationManager.closing &&
+            BackgroundMigrationManager.activeMigration !== undefined
+          ) {
             // Only mark as complete if still active. Otherwise, it was aborted.
             await prisma.backgroundMigration.update({
               where: {
@@ -173,18 +197,20 @@ export class BackgroundMigrationManager {
           logger.error(
             `[Background Migration] Failed to run background migration ${active.name}: ${err}`,
           );
-          await prisma.backgroundMigration.update({
-            where: {
-              id: active.id,
-              workerId: BackgroundMigrationManager.workerId,
-            },
-            data: {
-              lockedAt: null,
-              failedAt: new Date(),
-              failedReason:
-                err instanceof Error ? err.message : "Unknown error",
-            },
-          });
+          if (!BackgroundMigrationManager.closing) {
+            await prisma.backgroundMigration.update({
+              where: {
+                id: active.id,
+                workerId: BackgroundMigrationManager.workerId,
+              },
+              data: {
+                lockedAt: null,
+                failedAt: new Date(),
+                failedReason:
+                  err instanceof Error ? err.message : "Unknown error",
+              },
+            });
+          }
         }
         BackgroundMigrationManager.activeMigration = undefined;
       }
@@ -192,11 +218,19 @@ export class BackgroundMigrationManager {
   }
 
   public static async close(): Promise<void> {
-    if (BackgroundMigrationManager.activeMigration) {
-      await BackgroundMigrationManager.activeMigration.migration.abort();
+    BackgroundMigrationManager.closing = true;
+    clearTimeout(BackgroundMigrationManager.heartbeatTimer);
+    const active = BackgroundMigrationManager.activeMigration;
+    if (active) {
+      BackgroundMigrationManager.activeMigration = undefined;
+      await active.migration.abort();
+    }
+    const migrationToUnlock =
+      active ?? BackgroundMigrationManager.activeMigration;
+    if (migrationToUnlock) {
       await prisma.backgroundMigration.update({
         where: {
-          id: BackgroundMigrationManager.activeMigration.id,
+          id: migrationToUnlock.id,
           workerId: BackgroundMigrationManager.workerId,
         },
         data: {
@@ -204,7 +238,7 @@ export class BackgroundMigrationManager {
         },
       });
       logger.info(
-        `[Background Migration] Aborted active migration ${BackgroundMigrationManager.activeMigration.name}`,
+        `[Background Migration] Aborted active migration ${migrationToUnlock.name}`,
       );
       BackgroundMigrationManager.activeMigration = undefined;
     }
