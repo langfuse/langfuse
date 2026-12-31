@@ -409,7 +409,7 @@ function buildTraceColumns(
       header: "Environment",
       id: "environment",
       size: 150,
-      loadingCell: <div className="bg-skeleton h-5 w-16 shrink-0 rounded-sm" />,
+      loadingCell: <div className="bg-skeleton h-5 w-16 shrink-0 rounded-xs" />,
       cell: ({ row }) => {
         const value = row.original.environment;
         return value ? <Badge color="filled" size="md" text={value} /> : null;

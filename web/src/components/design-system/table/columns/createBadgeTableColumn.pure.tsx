@@ -66,7 +66,7 @@ export function createBadgeTableColumn<TData extends RowData>({
 }: BadgeTableColumnOptions<TData> & { nullValue?: string }) {
   return createTableColumn<TData, string>({
     ...options,
-    loadingCell: <div className="bg-skeleton h-5 w-16 shrink-0 rounded-sm" />,
+    loadingCell: <div className="bg-skeleton h-5 w-16 shrink-0 rounded-xs" />,
     renderCell: (value, context) => {
       if (!value) {
         return nullValue ? (
