@@ -15,7 +15,10 @@ import {
   PopoverTrigger,
 } from "@/src/components/ui/popover";
 import { cn } from "@/src/utils/tailwind";
-import { type DateRange as RDPDateRange } from "react-day-picker";
+import {
+  dateMatchModifiers,
+  type DateRange as RDPDateRange,
+} from "react-day-picker";
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { setEndOfDay } from "@/src/fns/dates/setEndOfDay.pure";
 import { setBeginningOfDay } from "@/src/fns/dates/setBeginningOfDay.pure";
@@ -369,9 +372,18 @@ export function TimeRangePicker({
             <>
               <Calendar
                 mode="range"
+                autoFocus
                 // First click starts a new range, second sets the end — see
                 // onCalendarSelection / nextRangeForDayClick (LFE-8156).
-                defaultMonth={internalDateRange?.from || new Date()}
+                defaultMonth={
+                  internalDateRange?.from &&
+                  !dateMatchModifiers(
+                    internalDateRange.from,
+                    calendarDisabled ?? [],
+                  )
+                    ? internalDateRange.from
+                    : undefined
+                }
                 selected={internalDateRange}
                 onSelect={(_, triggerDay) => onCalendarSelection(triggerDay)}
                 numberOfMonths={1}
@@ -409,17 +421,12 @@ export function TimeRangePicker({
                   TIME_RANGES[presetKey as keyof typeof TIME_RANGES];
                 const lockedOn = presetLockedOn?.(presetKey) ?? null;
                 return (
-                  <div
+                  <Button
                     key={presetKey}
-                    aria-disabled={lockedOn !== null}
-                    className={cn(
-                      "flex items-center gap-2 rounded px-2 py-1.5 text-sm",
-                      lockedOn === null
-                        ? "hover:bg-accent hover:text-accent-foreground cursor-pointer"
-                        : "text-muted-foreground cursor-not-allowed",
-                    )}
+                    variant="ghost"
+                    disabled={lockedOn !== null}
+                    className="disabled:text-muted-foreground h-auto w-full cursor-pointer justify-start gap-2 rounded px-2 py-1.5 font-normal disabled:opacity-100 disabled:hover:bg-transparent"
                     onClick={() => {
-                      if (lockedOn !== null) return;
                       onPresetSelection(presetKey);
                       handleOpenChange(false);
                     }}
@@ -433,11 +440,12 @@ export function TimeRangePicker({
                         <Tag text={lockedOn} icon={Lock} />
                       </span>
                     )}
-                  </div>
+                  </Button>
                 );
               })}
-              <div
-                className="hover:bg-accent hover:text-accent-foreground flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm"
+              <Button
+                variant="ghost"
+                className="h-auto w-full cursor-pointer justify-start gap-2 rounded px-2 py-1.5 font-normal"
                 onClick={() => {
                   setTab("calendar");
                 }}
@@ -446,7 +454,7 @@ export function TimeRangePicker({
                   <CalendarIcon size="sm" />
                 </span>
                 <span>Select from calendar</span>
-              </div>
+              </Button>
               {presetsFooter}
             </div>
           )}
