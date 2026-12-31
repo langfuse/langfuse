@@ -162,5 +162,16 @@ export const TestActionsStayInView = meta.story({
         .getByRole("menuitem", { name: "Project settings" })
         .getBoundingClientRect().top,
     );
+
+    for (let step = 0; step < 10; step++) {
+      await userEvent.keyboard("{ArrowUp}");
+    }
+    const project = menu.getByRole("menuitem", { name: "Project 5" });
+    await expect(project).toHaveFocus();
+    await waitFor(() =>
+      expect(project.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+        menu.getByRole("searchbox").getBoundingClientRect().bottom,
+      ),
+    );
   },
 });
