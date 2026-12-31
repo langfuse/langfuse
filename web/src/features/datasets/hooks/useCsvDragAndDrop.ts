@@ -33,12 +33,15 @@ export function useCsvDragAndDrop({ handlers }: { handlers: DragHandlers }) {
 
     if (!column) return;
 
-    // Only proceed if dropping on a valid drop zone
+    // A schema key may contain colons. Validate the target before unmapping.
+    const separator = toId.indexOf(":");
+    const cardType = separator === -1 ? toId : toId.slice(0, separator);
+    const schemaKey = separator === -1 ? null : toId.slice(separator + 1);
     const isValidDropZone =
-      toId.includes(":") || // schema key drop zones
-      toId === "input" ||
-      toId === "expected" ||
-      toId === "metadata";
+      schemaKey === null
+        ? toId === "input" || toId === "expected" || toId === "metadata"
+        : schemaKey !== "" &&
+          (cardType === "input" || cardType === "expectedOutput");
 
     if (!isValidDropZone) return;
 
@@ -47,14 +50,10 @@ export function useCsvDragAndDrop({ handlers }: { handlers: DragHandlers }) {
       handlers.onRemoveFromAllMappings(column.name);
     }
 
-    // Handle schema key drops (format: "input:key" or "expectedOutput:key")
-    if (toId.includes(":")) {
-      const [cardType, schemaKey] = toId.split(":");
-      if (!schemaKey) return;
-
+    if (schemaKey !== null) {
       if (cardType === "input") {
         handlers.onAddToInputSchemaKey(schemaKey, column);
-      } else if (cardType === "expectedOutput") {
+      } else {
         handlers.onAddToExpectedSchemaKey(schemaKey, column);
       }
       return;
