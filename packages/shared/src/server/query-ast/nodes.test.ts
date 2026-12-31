@@ -965,23 +965,38 @@ describe("tenancy injection", () => {
       expect(build).toThrow(`"otherdb.traces" is schema-qualified`);
     });
 
-    it("has the compiler reject a table outside the registry that skipped the CTE check", () => {
-      // Only tenancy runs here, so the unregistered `a` reaches the compiler,
-      // which must not guess its column types.
-      const node = loose
-        .selectFrom("a")
-        .select("id")
-        .where("id", "=", "x")
-        .toOperationNode();
-      const stamped = new TenancyInjectionPlugin(projectId).transformQuery({
-        node,
-        queryId: createQueryId(),
-      });
-      const check = () =>
-        new ClickHouseQueryCompiler().compileQuery(stamped, createQueryId());
-      expect(check).toThrow(UnscopedRelationError);
-      expect(check).toThrow(`"a" is not a registry table`);
-    });
+    // Only tenancy runs here, so the unregistered `a` reaches the compiler,
+    // which must not guess its column types. No name reads `a`, so only the
+    // compiler's check of each select's relations can throw.
+    it.each([
+      [
+        "compileQuery",
+        (compiler: ClickHouseQueryCompiler, node: SelectQueryNode) =>
+          compiler.compileQuery(node, createQueryId()),
+      ],
+      [
+        "compileCondition",
+        (compiler: ClickHouseQueryCompiler, node: SelectQueryNode) =>
+          compiler.compileCondition(node),
+      ],
+    ])(
+      "has %s reject a table outside the registry that skipped the CTE check",
+      (_, compileWith) => {
+        const node = loose
+          .selectFrom("a")
+          .select(literal(1).as("one"))
+          .where(literal(1), "=", literal(1))
+          .toOperationNode();
+        const stamped = new TenancyInjectionPlugin(projectId).transformQuery({
+          node,
+          queryId: createQueryId(),
+        });
+        if (!SelectQueryNode.is(stamped)) throw new Error("not a select");
+        const check = () => compileWith(new ClickHouseQueryCompiler(), stamped);
+        expect(check).toThrow(UnscopedRelationError);
+        expect(check).toThrow(`"a" is not a registry table`);
+      },
+    );
 
     it("accepts a CTE named like an Object prototype key", () => {
       // The dedup pass's registry lookup must not find
@@ -1406,6 +1421,35 @@ describe("bare columns in a SELECT with several relations", () => {
       /Qualifier "metadata" names no relation/,
     ],
     [
+      "a select alias's tuple element read inside its own expression",
+      () => tracesWithScores().select(sql.ref("k.1").as("k")),
+      /Qualifier "k" names no relation/,
+    ],
+    [
+      "an enclosing select's alias",
+      () =>
+        db
+          .selectFrom("traces as o")
+          .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+          .select((eb) => [
+            eb.ref("o.name").as("n"),
+            tracesWithScores().select(sql.ref("n").as("x")).as("y"),
+          ]),
+      /Column "n" is unqualified/,
+    ],
+    [
+      "a tuple element of an enclosing select's alias",
+      () =>
+        db
+          .selectFrom("traces as o")
+          .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+          .select((eb) => [
+            eb.ref("o.tags").as("n"),
+            tracesWithScores().select(sql.ref("n.1").as("x")).as("y"),
+          ]),
+      /Qualifier "n" names no relation/,
+    ],
+    [
       "an unqualified grouping set key",
       () =>
         tracesWithScores()
@@ -1413,6 +1457,21 @@ describe("bare columns in a SELECT with several relations", () => {
           .groupBy((eb) => [
             groupingSets([[eb.ref("t.id"), eb.ref("name")], [eb.ref("t.id")]]),
           ]),
+      /Column "name" is unqualified/,
+    ],
+    [
+      "an unqualified column named like an enclosing lambda's parameter",
+      () =>
+        db
+          .selectFrom("traces as o")
+          .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+          .select((eb) =>
+            arrayMap(
+              (name) => eb(name, "in", tracesWithScores().select("name")),
+              [eb.ref("o.tags")],
+              { params: ["name"] },
+            ).as("hits"),
+          ),
       /Column "name" is unqualified/,
     ],
   ])("rejects %s", (_, build, error) => {

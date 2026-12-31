@@ -154,3 +154,15 @@ A predicate the caller wrote that already scopes the table, in WHERE or in that 
 **Consequences:** A right join over plain tenanted tables compiles without caller scoping and keeps its null-extended rows. A full join over a plain tenanted table is written with that table as a subquery that lists the columns it reads, e.g. `selectFrom(db.selectFrom("scores as s").$call(dedup(["scores"], "final")).select(["s.trace_id", "s.value"]).as("s"))`: `selectAll` leaves out MATERIALIZED and ALIAS columns and cannot expand the logical `events` relation. `filteringClause` builds on `canNullExtend`, the rule the dedup seek uses, so the two passes agree on which items a join null-extends; the seek does not take the later join's ON conjuncts.
 
 **Enforced in:** `relations.ts:filteringClause`, `relations.ts:canNullExtend`, `tenancy.ts:placeScopes`, `tenancy.ts:rejectUnscopable`; `tenancy.golden.test.ts` ("tenancy pass alone: join shapes", "rejects …" under it, "keep the null-extended rows of …"), `nodes.test.ts` ("scopes a RIGHT join's table in WHERE when the caller scoped it only in ON"), `dedup.golden.test.ts` ("a FROM item under a RIGHT JOIN").
+
+## DR-013 · Compiler and passes resolve names through `scopes.ts`
+
+Decided: 2026-12-18
+
+**Context:** The compiler typed bound values with its own scope stack, lambda list and CTE lookup, and a pass that needed to know what a name reads would have written a third. Each copy drifted on a different edge: a subquery column named like an enclosing lambda parameter was bound by value because the lambda list was checked before the subquery's own relations.
+
+**Decision:** `scopes.ts` owns name resolution. A caller builds a chain of frames (`selectFrame`, `lambdaFrame`, `cteBodyFrame`) from the name out to the root select, and `resolveColumn` says what the name reads there: a lambda parameter, an alias expanded at its use site, a registry table column, a CTE or subquery output with one entry per set-operation branch, an opaque column, or nothing. The module is pure: it reads the AST and throws only for a table that is neither a CTE in scope nor a registry table. Policy stays with the caller: the compiler still types an unqualified name only through the innermost select, and an output from its first branch.
+
+**Consequences:** A new name rule (a frame kind, a relation shape) lands once in `scopes.ts` with a resolver test, and every caller gets it. A caller that resolves names by hand instead drifts from the compiler.
+
+**Enforced in:** `scopes.ts:resolveColumn`, `compiler.ts:ClickHouseQueryCompiler.columnBindType`; `scopes.test.ts`, `binds.test.ts` ("types a subquery column named like an enclosing lambda parameter from its relation").
