@@ -5,7 +5,7 @@ import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
 import Page from "@/src/components/layouts/Page";
 import { RouteParamsPendingFallback } from "@/src/components/RouteParamsPendingFallback/RouteParamsPendingFallback";
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
-import { ConnectedReportTable } from "./components/ConnectedReportTable/ConnectedReportTable";
+import { ConnectedReportsOverview } from "./components/ReportsOverview/ConnectedReportsOverview";
 
 export default function ReportsPage() {
   const { data: session, status } = useSession();
@@ -30,7 +30,7 @@ export default function ReportsPage() {
         titleBadges: <FeatureReleaseStatus status="internal" />,
       }}
     >
-      <ConnectedReportTable />
+      <ConnectedReportsOverview />
     </Page>
   );
 }
