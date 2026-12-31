@@ -1,5 +1,5 @@
 import { render } from "@react-email/render";
-import { createMailTransport } from "../transport";
+import { createMailTransport, getEmailSender } from "../transport";
 import { UsageThresholdWarningEmailTemplate } from "./UsageThresholdWarningEmailTemplate";
 import { logger } from "../../../logger";
 import {
@@ -62,10 +62,7 @@ export const sendUsageThresholdWarningEmail = async ({
 
     const mailOptions: any = {
       to: receiverEmail,
-      from: {
-        address: env.EMAIL_FROM_ADDRESS,
-        name: "Langfuse",
-      },
+      from: getEmailSender(env.EMAIL_FROM_ADDRESS),
       replyTo: "support@langfuse.com",
       subject: emailSubject,
       html: emailHtml,

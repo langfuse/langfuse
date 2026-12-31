@@ -30,7 +30,6 @@ import {
 import {
   createTRPCRouter,
   protectedProjectProcedure,
-  protectedProjectProcedureWithoutTracing,
 } from "@/src/server/api/trpc";
 import {
   getConversationMessages,
@@ -208,7 +207,7 @@ export const inAppAgentRouter = createTRPCRouter({
       };
     }),
 
-  getConversation: protectedProjectProcedureWithoutTracing
+  getConversation: protectedProjectProcedure
     .input(ConversationIdInput)
     .query(async ({ ctx, input }) => {
       await assertInAppAgentAvailable({
@@ -235,7 +234,7 @@ export const inAppAgentRouter = createTRPCRouter({
    * failure there marks the run FAILED immediately rather than leaving a
    * committed run nobody will execute.
    */
-  startRun: protectedProjectProcedureWithoutTracing
+  startRun: protectedProjectProcedure
     .input(StartRunInput)
     .mutation(async ({ ctx, input }) => {
       const projectAvailability = await assertInAppAgentAvailable({
@@ -280,7 +279,7 @@ export const inAppAgentRouter = createTRPCRouter({
     }),
 
   /** Queue a follow-up that the worker sends once the active run succeeds. */
-  queueMessage: protectedProjectProcedureWithoutTracing
+  queueMessage: protectedProjectProcedure
     .input(QueueMessageInput)
     .mutation(async ({ ctx, input }) => {
       await assertInAppAgentAvailable({
@@ -313,7 +312,7 @@ export const inAppAgentRouter = createTRPCRouter({
       return result;
     }),
 
-  removeQueuedMessage: protectedProjectProcedureWithoutTracing
+  removeQueuedMessage: protectedProjectProcedure
     .input(RemoveQueuedMessageInput)
     .mutation(async ({ ctx, input }) => {
       await assertInAppAgentAvailable({
@@ -344,7 +343,7 @@ export const inAppAgentRouter = createTRPCRouter({
       }
     }),
 
-  cancelRun: protectedProjectProcedureWithoutTracing
+  cancelRun: protectedProjectProcedure
     .input(CancelRunInput)
     .mutation(async ({ ctx, input }) => {
       await assertInAppAgentAvailable({
@@ -369,7 +368,7 @@ export const inAppAgentRouter = createTRPCRouter({
    * read server-side from the persisted interrupt event, so there is nothing
    * to tamper with on the way back and no fingerprint to keep in sync.
    */
-  decideToolApproval: protectedProjectProcedureWithoutTracing
+  decideToolApproval: protectedProjectProcedure
     .input(DecideToolApprovalInput)
     .mutation(async ({ ctx, input }) => {
       await assertInAppAgentAvailable({
@@ -418,7 +417,7 @@ export const inAppAgentRouter = createTRPCRouter({
       return result;
     }),
 
-  setApprovalMode: protectedProjectProcedureWithoutTracing
+  setApprovalMode: protectedProjectProcedure
     .input(
       ConversationIdInput.extend({
         approvalMode: InAppAgentApprovalModeSchema,
@@ -449,7 +448,7 @@ export const inAppAgentRouter = createTRPCRouter({
       return { approvalMode: input.approvalMode };
     }),
 
-  deleteConversation: protectedProjectProcedureWithoutTracing
+  deleteConversation: protectedProjectProcedure
     .input(ConversationIdInput)
     .mutation(async ({ ctx, input }) => {
       await assertInAppAgentAvailable({
@@ -466,7 +465,7 @@ export const inAppAgentRouter = createTRPCRouter({
       });
     }),
 
-  renameConversation: protectedProjectProcedureWithoutTracing
+  renameConversation: protectedProjectProcedure
     .input(RenameConversationInput)
     .mutation(async ({ ctx, input }) => {
       await assertInAppAgentAvailable({
@@ -500,7 +499,7 @@ export const inAppAgentRouter = createTRPCRouter({
       return { conversation: serializeConversation(conversation) };
     }),
 
-  submitFeedback: protectedProjectProcedureWithoutTracing
+  submitFeedback: protectedProjectProcedure
     .input(SubmitFeedbackInput)
     .mutation(async ({ ctx, input }) => {
       const projectAvailability = await assertInAppAgentAvailable({

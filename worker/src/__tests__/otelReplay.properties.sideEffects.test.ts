@@ -6,8 +6,8 @@ import fc, { type Arbitrary } from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import { MediaAssociationOrigin } from "@langfuse/shared";
 import * as dispatchConfig from "../features/eventsDispatch/config";
-import * as traceSampling from "../features/traceDispatch/traceDispatchSampling";
-import type { TraceSpanActivity } from "../features/traceDispatch/traceRuleRecording";
+import * as traceSampling from "../features/eventsDispatch/trace/sampling";
+import type { TraceSpanActivity } from "../features/eventsDispatch/trace/recording";
 import {
   expectRawNativeParity,
   type OtelReplayResult,
@@ -824,6 +824,8 @@ async function assertLifecycleParity(testCase: LifecycleCase): Promise<void> {
     },
     flushTraceActivity: async () => undefined,
     traceTranscriptRules: Promise.resolve([]),
+    collectSessionActivity: () => undefined,
+    flushSessionActivity: async () => undefined,
   }));
   // Sample every trace so each accepted span reports its dispatch weight.
   const dispatch = vi

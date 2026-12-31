@@ -1,10 +1,12 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
 import { type ComponentProps } from "react";
+import { type FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import Header from "@/src/components/layouts/header";
 import { Button } from "@/src/components/ui/button";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { ConnectedMembershipInvitesSettingsTable } from "@/src/features/rbac/components/MembershipInvitesSettingsTable/ConnectedMembershipInvitesSettingsTable";
+import { ApiKeysSettings } from "@/src/features/apiKeys/components/ApiKeysSettings";
 import { ConnectedMembersSettingsTable } from "@/src/features/rbac/components/MembersSettingsTable/ConnectedMembersSettingsTable";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { JSONView } from "@/src/components/ui/CodeJsonViewer";
@@ -15,50 +17,50 @@ import { SettingsDangerZone } from "@/src/components/SettingsDangerZone";
 import { BillingSettings } from "@/src/ee/features/billing/components/BillingSettings";
 import { OrganizationUsageBreakdown } from "@/src/features/organization-usage/components/OrganizationUsageBreakdown";
 import { useHasEntitlement, usePlan } from "@/src/features/entitlements/hooks";
-import { useLock } from "@/src/features/plan-locks/hooks";
-import { LockedPage } from "@/src/features/plan-locks/components/LockedPage/LockedPage";
 import { SSOSettings } from "@/src/ee/features/sso-settings/components/SSOSettings";
 import { GroupsSettings } from "@/src/features/groups/components/GroupsSettings";
 import { type CloudConfigSchema, isCloudPlan } from "@langfuse/shared";
 import { Building2 } from "@langfuse/icons";
 import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
 import { LlmConnectionEmptyState } from "@/src/features/public-api/components/LlmConnectionEmptyState/LlmConnectionEmptyState";
-import { ApiKeyList } from "@/src/features/public-api/components/ApiKeyList";
 import AIFeatureSwitch from "@/src/features/organizations/components/AIFeatureSwitch";
 import { PublicSharingSettings } from "@/src/ee/features/public-sharing/components/PublicSharingSettings";
 import { useIsCloudBillingAvailable } from "@/src/ee/features/billing/utils/isCloudBilling";
 import { env } from "@/src/env.mjs";
 import { OrgAuditLogsSettingsPage } from "@/src/ee/features/audit-log-viewer/OrgAuditLogsSettingsPage";
+import { AuditLogExportSettingsPage } from "@/src/ee/features/audit-log-export/components/AuditLogExportSettingsPage";
 import { useV4UpgradeUiFlag } from "@/src/features/v4-migration/useV4UpgradeUiEnabled";
 import { OrganizationFeaturePreviewsSettings } from "@/src/features/feature-flags/components/OrganizationFeaturePreviewsSettings";
 import useSessionStorage from "@/src/components/useSessionStorage";
 import { api } from "@/src/utils/api";
 import { ConnectedLLMApiKeySettingsTable } from "@/src/features/public-api/components/LLMApiKeySettingsTable/ConnectedLLMApiKeySettingsTable";
 import { OrganizationModelsSettings } from "@/src/features/models/components/OrganizationModelsSettings";
+import { OrganizationTopicsSettings } from "@/src/features/organizations/components/OrganizationTopicsSettings";
 
 type OrganizationSettingsPage = {
   title: string;
   slug: string;
+  releaseStatus?: ComponentProps<typeof FeatureReleaseStatus>["status"];
   section?: string;
   show?: boolean | (() => boolean);
   cmdKKeywords?: string[];
+  hideInNav?: boolean;
+  parentSlug?: string;
 } & ({ content: React.ReactNode } | { href: string });
 
 export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
   const { organization } = useQueryProjectOrOrganization();
   const showBillingSettings = useHasEntitlement("cloud-billing");
-  const hasAdminApiEntitlement = useHasEntitlement("admin-api");
-  const hasOrgApiKeyAccess = useHasOrganizationAccess({
-    organizationId: organization?.id,
-    scope: "organization:CRUD_apiKeys",
-  });
-  const adminApiLock = useLock("admin-api", { hasAccess: true });
   const canReadGroups = useHasOrganizationAccess({
     organizationId: organization?.id,
     scope: "groups:read",
   });
   const showGroups = canReadGroups;
   const hasAuditLogsEntitlement = useHasEntitlement("audit-logs");
+  const canManageAuditLogExport = useHasOrganizationAccess({
+    organizationId: organization?.id,
+    scope: "orgAuditLogExport:CRUD",
+  });
   const canReadSettings = useHasOrganizationAccess({
     organizationId: organization?.id,
     scope: "organizationSettings:read",
@@ -81,9 +83,6 @@ export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
   });
   const plan = usePlan();
   const isLangfuseCloud = isCloudPlan(plan) ?? false;
-  // On Cloud, plan-gated settings are shown locked rather than hidden.
-  const showOrgApiKeySettings =
-    (hasAdminApiEntitlement || isLangfuseCloud) && hasOrgApiKeyAccess;
   const isCloudBillingAvailable = useIsCloudBillingAvailable();
   const showV4Migration = useV4UpgradeUiFlag();
 
@@ -98,11 +97,12 @@ export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
     // The billing page embeds the usage breakdown, so the usage page only
     // covers deployments without one (self-hosted).
     showUsageSettings: canReadUsage && !showBillingPage,
-    showOrgApiKeySettings,
     showGroups,
     showAuditLogs:
       (hasAuditLogsEntitlement || isLangfuseCloud) && canReadSettings,
-    adminApiLock: hasAdminApiEntitlement ? null : adminApiLock,
+    // Not gated on the plan: the page shows its own lock, and after a
+    // downgrade it is where the export is deleted.
+    showAuditLogExport: canManageAuditLogExport,
     showSsoSettings: isLangfuseCloud && canReadSettings,
     showV4Migration: showV4Migration && canReadSettings,
     showGeneralSettings: canReadSettings,
@@ -119,9 +119,9 @@ const getOrganizationSettingsPages = ({
   organization,
   showBillingSettings,
   showUsageSettings,
-  showOrgApiKeySettings,
   showGroups,
   showAuditLogs,
+  showAuditLogExport,
   showSsoSettings,
   showV4Migration,
   showGeneralSettings,
@@ -130,7 +130,6 @@ const getOrganizationSettingsPages = ({
   showOrganizationLlmConnections,
   showOrganizationModels,
   showFeaturePreviews,
-  adminApiLock,
 }: {
   organization: {
     id: string;
@@ -145,9 +144,9 @@ const getOrganizationSettingsPages = ({
   };
   showBillingSettings: boolean;
   showUsageSettings: boolean;
-  showOrgApiKeySettings: boolean;
   showGroups: boolean;
   showAuditLogs: boolean;
+  showAuditLogExport: boolean;
   showSsoSettings: boolean;
   showV4Migration: boolean;
   showGeneralSettings: boolean;
@@ -157,7 +156,6 @@ const getOrganizationSettingsPages = ({
   showOrganizationModels: boolean;
   showFeaturePreviews: boolean;
   /** Set when the plan lacks the admin API: the API keys page shows its lock instead. */
-  adminApiLock: Omit<ComponentProps<typeof LockedPage>, "id"> | null;
 }): OrganizationSettingsPage[] => [
   {
     title: "General",
@@ -219,25 +217,8 @@ const getOrganizationSettingsPages = ({
     title: "API Keys",
     slug: "api-keys",
     section: "Organization",
-    content: (
-      <div className="flex flex-col gap-6">
-        {adminApiLock ? (
-          <>
-            <Header
-              title="Organization API Keys"
-              help={{
-                description: "Learn more about organization API keys",
-                href: "https://langfuse.com/docs/api#org-scoped-routes",
-              }}
-            />
-            <LockedPage id="admin-api" {...adminApiLock} />
-          </>
-        ) : (
-          <ApiKeyList entityId={organization.id} scope="organization" />
-        )}
-      </div>
-    ),
-    show: showOrgApiKeySettings,
+    cmdKKeywords: ["auth", "public key", "secret key"],
+    content: <ApiKeysSettings organization={organization} />,
   },
   {
     title: "LLM Connections",
@@ -281,6 +262,15 @@ const getOrganizationSettingsPages = ({
     show: showOrganizationModels,
   },
   {
+    title: "Topics",
+    slug: "topics",
+    releaseStatus: "beta",
+    section: "Organization",
+    cmdKKeywords: ["models", "embeddings", "sampling", "filters"],
+    content: <OrganizationTopicsSettings orgId={organization.id} />,
+    show: showOrganizationLlmConnections,
+  },
+  {
     title: "Members",
     slug: "members",
     section: "Organization",
@@ -303,6 +293,22 @@ const getOrganizationSettingsPages = ({
     cmdKKeywords: ["audit", "logs", "history", "changes"],
     content: <OrgAuditLogsSettingsPage orgId={organization.id} />,
     show: showAuditLogs,
+  },
+  {
+    // Opened from the audit logs page and from the command menu.
+    title: "Scheduled audit log export",
+    slug: "audit-log-export",
+    section: "Organization",
+    hideInNav: true,
+    parentSlug: "audit-logs",
+    cmdKKeywords: ["audit", "logs", "export", "siem", "s3", "blob", "storage"],
+    content: (
+      <AuditLogExportSettingsPage
+        orgId={organization.id}
+        showAuditLogsLink={showAuditLogs}
+      />
+    ),
+    show: showAuditLogExport,
   },
   {
     title: "Usage",

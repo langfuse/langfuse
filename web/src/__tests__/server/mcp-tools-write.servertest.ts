@@ -137,7 +137,7 @@ import {
   UserId,
 } from "@langfuse/shared/rbac";
 import { createMcpServer } from "@/src/features/mcp/server/mcpServer";
-import { authenticator } from "@/src/features/apiKey/authenticator";
+import { authenticator } from "@/src/features/apiKeys/server/auth/authenticator";
 import {
   deleteDefaultEvaluationModelTool,
   getDefaultEvaluationModelTool,
@@ -2379,6 +2379,7 @@ describe("MCP Write Tools", () => {
         dashboardId: dashboard.id,
         name: "MCP dashboard updated",
         definition: { widgets: [] },
+        defaultDateRange: "90d",
       };
       for (const [tool, input] of [
         [createDashboardTool, { name: edit.name, definition: edit.definition }],
@@ -2402,6 +2403,7 @@ describe("MCP Write Tools", () => {
         id: dashboard.id,
         name: "MCP dashboard updated",
         definition: { widgets: [] },
+        defaultDateRange: "90d",
       });
 
       const added = (await handleAddDashboardPlacement(

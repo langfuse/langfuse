@@ -52,6 +52,18 @@ export class GatewayConfigRepository {
     });
   }
 
+  getConfigLinkedToProject(params: {
+    organizationId: string;
+    projectId: string;
+  }) {
+    return this.prisma.gatewayConfig.findFirst({
+      where: {
+        organizationId: params.organizationId,
+        defaultIngestionProjectId: params.projectId,
+      },
+    });
+  }
+
   /** Conditional so a concurrently selected replacement project is not cleared. */
   async clearIngestionProject(params: {
     organizationId: string;

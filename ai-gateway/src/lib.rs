@@ -3,6 +3,7 @@ mod capture;
 pub mod config;
 mod correlation;
 mod cpu;
+pub mod crypto;
 mod guardrails;
 pub mod http;
 pub mod inference;

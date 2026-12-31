@@ -6,7 +6,7 @@ import { type IconComponent } from "@langfuse/icons";
 import { type ComponentPropsWithoutRef, type ElementType } from "react";
 
 const badgeVariants = cva(
-  "group/badge inline-flex w-fit max-w-full min-w-0 shrink-0 items-center rounded-sm border font-mono text-xs font-normal",
+  "group/badge inline-flex w-fit max-w-full min-w-0 shrink-0 items-center rounded-xs border font-mono text-xs font-normal",
   {
     variants: {
       size: {
@@ -57,6 +57,11 @@ const badgeVariants = cva(
         true: "h-auto leading-snug",
         false: "leading-none",
       },
+      /** A dashed, faded chip for something listed but not in effect. */
+      disabled: {
+        true: "border-dashed border-border opacity-45",
+        false: "",
+      },
     },
     compoundVariants: [
       { size: "lg", shouldWrap: false, className: "h-5.75" },
@@ -72,6 +77,7 @@ const badgeVariants = cva(
       hasTrailingIcon: false,
       interactive: false,
       shouldWrap: false,
+      disabled: false,
     },
   },
 );
@@ -99,6 +105,7 @@ export function BadgeShell({
   interactive,
   shouldWrap,
   hasTrailingIcon,
+  disabled,
   onDismiss,
   ...props
 }: BadgeShellProps) {
@@ -118,6 +125,7 @@ export function BadgeShell({
         interactive: interactive || onDismiss != null,
         shouldWrap: shouldWrap ?? false,
         hasTrailingIcon: hasTrailingIcon ?? false,
+        disabled: disabled ?? false,
       })}
     />
   );

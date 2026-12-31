@@ -5,9 +5,12 @@ import {
   MAX_OBSERVATIONS_PER_TRACE,
   orderObservations,
   normalizeIO,
-  serializeTraceTranscriptInputs,
+  serializeTranscriptInputs,
+  withStatusOnlyToolResult,
+  withToolObservationStatus,
   type ExecutionIssue,
   type Transcript,
+  type TranscriptWithToolStatus,
 } from "@langfuse/shared/src/server";
 import { sessionTraceFilterSchema, type FilterState } from "@langfuse/shared";
 import {
@@ -23,23 +26,6 @@ const TRANSCRIPT_OBSERVATION_TYPES = new Set(["GENERATION", "TOOL"]);
 type Observation = Awaited<
   ReturnType<typeof getObservationsForTraceFromEventsTable>
 >["observations"][number];
-type SessionTranscript = Omit<Transcript, "threads"> & {
-  threads: Array<
-    Omit<Transcript["threads"][number], "currentTurn"> & {
-      currentTurn: Omit<
-        Transcript["threads"][number]["currentTurn"],
-        "messages"
-      > & {
-        messages: Array<
-          Transcript["threads"][number]["currentTurn"]["messages"][number] & {
-            level?: Observation["level"];
-            statusMessage?: Observation["statusMessage"];
-          }
-        >;
-      };
-    }
-  >;
-};
 
 type TraceSizeLimitContext =
   | {
@@ -59,7 +45,7 @@ function isTraceTranscriptTooLarge(params: {
   fallbackTimestamp: Date;
 }): boolean {
   if (!params.transcript) return false;
-  return serializeTraceTranscriptInputs({
+  return serializeTranscriptInputs({
     transcript: params.transcript,
     executionIssues: params.executionIssues,
     traceContext: {
@@ -82,14 +68,14 @@ export async function loadTraceTranscript(
     timestamp: Date;
     /** Use root observation I/O when no generation/tool transcript exists. */
     fallbackToRootIO?: boolean;
-    /** Measure the worker-stored V1 envelope against TRACE_TRANSCRIPT_MAX_CHARACTERS. */
+    /** Measure the worker-stored V1 envelope against TRANSCRIPT_MAX_CHARACTERS. */
     checkSizeLimit?: { trace: TraceSizeLimitContext };
   } & (
     | { context: "session"; filter?: FilterState }
     | { context: "other"; filter?: never }
   ),
 ): Promise<{
-  transcript: SessionTranscript | null;
+  transcript: TranscriptWithToolStatus | null;
   cutoff: boolean;
   tooLarge?: boolean;
   /** Errors and warnings recorded on operations; unset for filtered sessions. */
@@ -284,83 +270,4 @@ function normalizeFilteredSessionObservation(
       parts: [resultPart],
     },
   ];
-}
-
-/**
- * Status-only executions still need a response row. Use normal assembly
- * matching without recovering IDs from metadata or inventing calls.
- */
-export function withStatusOnlyToolResult(
-  observation: Observation,
-): Observation {
-  if (
-    observation.type !== "TOOL" ||
-    !(
-      observation.level === "ERROR" ||
-      observation.level === "WARNING" ||
-      observation.statusMessage
-    ) ||
-    normalizeIO({
-      kind: "io",
-      io: {
-        input: undefined,
-        output: observation.output,
-        metadata: observation.metadata,
-      },
-    }).messages.some((message) => message.parts.length > 0)
-  )
-    return observation;
-  return {
-    ...observation,
-    output: {
-      type: "tool-result",
-      toolCallId: null,
-      toolName: observation.name,
-      output: null,
-      isError: observation.level === "ERROR",
-    },
-  };
-}
-
-/** Copy each TOOL observation's level and status message onto its messages. */
-export function withToolObservationStatus(
-  transcript: Transcript | null,
-  observations: readonly Observation[],
-): SessionTranscript | null {
-  if (!transcript) return null;
-  const tools = new Map(
-    observations
-      .filter(
-        (observation) =>
-          observation.type === "TOOL" &&
-          (observation.level !== undefined ||
-            observation.statusMessage !== undefined),
-      )
-      .map((observation) => [
-        `${observation.traceId}:${observation.id}`,
-        observation,
-      ]),
-  );
-  if (tools.size === 0) return transcript;
-  return {
-    ...transcript,
-    threads: transcript.threads.map((thread) => ({
-      ...thread,
-      currentTurn: {
-        ...thread.currentTurn,
-        messages: thread.currentTurn.messages.map((message) => {
-          // Observation IDs repeat across the traces of a session.
-          const observation = tools.get(
-            `${message.traceId}:${message.observationId}`,
-          );
-          if (!observation) return message;
-          return {
-            ...message,
-            level: observation.level,
-            statusMessage: observation.statusMessage,
-          };
-        }),
-      },
-    })),
-  };
 }

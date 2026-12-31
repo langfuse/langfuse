@@ -25,8 +25,10 @@ import {
   TOPIC_SETUP_BACKFILL_LIMIT,
   followsTopicRecommendations,
   initialTopicSetupDraft,
-  resolveTopicModelSlot,
+  resolveTopicModels,
   topicConnectionCaption,
+  topicLiveMapLimits,
+  topicModelsReady,
   topicProviderGroups,
   topicSetupMapName,
   type TopicSetupConnection,
@@ -58,7 +60,7 @@ export function TopicSetupFlowController({
         settings ? (
           <TopicSetupSession
             // Rebuilds the draft with recommended models once the first connection arrives.
-            key={settings.connections.length > 0 ? "ready" : "none"}
+            key={`${settings.stored.managedByOrganization}:${settings.connections.length > 0}`}
             projectId={projectId}
             canWrite={canWrite}
             settings={settings}
@@ -73,7 +75,9 @@ export function TopicSetupFlowController({
           openSetup() {
             if (!settings) return;
             capture("topics:setup_flow_opened", {
-              hasConnection: settings.connections.length > 0,
+              hasConnection: settings.stored.managedByOrganization
+                ? topicModelsReady(settings.stored)
+                : settings.connections.length > 0,
               isFirstSetup: !settings.rule,
             });
             openDialog(null);
@@ -103,12 +107,14 @@ function TopicSetupSession({
 }) {
   const capture = useTopicsCapture();
   const utils = api.useUtils();
+  const managed = settings.stored.managedByOrganization;
   const canAddConnection = useHasProjectAccess({
     projectId,
     scope: "llmApiKeys:create",
   });
   // A connection added in another tab shows up when this tab regains focus.
   useEffect(() => {
+    if (managed) return;
     const refetch = () => {
       if (document.visibilityState === "visible")
         utils.llmApiKey.effective.invalidate({ projectId });
@@ -119,7 +125,7 @@ function TopicSetupSession({
       window.removeEventListener("focus", refetch);
       document.removeEventListener("visibilitychange", refetch);
     };
-  }, [utils, projectId]);
+  }, [managed, utils, projectId]);
   const save = api.topics.saveSetup.useMutation({
     onSuccess: () => {
       utils.topics.modelSettings.invalidate({ projectId });
@@ -163,6 +169,11 @@ function TopicSetupSession({
     }),
   );
   const mapName = topicSetupMapName(draft);
+  const models = managed ? settings.stored : draft;
+  const { samplePercent, maxSamplePercent } = topicLiveMapLimits(
+    settings.stored,
+    draft.samplePercent,
+  );
   const [error, setError] = useState<string | null>(null);
   // Failed model checks per slot, kept until that slot's model changes.
   const [slotErrors, setSlotErrors] = useState<
@@ -195,20 +206,17 @@ function TopicSetupSession({
   );
 
   function resolveModels() {
-    const summary = resolveTopicModelSlot(draft.summary, connections, "chat");
-    const embedding = resolveTopicModelSlot(
-      draft.embedding,
+    const { summary, embedding, clustering } = resolveTopicModels(
+      settings.stored,
+      draft,
       connections,
-      "embedding",
-      settings.stored.embedding,
-    );
-    const clustering = resolveTopicModelSlot(
-      draft.clustering,
-      connections,
-      "chat",
     );
     if (!summary || !embedding || !clustering)
-      throw new Error("Choose a model from a connection in this project.");
+      throw new Error(
+        managed
+          ? "Ask an organization admin to restore the missing model connections."
+          : "Choose a model from a connection in this project.",
+      );
     return {
       summary,
       embedding,
@@ -220,21 +228,23 @@ function TopicSetupSession({
   // Step 1 only checks the models; nothing is stored until the Traces step.
   async function checkModels() {
     setSlotErrors({});
-    const errors = await testModels.mutateAsync({
-      projectId,
-      ...resolveModels(),
-    });
-    const failedSlots = TOPICS_MODEL_SLOTS.filter((slot) => errors[slot]);
-    setSlotErrors(errors);
-    if (failedSlots.length > 0) {
-      capture("topics:setup_flow_error", { step: "questions", failedSlots });
-      return false;
+    if (!managed) {
+      const errors = await testModels.mutateAsync({
+        projectId,
+        ...resolveModels(),
+      });
+      const failedSlots = TOPICS_MODEL_SLOTS.filter((slot) => errors[slot]);
+      setSlotErrors(errors);
+      if (failedSlots.length > 0) {
+        capture("topics:setup_flow_error", { step: "questions", failedSlots });
+        return false;
+      }
     }
     capture("topics:setup_flow_step_completed", {
       step: "questions",
       questionCount: draft.questions.filter((question) => question.enabled)
         .length,
-      followsRecommendation: followsTopicRecommendations(draft),
+      followsRecommendation: followsTopicRecommendations(models),
       waitMinutes: draft.waitMinutes,
     });
     return true;
@@ -268,7 +278,7 @@ function TopicSetupSession({
   async function persistSampling(enabled: boolean, ruleId = savedRule?.id) {
     await onSaveSampling({
       enabled,
-      sampling: draft.samplePercent / 100,
+      sampling: samplePercent / 100,
       ruleId,
     });
   }
@@ -294,7 +304,7 @@ function TopicSetupSession({
     await persistSampling(true);
     await startRuleSetup.mutateAsync({ projectId, ruleId: savedRule.id });
     capture("topics:setup_flow_finished", {
-      samplePercent: draft.samplePercent,
+      samplePercent,
       questionCount: draft.questions.filter((question) => question.enabled)
         .length,
       filterCount: draft.filter.length,
@@ -321,7 +331,7 @@ function TopicSetupSession({
         await persistSampling(false, await saveSetup());
         capture("topics:setup_flow_step_completed", {
           step: "traces",
-          samplePercent: draft.samplePercent,
+          samplePercent,
           filterCount: draft.filter.length,
         });
         setDraft((current) => ({ ...current, step: "review" }));
@@ -346,9 +356,10 @@ function TopicSetupSession({
       error={error}
       slotErrors={slotErrors}
       questions={draft.questions}
-      summary={draft.summary}
-      embedding={draft.embedding}
-      clustering={draft.clustering}
+      managedModels={managed ? settings.stored : undefined}
+      summary={models.summary}
+      embedding={models.embedding}
+      clustering={models.clustering}
       providerGroups={topicProviderGroups(
         connections,
         "chat",
@@ -364,7 +375,8 @@ function TopicSetupSession({
       canAddConnection={canAddConnection}
       advancedOpen={draft.advancedOpen}
       waitMinutes={draft.waitMinutes}
-      samplePercent={draft.samplePercent}
+      samplePercent={samplePercent}
+      maxSamplePercent={maxSamplePercent}
       projectId={projectId}
       filter={draft.filter}
       onFilterChange={changeFilter}
@@ -375,7 +387,7 @@ function TopicSetupSession({
           projectId={projectId}
           filter={draft.filter}
           facetIds={savedRule?.facetIds ?? []}
-          samplingPercent={draft.samplePercent}
+          samplingPercent={samplePercent}
           dailyTraces={
             pastCount.status === "ready" ? pastCount.dailyTraces : null
           }

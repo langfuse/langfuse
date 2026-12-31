@@ -146,20 +146,23 @@ describe("ExternalCodeEvalDispatcher", () => {
     ]);
   });
 
-  it("sends trace runs as v2 with a targetType-discriminated payload", async () => {
-    replies.push({ status: 200, body: { scores: SCORES } });
-    const traceInput: DispatchInput = {
-      ...input,
-      payload: { targetType: "trace", trace: { threads: [{ messages: [] }] } },
-    };
+  it.each<DispatchInput["payload"]>([
+    { targetType: "trace", trace: { threads: [{ messages: [] }] } },
+    { targetType: "session", session: { threads: [{ messages: [] }] } },
+  ])(
+    "sends $targetType runs as v2 with a targetType-discriminated payload",
+    async (payload) => {
+      replies.push({ status: 200, body: { scores: SCORES } });
+      const transcriptInput: DispatchInput = { ...input, payload };
 
-    await createDispatcher().dispatch(traceInput);
+      await createDispatcher().dispatch(transcriptInput);
 
-    expect(JSON.parse(requests[0].body)).toEqual({
-      apiVersion: "v2",
-      ...traceInput,
-    });
-  });
+      expect(JSON.parse(requests[0].body)).toEqual({
+        apiVersion: "v2",
+        ...transcriptInput,
+      });
+    },
+  );
 
   it("keeps valid scores when the executor also returns an error envelope", async () => {
     replies.push({

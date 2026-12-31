@@ -5,6 +5,8 @@ import { api } from "@/src/utils/api";
 import {
   TOPIC_SETUP_BACKFILL_DAYS,
   TOPIC_SETUP_BACKFILL_LIMIT,
+  topicLiveMapLimits,
+  type TopicLiveMapPolicy,
 } from "./topic-setup-flow";
 import { TopicCostEstimate } from "./TopicCostEstimate";
 import { TopicSliceFields } from "./TopicSliceFields";
@@ -23,6 +25,7 @@ type NewMapForm = {
 /** Creates a map (a Topics rule) and starts its setup, which builds the first topics. */
 export function NewMapDialog({
   projectId,
+  policy,
   facets,
   disabledReason,
   onCreated,
@@ -30,6 +33,7 @@ export function NewMapDialog({
   onCreateFacet,
 }: {
   projectId: string;
+  policy: TopicLiveMapPolicy;
   facets: TopicFacet[];
   disabledReason?: string;
   onCreated: (ruleId: string) => void;
@@ -45,7 +49,11 @@ export function NewMapDialog({
       samplingPercent: 100,
     },
   });
-  const { name, filter, facetIds, samplingPercent } = form.watch();
+  const { name, filter, facetIds, samplingPercent: requested } = form.watch();
+  const { samplePercent, maxSamplePercent } = topicLiveMapLimits(
+    policy,
+    requested,
+  );
   const setFilter = (next: FilterState) => form.setValue("filter", next);
   const utils = api.useUtils();
   const capture = useTopicsCapture();
@@ -81,12 +89,12 @@ export function NewMapDialog({
       name: values.name.trim(),
       filter: values.filter,
       facetIds: values.facetIds,
-      sampling: values.samplingPercent / 100,
+      sampling: samplePercent / 100,
     });
     capture("topics:map_created", {
       filterCount: values.filter.length,
       facetCount: values.facetIds.length,
-      samplePercent: values.samplingPercent,
+      samplePercent,
     });
     // The rule exists either way: the error toast reports a failed start,
     // and the page then shows the rule's building state.
@@ -116,7 +124,8 @@ export function NewMapDialog({
       disabledReason={disabledReason}
       samplingField={
         <TopicSliceFields.Sampling
-          value={samplingPercent}
+          value={samplePercent}
+          maxPercent={maxSamplePercent}
           onChange={(next) => form.setValue("samplingPercent", next)}
           dailyTraces={
             traceCounts.data
@@ -131,7 +140,7 @@ export function NewMapDialog({
           projectId={projectId}
           filter={filter}
           facetIds={filterError ? [] : facetIds}
-          samplingPercent={samplingPercent}
+          samplingPercent={samplePercent}
           dailyTraces={
             traceCounts.data
               ? traceCounts.data.finished7d / TOPIC_SETUP_BACKFILL_DAYS

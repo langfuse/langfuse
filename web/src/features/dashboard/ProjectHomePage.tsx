@@ -161,8 +161,9 @@ function HomeDashboardBody({
 // read path — an unresolved session used to read as v3, fire a full wave of
 // legacy-table queries, then re-run the whole dashboard on v4 once the
 // session landed (via the scheduler reset key below). The Home with the Ask
-// box reads nothing by version, so it does not wait for the read path. With
-// org AI Features off the box still shows; sending asks to turn them on.
+// box reads its numbers on v2 whatever the read path, so it does not wait for
+// it. With org AI Features off the box still shows; sending asks to turn them
+// on.
 export default function ProjectHomePage() {
   const { readPath } = useReadPath();
   const hasHalo = useIsInAppAgentLauncherVisible();
@@ -244,17 +245,19 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
       internal: "internalValue",
     },
     {
-      name: "Tags",
+      name: "Trace Tags",
       id: "tags",
       type: "arrayOptions",
       options: tagsOptions,
       internal: "internalValue",
+      aliases: ["Tags"],
     },
     {
-      name: "User",
+      name: "User ID",
       id: "user",
       type: "string",
       internal: "internalValue",
+      aliases: ["User"],
     },
     {
       name: "Release",

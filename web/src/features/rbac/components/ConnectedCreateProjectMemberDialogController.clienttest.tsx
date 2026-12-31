@@ -3,7 +3,13 @@ import {
   QueryClientProvider,
   useMutation,
 } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { Role } from "@langfuse/shared";
 import { TRPCClientError } from "@trpc/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -179,6 +185,7 @@ function renderInviteDialog(
     </QueryClientProvider>,
   );
   fireEvent.click(screen.getByRole("button", { name: "Add members" }));
+  return screen.findByRole("dialog");
 }
 
 /** Types the addresses, each ended by a space so it becomes a chip. */
@@ -208,11 +215,10 @@ describe("member invite errors", () => {
   });
 
   it("returns focus to the invite trigger after dismissal", async () => {
-    renderInviteDialog();
-    const dialog = screen.getByRole("dialog");
+    const dialog = await renderInviteDialog();
     fireEvent.keyDown(dialog, { key: "Escape" });
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(document.activeElement).toBe(
         screen.getByRole("button", { name: "Add members" }),
       );
@@ -226,7 +232,7 @@ describe("member invite errors", () => {
       addedToProject: [],
       failed: [{ email: "ada@example.com", reason: "already_member" }],
     });
-    renderInviteDialog();
+    await renderInviteDialog();
     addAddresses("ada@example.com");
 
     sendInvites();
@@ -242,7 +248,7 @@ describe("member invite errors", () => {
     invite.mockRejectedValue(
       trpcServerError({ code: "FORBIDDEN", httpStatus: 403, message }),
     );
-    renderInviteDialog();
+    await renderInviteDialog();
     addAddresses("ada@example.com");
 
     sendInvites();
@@ -262,7 +268,7 @@ describe("member invite errors", () => {
         message,
       }),
     );
-    renderInviteDialog();
+    await renderInviteDialog();
     addAddresses("ada@example.com");
 
     sendInvites();
@@ -300,7 +306,7 @@ describe("a retry after some addresses failed", () => {
         addedToProject: [],
         failed: [],
       });
-    renderInviteDialog(undefined, "members_settings");
+    await renderInviteDialog(undefined, "members_settings");
     addAddresses("ada@example.com", "bob@example.com");
 
     sendInvites();
@@ -309,7 +315,7 @@ describe("a retry after some addresses failed", () => {
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
-    await vi.waitFor(() =>
+    await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
     expect(successToastMock).not.toHaveBeenCalled();
@@ -332,7 +338,7 @@ describe("a retry after some addresses failed", () => {
         addedToProject: [],
         failed: [],
       });
-    renderInviteDialog(undefined, "comments");
+    await renderInviteDialog(undefined, "comments");
     addAddresses("ada@example.com", "bob@example.com");
 
     sendInvites();
@@ -341,7 +347,7 @@ describe("a retry after some addresses failed", () => {
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
-    await vi.waitFor(() =>
+    await waitFor(() =>
       expect(successToastMock).toHaveBeenCalledWith(
         expect.objectContaining({ title: "2 invites sent" }),
       ),
@@ -367,12 +373,12 @@ describe("the role the dialog opens with", () => {
       addedToProject: [],
       failed: [],
     });
-    renderInviteDialog("VIEWER");
+    await renderInviteDialog("VIEWER");
     addAddresses("ada@example.com");
 
     sendInvites();
 
-    await vi.waitFor(() =>
+    await waitFor(() =>
       expect(invite).toHaveBeenCalledWith(
         expect.objectContaining({ orgRole: "NONE", projectRole: "VIEWER" }),
       ),
@@ -399,7 +405,7 @@ describe("project role lock", () => {
       orgAccess: false,
       shown: false,
     },
-  ])("shows the locked project role to $who", ({ orgAccess, shown }) => {
+  ])("shows the locked project role to $who", async ({ orgAccess, shown }) => {
     lockState.current = {
       kind: "plan",
       liftingPlan: "cloud:team",
@@ -407,7 +413,7 @@ describe("project role lock", () => {
     };
     hasEntitlement.current = false;
     hasOrganizationAccess.mockImplementation(() => orgAccess);
-    renderInviteDialog();
+    await renderInviteDialog();
     expect(
       screen.queryByRole("button", { name: "Set a project role" }) !== null,
     ).toBe(shown);
@@ -432,7 +438,7 @@ describe("seat limit lock", () => {
       )
       .map(([event]) => event);
 
-  it("counts a full plan's seats line once, and its upgrade link as the lock's click", () => {
+  it("counts a full plan's seats line once, and its upgrade link as the lock's click", async () => {
     memberLimit.current = 1;
     seatLockState.current = {
       kind: "plan",
@@ -441,7 +447,7 @@ describe("seat limit lock", () => {
       limit: { used: 1, max: 1 },
     };
     vi.spyOn(window, "open").mockReturnValue(null);
-    renderInviteDialog();
+    await renderInviteDialog();
     expect(seatLockEvents()).toEqual(["plan_lock:shown"]);
     fireEvent.click(screen.getByRole("button", { name: /^Upgrade/ }));
     expect(seatLockEvents()).toEqual([

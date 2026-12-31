@@ -18,6 +18,9 @@ const trace: EventSessionTrace = {
   userId: null,
   observationCount: 3,
   latencyMs: 1000,
+  totalCost: 0,
+  usageDetails: {},
+  costDetails: {},
   scores: [],
 };
 const provenance = {
@@ -138,6 +141,7 @@ export const QueueAnnotationActions = meta.story({
     },
   },
 });
+
 function transcriptState({
   messages,
   history,
@@ -165,6 +169,40 @@ function transcriptState({
 const weatherState = transcriptState({
   messages: result.transcript?.threads[0]?.currentTurn.messages ?? [],
   history: result.transcript?.threads[0]?.conversationHistory ?? [],
+});
+
+const traceWithMetrics: EventSessionTrace = {
+  ...trace,
+  name: "claude-code",
+  totalCost: 0.28,
+  usageDetails: {
+    input: 2_400,
+    input_cache_creation: 58_600,
+    output: 1_850,
+    total: 62_850,
+  },
+  costDetails: {
+    input: 0.0072,
+    input_cache_creation: 0.245,
+    output: 0.0278,
+    total: 0.28,
+  },
+};
+
+export const WithTurnMetrics = meta.story({
+  name: "With Turn Metrics",
+  args: {
+    ...commonArgs,
+    trace: traceWithMetrics,
+    onOpenTrace: fn(),
+    state: weatherState,
+    annotationActions: {
+      commentCount: 1,
+      commentsDisabled: false,
+      onOpenComments: fn(),
+      onOpenCorrections: fn(),
+    },
+  },
 });
 
 export const CollapsibleTrace = meta.story({
@@ -1459,5 +1497,38 @@ export const HealthyToolGroup = meta.story({
     await expect(
       canvas.queryByLabelText((label) => label.startsWith("Tool group:")),
     ).not.toBeInTheDocument();
+  },
+});
+
+export const TurnMetricsBreakdown = meta.story({
+  name: "(Test) Turn Metrics And Breakdown Tooltip",
+  args: {
+    ...commonArgs,
+    trace: traceWithMetrics,
+    onOpenTrace: fn(),
+    state: weatherState,
+  },
+  play: async ({ canvas, canvasElement }) => {
+    const overlays = within(canvasElement.ownerDocument.body);
+    const tokensMetric = canvas.getByRole("button", { name: "63k tokens" });
+    const costMetric = canvas.getByRole("button", { name: "$0.28" });
+    await expect(tokensMetric).toBeVisible();
+    await expect(costMetric).toBeVisible();
+
+    await userEvent.click(costMetric);
+    await waitFor(() => {
+      expect(overlays.getByText("Cost breakdown")).toBeVisible();
+      expect(overlays.getByText("input_cache_creation")).toBeVisible();
+    });
+    await userEvent.click(costMetric);
+    await waitFor(() =>
+      expect(overlays.queryByText("Cost breakdown")).not.toBeInTheDocument(),
+    );
+
+    await userEvent.click(tokensMetric);
+    await waitFor(() => {
+      expect(overlays.getByText("Usage breakdown")).toBeVisible();
+      expect(overlays.getByText("input_cache_creation")).toBeVisible();
+    });
   },
 });

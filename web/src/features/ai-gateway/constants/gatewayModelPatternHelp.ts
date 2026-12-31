@@ -7,5 +7,8 @@ export const GATEWAY_MODEL_PATTERN_HELP = [
   { type: "code", text: "-" },
   { type: "text", text: " to exclude, e.g. " },
   { type: "code", text: "-*opus*" },
-  { type: "text", text: "." },
+  {
+    type: "text",
+    text: ". Type a plain word to choose whether it matches model names only, or connection names too.",
+  },
 ] as const;

@@ -124,6 +124,8 @@ function mapFilters(
     queryPrefix: string;
     type: string;
     emptyEqualsNull?: boolean;
+    nullEmptyEqualsNull?: boolean;
+    emptyArrayEqualsNull?: boolean;
   }> = [];
 
   for (const filter of filters) {
@@ -134,18 +136,25 @@ function mapFilters(
     let clickhouseTableName: string = actualTableName;
     let type: string;
     let emptyEqualsNull: boolean | undefined;
+    let nullEmptyEqualsNull: boolean | undefined;
+    let emptyArrayEqualsNull: boolean | undefined;
 
     if (dimension) {
       // Dimension with nullIf(col, ''): use raw column with emptyEqualsNull
       // flag for index-friendly filtering while preserving '' ≡ NULL semantic.
+      // A plain emptyEqualsNull dimension only changes is null / is not null.
       const nullIfMatch = NULL_IF_EMPTY_RE.exec(dimension.sql);
       if (nullIfMatch) {
         clickhouseSelect = nullIfMatch[1];
         emptyEqualsNull = true;
       } else {
         clickhouseSelect = dimension.sql;
+        nullEmptyEqualsNull = dimension.emptyEqualsNull;
       }
       type = dimension.type ?? "string";
+      if (type === "arrayString" || type === "string[]") {
+        emptyArrayEqualsNull = true;
+      }
       if (dimension.relationTable) {
         clickhouseTableName = dimension.relationTable;
       }
@@ -187,6 +196,8 @@ function mapFilters(
       queryPrefix,
       type,
       emptyEqualsNull,
+      nullEmptyEqualsNull,
+      emptyArrayEqualsNull,
     });
   }
 

@@ -5,7 +5,7 @@ import {
   assembleTranscriptContext,
   getTopicCostEstimateEventStream,
   getTopicCostEstimateSample,
-  getTraceTranscriptMaxCharacters,
+  getTranscriptMaxCharacters,
   getTracingReadinessSettings,
   logger,
   orderObservations,
@@ -28,7 +28,7 @@ import {
   type TopicCostEstimate,
 } from "@langfuse/shared/topics";
 import { env } from "../../env";
-import { toTraceEventObservation } from "../eventsDispatch/traceEvents";
+import { toTraceEventObservation } from "../eventsDispatch/trace/events";
 import { recordTopicCostEstimate } from "./metrics";
 import { charsPerToken } from "./llm/models";
 import { keyTopicTraceFacets } from "./summarizeAssembledTrace";
@@ -189,7 +189,7 @@ export async function runTopicCostEstimate(
         record.skipped.noContent++;
         return;
       }
-      if (JSON.stringify(context).length > getTraceTranscriptMaxCharacters()) {
+      if (JSON.stringify(context).length > getTranscriptMaxCharacters()) {
         record.skipped.tooLarge++;
         return;
       }

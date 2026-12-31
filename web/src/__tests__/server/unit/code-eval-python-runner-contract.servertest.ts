@@ -3,6 +3,7 @@ import path from "path";
 import { describe, expect, it } from "vitest";
 import {
   PYTHON_CODE_EVAL_CONTRACT,
+  SESSION_PYTHON_CODE_EVAL_CONTRACT,
   TRACE_PYTHON_CODE_EVAL_CONTRACT,
 } from "@/src/features/evals/utils/code-eval-template-starter-examples";
 
@@ -31,6 +32,20 @@ function dataclassBlocksOf(contract: string) {
 }
 
 describe("python code eval runner contract", () => {
+  it("contains every dataclass block of the displayed session contract verbatim", () => {
+    const runnerSource = readRunnerSource();
+    const dataclassBlocks = dataclassBlocksOf(
+      SESSION_PYTHON_CODE_EVAL_CONTRACT,
+    );
+
+    // ToolCall, ObservationContext, ExperimentContext, TraceContext,
+    // SessionContext, EvaluationContext, Score, EvaluationResult
+    expect(dataclassBlocks).toHaveLength(8);
+    for (const block of dataclassBlocks) {
+      expect(runnerSource).toContain(block);
+    }
+  });
+
   it("contains every dataclass block of the displayed trace contract verbatim", () => {
     const runnerSource = readRunnerSource();
     const dataclassBlocks = dataclassBlocksOf(TRACE_PYTHON_CODE_EVAL_CONTRACT);
@@ -45,7 +60,7 @@ describe("python code eval runner contract", () => {
 
   it("exposes every displayed dataclass to evaluator code", () => {
     const runnerSource = readRunnerSource();
-    const classNames = dataclassBlocksOf(TRACE_PYTHON_CODE_EVAL_CONTRACT).map(
+    const classNames = dataclassBlocksOf(SESSION_PYTHON_CODE_EVAL_CONTRACT).map(
       (block) => block.match(/^class (\w+)/m)?.[1],
     );
 

@@ -60,6 +60,7 @@ pub(crate) fn resolution_origin(error: &ResolutionError) -> (ErrorOrigin, &'stat
         R::SpendLimitExceeded(_) => (ErrorOrigin::Client, "spend_limit_exceeded"),
         R::SpendLimitUnavailable => (ErrorOrigin::Gateway, "spend_limit_unavailable"),
         R::SpendLimitUnpricedModel => (ErrorOrigin::Client, "spend_limit_unpriced_model"),
+        R::SpendLimitBackgroundRequest => (ErrorOrigin::Client, "spend_limit_background_request"),
         R::GuardrailBlocked(rejection) => (rejection.error_origin(), rejection.error_code()),
         R::ModelDiscoveryUnavailable => (
             ErrorOrigin::ProviderTransport,
@@ -318,6 +319,10 @@ impl InferenceService {
 
     pub fn telemetry(&self) -> Option<crate::telemetry::Telemetry> {
         self.telemetry.clone()
+    }
+
+    pub(crate) fn guardrails(&self) -> &crate::guardrails::Guardrails {
+        &self.guardrails
     }
 
     pub(crate) fn mcp_client(&self) -> &reqwest_middleware::ClientWithMiddleware {
@@ -584,7 +589,13 @@ impl InferenceService {
             if route.captures_generation() {
                 self.rate_limits.check(context).await?;
                 self.spend_limits
-                    .check(context, gateway_key, correlation.id())
+                    .check(
+                        context,
+                        gateway_key,
+                        correlation.id(),
+                        route,
+                        request.background,
+                    )
                     .await
             } else {
                 Ok(None)

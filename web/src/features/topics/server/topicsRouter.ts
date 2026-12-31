@@ -77,7 +77,6 @@ import {
 import {
   createTRPCRouter,
   protectedProjectProcedure,
-  protectedProjectProcedureWithoutTracing,
   type ProjectAuthedContext,
 } from "@/src/server/api/trpc";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
@@ -99,6 +98,7 @@ import {
   resolveCrossFacetTraceConditions,
   traceFacetResults,
 } from "./currentResults";
+import { topicFacetFlows } from "./facetFlows";
 import {
   previewTopicAnalysis,
   requireTopicFacetVersions,
@@ -174,9 +174,7 @@ const tracesInput = projectInput.extend({
     .optional(),
 });
 const withTopicsAccess = (
-  base:
-    | typeof protectedProjectProcedure
-    | typeof protectedProjectProcedureWithoutTracing,
+  base: typeof protectedProjectProcedure | typeof protectedProjectProcedure,
 ) =>
   base.input(projectInput).use(({ ctx, input, next }) => {
     if (!canViewTopics(ctx.session, input.projectId))
@@ -184,9 +182,7 @@ const withTopicsAccess = (
     return next();
   });
 const withTopicsWriteAccess = (
-  base:
-    | typeof protectedProjectProcedure
-    | typeof protectedProjectProcedureWithoutTracing,
+  base: typeof protectedProjectProcedure | typeof protectedProjectProcedure,
 ) =>
   withTopicsAccess(base).use(({ ctx, input, next }) => {
     throwIfNoProjectAccess({
@@ -198,10 +194,6 @@ const withTopicsWriteAccess = (
   });
 const topicsProcedure = withTopicsAccess(protectedProjectProcedure);
 const topicsWriteProcedure = withTopicsWriteAccess(protectedProjectProcedure);
-// Model checks return or throw raw provider error messages, which can echo credentials.
-const topicsUntracedWriteProcedure = withTopicsWriteAccess(
-  protectedProjectProcedureWithoutTracing,
-);
 
 const costEstimateInput = projectInput.extend({
   filter: topicRuleConfigSchema.shape.filter,
@@ -490,6 +482,26 @@ export const topicsRouter = createTRPCRouter({
   traces: topicsProcedure
     .input(tracesInput)
     .query(({ input }) => listTopicTraces(input)),
+  /** Traces per topic or group of each facet, and those shared by neighbouring facets. */
+  facetFlows: topicsProcedure
+    .input(
+      projectInput.extend({
+        /** A rule's live map or an analysis snapshot; omitted means every rule. */
+        ruleId: topicIdSchema.optional(),
+        analysisId: topicIdSchema.optional(),
+        /** Columns, in order. */
+        facetIds: z.array(topicIdSchema).min(1).max(5),
+        /** Show a facet's groups in place of their topics. */
+        grouped: z.boolean().default(true),
+        /** Topics or groups kept per facet; the rest fold into one node. */
+        maxNodes: z.number().int().min(2).max(20).default(5),
+        /** Per facet, the groups the user's view hides; their topics fold into Other. */
+        hiddenGroupIds: z
+          .record(topicIdSchema, z.array(z.string().max(1000)).max(1000))
+          .default({}),
+      }),
+    )
+    .query(({ input }) => topicFacetFlows(input)),
   /** Tracing table column: current topics for the visible page, loaded after the rows. */
   forTraces: topicsProcedure
     .input(
@@ -590,34 +602,17 @@ export const topicsRouter = createTRPCRouter({
       }),
     )
     .mutation(({ input }) => updateTopicFacetOutputConfig(input)),
-  /** Pending built-in facet updates, the live maps they affect, and the latest backfill. */
+  /** Pending built-in facet updates and the latest backfill. */
   facetUpdates: topicsProcedure.query(async ({ input }) => {
-    const [updates, record, rules, processing] = await Promise.all([
+    const [updates, record] = await Promise.all([
       listTopicFacetUpdates(input.projectId),
       readTopicFacetBackfill(input.projectId),
-      listTopicRules(input.projectId, { activeOnly: true }),
-      getEnabledTopicsModels([input.projectId]),
     ]);
     const active = isTopicFacetBackfillActive(record);
-    const running = record && active ? record.ruleIds : [];
     // A record past its time limit was lost, whatever status it still holds.
     const lost = !!record && !active && record.status !== "done";
     return {
       updates,
-      // A backfill needs automatic processing on, as applyFacetUpdates checks.
-      canBackfill: processing.has(input.projectId),
-      rules: rules
-        .filter(
-          (rule) =>
-            running.includes(rule.id) ||
-            updates.some(({ facetId }) => rule.facetIds.includes(facetId)),
-        )
-        .map(({ id, name, filter, facetIds }) => ({
-          id,
-          name,
-          filter,
-          facetIds,
-        })),
       backfill: record && {
         status: lost ? ("failed" as const) : record.status,
         total: record.total,
@@ -632,18 +627,16 @@ export const topicsRouter = createTRPCRouter({
       },
     };
   }),
-  /** Updates built-in facets going forward, or also re-summarizes recent traces of their live maps. */
+  /** Updates built-in facets for new traces; existing summaries keep their version. */
   applyFacetUpdates: topicsWriteProcedure
     .input(
       projectInput.extend({
         facetIds: z.array(topicIdSchema).min(1),
-        mode: z.enum(["going_forward", "backfill"]),
-        backfillTraces: z
-          .union([z.literal(500), z.literal(1000), z.literal(2000)])
-          .optional(),
       }),
     )
-    .mutation(({ input }) => applyTopicFacetUpdates(input)),
+    .mutation(({ input }) =>
+      applyTopicFacetUpdates({ ...input, mode: "going_forward" }),
+    ),
   /** Adds a saved facet to live maps; optionally summarizes their recent traces with it. */
   addFacetToMaps: topicsWriteProcedure
     .input(
@@ -774,12 +767,12 @@ export const topicsRouter = createTRPCRouter({
   tracingReadinessSettings: topicsProcedure.query(({ input }) =>
     getTracingReadinessSettings(input.projectId),
   ),
-  testModelSettings: topicsUntracedWriteProcedure
+  testModelSettings: topicsWriteProcedure
     .input(topicsModelSettingsSchema.extend({ projectId: topicIdSchema }))
     .mutation(({ input: { projectId, ...settings } }) =>
       checkTopicsModelSettings(projectId, settings),
     ),
-  saveSetup: topicsUntracedWriteProcedure
+  saveSetup: topicsWriteProcedure
     .input(topicsSetupSchema.extend({ projectId: topicIdSchema }))
     .mutation(async ({ input: { projectId, ...setup }, ctx }) => {
       const rule = await auditedTopicConfigSave(ctx, projectId, () =>
@@ -795,7 +788,7 @@ export const topicsRouter = createTRPCRouter({
         });
       return rule;
     }),
-  setAutomaticProcessing: topicsUntracedWriteProcedure
+  setAutomaticProcessing: topicsWriteProcedure
     .input(topicsAutomaticProcessingSchema.extend({ projectId: topicIdSchema }))
     .mutation(async ({ input: { projectId, ...input }, ctx }) => {
       const { ruleBefore, ruleAfter } = await auditedTopicConfigSave(

@@ -15,9 +15,11 @@ import { type z } from "zod";
 import {
   type ChartProps,
   type DataPoint,
+  type WidgetBarSelection,
 } from "@/src/features/widgets/chart-library/chart-props";
 import { type FilterState, type OrderByState } from "@langfuse/shared";
 import { buildWidgetQuery } from "@/src/features/widgets/fns/buildWidgetQuery";
+import { dashboardWidgetEditorPath } from "@/src/features/widgets/fns/dashboardWidgetEditorPath";
 import {
   getWidgetRowLimit,
   toWidgetChartDataPoints,
@@ -38,6 +40,10 @@ import {
   buildTableFilterHref,
   buildViewAsTableHint,
 } from "@/src/features/dashboard/lib/buildTableFilterHref";
+import {
+  barBreakdownLinks,
+  buildBarObservationsHref,
+} from "@/src/features/dashboard/lib/buildBarObservationsHref";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { downloadChartDataCsv } from "@/src/features/widgets/chart-library/downloadChartDataCsv";
 import {
@@ -530,7 +536,12 @@ function ClassicDashboardWidget({
 
   const handleEdit = () => {
     router.push(
-      `/project/${projectId}/widgets/${placement.widgetId}?dashboardId=${dashboardId}`,
+      dashboardWidgetEditorPath({
+        projectId,
+        widgetId: placement.widgetId,
+        dashboardId,
+        dateRange,
+      }),
     );
   };
 
@@ -543,7 +554,12 @@ function ClassicDashboardWidget({
       });
       utils.dashboard.getDashboard.invalidate().then(() => {
         router.push(
-          `/project/${projectId}/widgets/${data.widgetId}?dashboardId=${dashboardId}`,
+          dashboardWidgetEditorPath({
+            projectId,
+            widgetId: data.widgetId,
+            dashboardId,
+            dateRange,
+          }),
         );
       });
     },
@@ -599,6 +615,70 @@ function ClassicDashboardWidget({
   }
 
   const widgetData = widget.data;
+  const widgetView = widgetData.view as z.infer<typeof views>;
+  const barChart =
+    widgetData.chartType === "HORIZONTAL_BAR" ||
+    widgetData.chartType === "VERTICAL_BAR" ||
+    widgetData.chartType === "BAR_TIME_SERIES";
+  const barField = widgetData.dimensions[0]?.field;
+  const timeBars = widgetData.chartType === "BAR_TIME_SERIES";
+  const barLinks =
+    readPath === "v4" &&
+    barChart &&
+    widgetView !== "billable-units" &&
+    !(
+      agentScope &&
+      (metricsVersion !== "v2" || widgetQuery.view !== "observations")
+    ) &&
+    (barField === undefined
+      ? timeBars
+      : barBreakdownLinks(widgetView, barField));
+  const hrefForBar = (selection: WidgetBarSelection) => {
+    const dimensions: Record<string, string | null> = {};
+    if (!timeBars && barField) {
+      dimensions[barField] =
+        selection.dimension === undefined || selection.dimension === "n/a"
+          ? null
+          : selection.dimension;
+    }
+    if (timeBars && barField && selection.seriesId !== undefined) {
+      dimensions[barField] =
+        selection.seriesId === "n/a" ? null : selection.seriesId;
+    }
+    return buildBarObservationsHref({
+      projectId,
+      view: widgetView,
+      filters: mergeWidgetAndDashboardFilters({
+        view: widgetView,
+        widgetFilters: widgetData.filters ?? [],
+        dashboardFilters: filterState,
+      }),
+      dateRange,
+      tableVersion: readPath,
+      dimensions,
+      time: timeBars ? selection.time : undefined,
+      bucketTimes: timeBars
+        ? transformedData.flatMap((point) =>
+            point.time_dimension ? [point.time_dimension] : [],
+          )
+        : undefined,
+    });
+  };
+  const openBar = (selection: WidgetBarSelection) => {
+    if (!barLinks) return;
+    const href = hrefForBar(selection);
+    if (!href) return;
+    capture("dashboard:block_interaction", {
+      blockKind: "widget",
+      action: "bar_open_records",
+      isV4: true,
+      chartType: widgetData.chartType,
+      hasTimeBucket: Boolean(timeBars && selection.time),
+      breakdownCount:
+        barField && (!timeBars || selection.seriesId !== undefined) ? 1 : 0,
+    });
+    router.push(withAgentFilter(href, agentScope));
+  };
 
   // Portable configuration of this widget, used by the copy / download /
   // duplicate menu actions.
@@ -663,8 +743,8 @@ function ClassicDashboardWidget({
       <div
         className={
           queryResult.isPending && settledRowsRef.current !== undefined
-            ? "flex min-h-0 min-w-0 flex-1 flex-col opacity-60"
-            : "flex min-h-0 min-w-0 flex-1 flex-col"
+            ? "flex h-full min-h-0 min-w-0 flex-1 flex-col opacity-60"
+            : "flex h-full min-h-0 min-w-0 flex-1 flex-col"
         }
         aria-busy={
           queryResult.isPending && settledRowsRef.current !== undefined
@@ -818,6 +898,10 @@ function ClassicDashboardWidget({
           data={transformedData}
           syncId={dashboardId}
           sync={chartSync}
+          onBarSelect={barLinks ? openBar : undefined}
+          onBarCanSelect={
+            barLinks ? (selection) => hrefForBar(selection) !== null : undefined
+          }
           config={chartMetricConfig}
           rowLimit={getWidgetRowLimit(widgetData.chartConfig)}
           chartConfig={chartConfigForRender}

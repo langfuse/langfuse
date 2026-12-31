@@ -1,0 +1,49 @@
+diff --git a/dist/compile/index.js b/dist/compile/index.js
+--- a/dist/compile/index.js
++++ b/dist/compile/index.js
+@@ -11,5 +11,5 @@
+     constructor(env) {
+         var _a;
+-        this.refs = {};
++        this.refs = Object.create(null);
+         this.dynamicAnchors = {};
+         let schema;
+@@ -24,5 +24,5 @@
+         this.meta = env.meta;
+         this.$async = schema === null || schema === void 0 ? void 0 : schema.$async;
+-        this.refs = {};
++        this.refs = Object.create(null);
+     }
+ }
+@@ -217,5 +217,8 @@
+         if (typeof schema === "boolean")
+             return;
+-        const partSchema = schema[(0, util_1.unescapeFragment)(part)];
++        const key = (0, util_1.unescapeFragment)(part);
++        if (!Object.prototype.hasOwnProperty.call(schema, key))
++            return;
++        const partSchema = schema[key];
+         if (partSchema === undefined)
+             return;
+diff --git a/dist/compile/resolve.js b/dist/compile/resolve.js
+--- a/dist/compile/resolve.js
++++ b/dist/compile/resolve.js
+@@ -99,5 +99,5 @@
+     const baseIds = { "": schId };
+     const pathPrefix = getFullPath(uriResolver, schId, false);
+-    const localRefs = {};
++    const localRefs = Object.create(null);
+     const schemaRefs = new Set();
+     traverse(schema, { allKeys: true }, (sch, jsonPtr, _, parentJsonPtr) => {
+diff --git a/dist/core.js b/dist/core.js
+--- a/dist/core.js
++++ b/dist/core.js
+@@ -93,6 +93,6 @@
+ class Ajv {
+     constructor(opts = {}) {
+-        this.schemas = {};
+-        this.refs = {};
++        this.schemas = Object.create(null);
++        this.refs = Object.create(null);
+         this.formats = Object.create(null);
+         this._compilations = new Set();

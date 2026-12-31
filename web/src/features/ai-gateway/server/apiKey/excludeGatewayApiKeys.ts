@@ -3,7 +3,7 @@ import type { Prisma } from "@langfuse/shared/src/db";
 import {
   GATEWAY_KEY_ROLES,
   SEPARATE_GATEWAY_API_KEYS,
-} from "@/src/features/ai-gateway/fns/separateGatewayApiKeys";
+} from "@/src/features/ai-gateway/constants/gatewayApiKeySeparation";
 
 /** excludeGatewayApiKeys filters gateway-role keys out of the organization API key settings list. */
 export const excludeGatewayApiKeys: Prisma.ApiKeyWhereInput =

@@ -7,6 +7,7 @@ import {
   recordIncrement,
   dispatchProjectNotification,
   buildIntegrationSettingsUrl,
+  notifyAuditLogExportFailed,
 } from "@langfuse/shared/src/server";
 import {
   BLOB_INTEGRATION_DISABLED_METRIC,
@@ -17,13 +18,14 @@ import {
   describeBlobExportOwner,
   getBlobExportOwnerFields,
   type BlobExportOwner,
+  isProjectOwner,
 } from "./manifest";
 import { isRecordNotFoundError } from "../integrations/prismaErrors";
 import { env } from "../../env";
 
 /**
  * The integration a run exports. Bookkeeping writes key on the integration id;
- * notifications go to the project.
+ * notifications go to the project or the organization.
  */
 export type BlobExportTarget = BlobExportOwner & { integrationId: string };
 
@@ -108,7 +110,7 @@ export async function notifyBlobStorageExportFailed(
     bypassCooldown = disabledMessage !== undefined,
   }: {
     // Set when the integration was disabled: says why and how to restore it.
-    // Receives the project name.
+    // Receives the project or organization name.
     disabledMessage?: (name: string) => string;
     bypassCooldown?: boolean;
   } = {},
@@ -153,6 +155,20 @@ export async function notifyBlobStorageExportFailed(
         );
         return;
       }
+    }
+
+    if (!isProjectOwner(target)) {
+      const org = await prisma.organization.findUnique({
+        where: { id: target.orgId },
+        select: { name: true },
+      });
+      const orgName = org?.name ?? target.orgId;
+      await notifyAuditLogExportFailed({
+        orgId: target.orgId,
+        orgName,
+        disabledMessage: disabledMessage?.(orgName),
+      });
+      return;
     }
 
     const { projectId } = target;

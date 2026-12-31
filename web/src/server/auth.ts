@@ -92,7 +92,6 @@ import {
   logger,
   isLangfuseAITracingConfigured,
   shouldSkipScoresDedup,
-  isForceV3ExperienceProject,
   isSessionEvalsProjectEnabled,
   getOrganizationPlanServerSide,
   getSelfHostedInstancePlanServerSide,
@@ -1042,9 +1041,6 @@ export async function getAuthOptions(
                           retentionDays: project.retentionDays,
                           hasTraces: project.hasTraces,
                           scoreEditsDisabled: shouldSkipScoresDedup(project.id),
-                          forceV3Experience: isForceV3ExperienceProject(
-                            project.id,
-                          ),
                           sessionEvalsEnabled: isSessionEvalsProjectEnabled(
                             project.id,
                           ),
@@ -1093,10 +1089,6 @@ export async function getAuthOptions(
               // If you edit this line, you risk executing code that is not MIT licensed (self-contained in /ee folders otherwise)
               selfHostedInstancePlan: getSelfHostedInstancePlanServerSide(),
               v4WriteMode,
-              apiKeyProjectRoleSelectionEnabled:
-                env.API_KEY_PROJECT_ROLES_ENABLE === "true",
-              apiKeyOrgRoleSelectionEnabled:
-                env.API_KEY_ORG_ROLES_ENABLE === "true",
               accessAuditLogMode: env.LANGFUSE_AUDIT_LOG_ACCESS_EVENTS,
               batchExportsDisabledByInstance:
                 env.LANGFUSE_S3_BATCH_EXPORT_ENABLED === "false",

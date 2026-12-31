@@ -279,7 +279,7 @@ exports[`golden: scores.getScoresForAnalyticsIntegrations > traceAttributesSourc
             e.project_id AS project_id,
             e.trace_id AS id,
             coalesce(
-                COALESCE(
+                coalesce(
                     nullIf(argMaxIf(e.trace_name, e.event_ts, e.trace_name != ''), ''),
                     nullIf(
                         argMaxIf(

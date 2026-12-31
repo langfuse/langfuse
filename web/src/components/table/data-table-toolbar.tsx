@@ -19,7 +19,7 @@ import { ToolbarFilterBuilder } from "@/src/features/filters/components/ToolbarF
 import { FilterBuilderEditor } from "@/src/components/design-system/FilterBuilderEditor/FilterBuilderEditor";
 import {
   type FilterState,
-  type ColumnDefinition,
+  type UiColumnDefinition,
   type OrderByState,
   type TableViewPresetState,
   TableViewPresetTableName,
@@ -37,11 +37,8 @@ import {
   type RowHeight,
 } from "@/src/components/table/data-table-row-height-switch";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { TimeRangePicker } from "@/src/components/date-picker";
-import {
-  type TimeRange,
-  TABLE_AGGREGATION_OPTIONS,
-} from "@/src/utils/date-range-utils";
+import { TableTimeRangePicker } from "@/src/components/table/TableTimeRangePicker";
+import { type TimeRange } from "@/src/utils/date-range-utils";
 import { DataTableSelectAllBanner } from "@/src/components/table/data-table-multi-select-actions/DataTableSelectAllBanner";
 import { isSelectAllBannerVisible } from "@/src/components/table/data-table-multi-select-actions/isSelectAllBannerVisible";
 import {
@@ -138,7 +135,7 @@ interface RefreshConfig {
 
 interface DataTableToolbarProps<TData, TValue> {
   columns: LangfuseColumnDef<TData, TValue>[];
-  filterColumnDefinition?: ColumnDefinition[];
+  filterColumnDefinition?: UiColumnDefinition[];
   searchConfig?: SearchConfig;
   /** Authoritative search query to persist into saved views. Use when the
    * toolbar's own search field is hidden (e.g. search-bar mode) so the live
@@ -252,11 +249,9 @@ function TableTimeRangeControl({
   compact?: boolean;
 }) {
   return (
-    <TimeRangePicker
+    <TableTimeRangePicker
       timeRange={timeRange}
-      onTimeRangeChange={setTimeRange}
-      timeRangePresets={TABLE_AGGREGATION_OPTIONS}
-      className="my-0 max-w-full overflow-x-auto"
+      setTimeRange={setTimeRange}
       compact={compact}
     />
   );

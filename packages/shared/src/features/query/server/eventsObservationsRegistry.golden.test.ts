@@ -206,7 +206,7 @@ describe("v2 observations registry", () => {
       const legacyMatch = NULL_IF_EMPTY_RE.exec(view.dimensions[name].sql);
       const match = NULL_IF_EMPTY_RE.exec(rendered[`dimension_${name}`]);
       expect(match?.[1], name).toEqual(
-        legacyMatch?.[1].replace(`${LEGACY_ALIAS}.`, "e."),
+        legacyMatch?.[1].replaceAll(`${LEGACY_ALIAS}.`, "e."),
       );
     }
   });

@@ -64,7 +64,8 @@ export type BlobStorageTestUploadResult =
   | { outcome: "transient"; error: unknown };
 
 type TestUploadParams = {
-  projectId: string;
+  // Unset for an organization's audit log export.
+  projectId?: string;
   orgId: string;
   config: BlobStorageTestUploadConfig;
   stored: BlobStorageTestUploadStoredRow | null;
@@ -247,18 +248,19 @@ function createTestStorageService(
 async function uploadTestFile(
   storageService: StorageService,
   params: {
-    projectId: string;
+    projectId?: string;
+    orgId: string;
     config: BlobStorageTestUploadConfig;
     signs: boolean;
   },
 ) {
-  const { projectId, config } = params;
+  const { projectId, orgId, config } = params;
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
   const testFile = {
     fileName: `${config.prefix || ""}langfuse-validation-test-${timestamp}.txt`,
     fileType: "text/plain",
     data: `Langfuse blob storage validation test
-Project ID: ${projectId}
+${projectId ? `Project ID: ${projectId}` : `Organization ID: ${orgId}`}
 Timestamp: ${new Date().toISOString()}
 Configuration: ${config.type} storage
 This file can be safely deleted.`,
@@ -297,14 +299,17 @@ async function checkAndUpload(params: TestUploadParams) {
     credentials,
     gcsServiceAccountKey,
   );
-  // Keyless GCS skips the signed URL: V4 signing needs a private key, which
-  // ADC identities (e.g. GKE metadata) don't have, and the export itself never
-  // signs. A GCS key can sign. IAM role sessions cannot read objects, so a
-  // signed URL would not open.
-  const isKeylessGcs = isGcsConfig(params.config) && !gcsServiceAccountKey;
-  const signs = !isKeylessGcs && !usesRoleAuth(params.config);
+  // Only customer-supplied keys sign. Without them the client runs as the
+  // deployment's own identity (GCS ADC, S3 host credentials), and a signed URL
+  // would hand that identity's access key ID and session token to the caller;
+  // ADC identities often cannot sign at all. IAM role sessions cannot read
+  // objects, so a signed URL would not open. The export itself never signs.
+  const signs =
+    !usesRoleAuth(params.config) &&
+    Boolean(isGcsConfig(params.config) ? gcsServiceAccountKey : credentials);
   const uploaded = await uploadTestFile(storageService, {
     projectId: params.projectId,
+    orgId: params.orgId,
     config: params.config,
     signs,
   });

@@ -9,6 +9,7 @@ import {
   logger,
   StorageService,
   getCurrentSpan,
+  QueueJobs,
 } from "@langfuse/shared/src/server";
 import { WORKER_HOST_ID } from "../../utils/hostId";
 import {
@@ -89,8 +90,13 @@ const removeBlobExportDeprecationNotice = async (params: {
   }
 };
 
+type BlobStorageProjectJobData = Extract<
+  TQueueJobTypes[QueueName.BlobStorageIntegrationProcessingQueue],
+  { name: QueueJobs.BlobStorageIntegrationProcessingJob }
+>;
+
 export const handleBlobStorageIntegrationProjectJob = async (
-  job: Job<TQueueJobTypes[QueueName.BlobStorageIntegrationProcessingQueue]>,
+  job: Job<BlobStorageProjectJobData>,
 ) => {
   const { projectId } = job.data.payload;
 

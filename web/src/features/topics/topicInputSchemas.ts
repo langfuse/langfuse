@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { MAX_FACET_PROMPT_LENGTH } from "./facet-page/topic-facet-draft";
 
+/** The group of leaves whose own group is not on the map, e.g. a new topic not placed under a parent yet. */
+export const UNGROUPED_ID = "__other";
+
 // Shared by the Topics UI router and the public API/MCP schemas.
 /** Facet, live map and snapshot names. */
 export const topicNameSchema = z.string().trim().min(1).max(100);

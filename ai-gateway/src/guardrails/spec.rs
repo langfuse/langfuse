@@ -56,6 +56,10 @@ pub(crate) enum Shape {
     Parts { strict: bool },
     /// Every string anywhere below, such as a tool's input object.
     Strings,
+    /// Like `Strings`, plus every object key and number. Those cannot be rewritten,
+    /// so a match in one blocks. Only the integer part of a number is read, so the
+    /// digits of a fraction cannot look like a card number.
+    Everything,
 }
 
 /// What a text is to the guardrails.
@@ -174,6 +178,10 @@ pub(crate) const fn strict_parts(emit: Emit) -> Node {
 
 pub(crate) const fn strings(emit: Emit) -> Node {
     Node::Text(Shape::Strings, emit)
+}
+
+pub(crate) const fn everything(emit: Emit) -> Node {
+    Node::Text(Shape::Everything, emit)
 }
 
 pub(crate) const LEAF: Emit = Emit::Leaf {

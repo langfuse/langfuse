@@ -9,7 +9,6 @@ import {
 import {
   createTRPCRouter,
   protectedOrganizationProcedure,
-  protectedOrganizationProcedureWithoutTracing,
 } from "@/src/server/api/trpc";
 
 import {
@@ -31,6 +30,21 @@ const requireAccess = (params: {
   });
 
 export const organizationLlmApiKeyRouter = createTRPCRouter({
+  // Calls the provider with the stored key, like `testUpdate`, so it needs edit access.
+  discoveredModels: protectedOrganizationProcedure
+    .input(z.object({ orgId: z.string(), id: z.string() }))
+    .query(async ({ input, ctx }) => {
+      requireAccess({
+        session: ctx.session,
+        orgId: input.orgId,
+        scope: "organizationLlmApiKeys:CUD",
+      });
+      return new LlmConnectionService().discoverModels({
+        owner: { type: "organization", organizationId: input.orgId },
+        id: input.id,
+      });
+    }),
+
   all: protectedOrganizationProcedure
     .input(
       z.object({
@@ -54,7 +68,7 @@ export const organizationLlmApiKeyRouter = createTRPCRouter({
       });
     }),
 
-  create: protectedOrganizationProcedureWithoutTracing
+  create: protectedOrganizationProcedure
     .input(CreateOrganizationLlmApiKey)
     .mutation(async ({ input, ctx }) => {
       requireAccess({
@@ -75,7 +89,7 @@ export const organizationLlmApiKeyRouter = createTRPCRouter({
       });
     }),
 
-  update: protectedOrganizationProcedureWithoutTracing
+  update: protectedOrganizationProcedure
     .input(UpdateOrganizationLlmApiKey)
     .mutation(async ({ input, ctx }) => {
       requireAccess({
@@ -115,7 +129,7 @@ export const organizationLlmApiKeyRouter = createTRPCRouter({
       return { success: true };
     }),
 
-  test: protectedOrganizationProcedureWithoutTracing
+  test: protectedOrganizationProcedure
     .input(CreateOrganizationLlmApiKey)
     .mutation(async ({ input, ctx }) => {
       requireAccess({
@@ -133,7 +147,7 @@ export const organizationLlmApiKeyRouter = createTRPCRouter({
       });
     }),
 
-  testUpdate: protectedOrganizationProcedureWithoutTracing
+  testUpdate: protectedOrganizationProcedure
     .input(UpdateOrganizationLlmApiKey)
     .mutation(async ({ input, ctx }) => {
       requireAccess({
@@ -169,7 +183,7 @@ export const organizationLlmApiKeyRouter = createTRPCRouter({
       };
     }),
 
-  bedrockExternalId: protectedOrganizationProcedureWithoutTracing
+  bedrockExternalId: protectedOrganizationProcedure
     .input(
       z.object({
         orgId: z.string(),

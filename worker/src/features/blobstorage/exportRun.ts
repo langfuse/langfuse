@@ -1,6 +1,6 @@
-// The run lifecycle of a blob storage export: claiming the integration, the
-// customer storage client, the manifest that commits a run, recording success,
-// and handling failure.
+// The run lifecycle shared by the project export and the organization audit log
+// export: claiming the integration, the customer storage client, the manifest
+// that commits a run, recording success, and handling failure.
 
 import { Job, UnrecoverableError } from "bullmq";
 import { randomUUID } from "crypto";
@@ -43,6 +43,7 @@ import {
   getBlobExportOwnerFields,
   type BlobExportManifestFile,
   type BlobExportOwner,
+  isProjectOwner,
 } from "./manifest";
 import {
   BLOB_STORAGE_SCHEDULER_INTERVAL_MS,
@@ -67,16 +68,26 @@ export const buildBlobExportJob = (
   owner: BlobExportOwner,
   windowStart: string,
 ) => {
-  return {
-    name: QueueJobs.BlobStorageIntegrationProcessingJob,
-    data: {
-      id: randomUUID(),
-      name: QueueJobs.BlobStorageIntegrationProcessingJob,
-      timestamp: new Date(),
-      payload: { projectId: owner.projectId },
-    },
-    opts: { jobId: `${owner.projectId}-${windowStart}`, removeOnFail: true },
-  };
+  const job = <TName extends QueueJobs, TPayload>(
+    name: TName,
+    payload: TPayload,
+    jobId: string,
+  ) => ({
+    name,
+    data: { id: randomUUID(), name, timestamp: new Date(), payload },
+    opts: { jobId, removeOnFail: true },
+  });
+  return isProjectOwner(owner)
+    ? job(
+        QueueJobs.BlobStorageIntegrationProcessingJob,
+        { projectId: owner.projectId },
+        `${owner.projectId}-${windowStart}`,
+      )
+    : job(
+        QueueJobs.BlobStorageIntegrationOrgProcessingJob,
+        { orgId: owner.orgId },
+        `org-${owner.orgId}-${windowStart}`,
+      );
 };
 
 /**
@@ -271,7 +282,7 @@ export const openBlobExportStorage = async ({
     credentials: usesRole
       ? createBlobStorageRoleCredentials({
           ...integration,
-          projectId: owner.projectId,
+          projectId: isProjectOwner(owner) ? owner.projectId : undefined,
           orgId,
         })
       : undefined,
@@ -387,7 +398,7 @@ export const completeBlobExportRun = async (
  * Records a failed run and decides how the job ends: resolves when retrying
  * cannot help (the integration was deleted or disabled), throws otherwise.
  * `disabledMessage` is the notification when a customer fault disables the
- * integration; it receives the project name.
+ * integration; it receives the project or organization name.
  */
 export const handleBlobExportRunFailure = async ({
   target,

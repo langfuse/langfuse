@@ -46,7 +46,7 @@ export const BlobStorageIntegrationForm = ({
     values: BlobStorageIntegrationFormSchema,
     onSaved: (saved: { enabled: boolean }) => void,
   ) => void;
-  // Entity-scoped action buttons (Validate / Run Now / Reset) rendered by
+  // Entity-scoped action buttons (Validate / Run now / Reset) rendered by
   // the container next to Save — they act on the persisted entity, not on
   // this draft. `isDirty` lets them refuse to act while the draft has
   // unsaved edits that the persisted entity does not reflect.

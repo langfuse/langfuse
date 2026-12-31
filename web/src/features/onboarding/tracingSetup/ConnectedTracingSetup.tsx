@@ -1,14 +1,12 @@
 import { useEffect } from "react";
 import { useShallow } from "zustand/react/shallow";
 
-import { apiKeyRoleDisplay } from "@/src/features/apiKey/fns/apiKeyRoleDisplay";
-import { onboardingApiKeyHint } from "@/src/features/apiKey/fns/onboardingApiKey";
+import { onboardingApiKeyHint } from "@/src/features/apiKeys/fns/onboardingApiKey";
 import { showToast } from "@/src/features/notifications/showToast";
 import { tracingSetupPrompt } from "@/src/features/open-in-agent/constants/promptTemplates";
 import { useOpenInAgent } from "@/src/features/open-in-agent/hooks/useOpenInAgent";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useLangfuseBaseUrl } from "@/src/features/public-api/hooks/useLangfuseEnvCode";
-import { api } from "@/src/utils/api";
 import { copyTextToClipboard } from "@/src/utils/clipboard";
 import { CODING_AGENTS } from "./constants/codingAgents";
 import { useSetupKeys } from "./hooks/useSetupKeys";
@@ -29,8 +27,7 @@ export function ConnectedTracingSetup({
 }: ConnectedTracingSetupProps) {
   const capture = usePostHogClientCapture();
   const baseUrl = useLangfuseBaseUrl();
-  const utils = api.useUtils();
-  const { keys, roleSelectionEnabled, createKeys, retryKeys } =
+  const { keys, createKeys, retryKeys, hasExistingKeys } =
     useSetupKeys(projectId);
   const visit = useSetupVisitStore(useShallow(selectVisit(projectId)));
   const markSetupShown = useSetupVisitStore(
@@ -78,10 +75,9 @@ export function ConnectedTracingSetup({
     if (keys.status === "none") return createKeys("pathPick");
     if (keys.status !== "loading") return;
     // A path picked before the key list is read makes its key once the list lands.
-    utils.projectApiKeys.byProjectId
-      .fetch({ projectId })
-      .then((existing) => {
-        if (existing.length === 0) createKeys("pathPick");
+    hasExistingKeys()
+      .then((hasKeys) => {
+        if (!hasKeys) createKeys("pathPick");
       })
       .catch(() => undefined);
   };
@@ -92,11 +88,7 @@ export function ConnectedTracingSetup({
       projectId={projectId}
       keys={keys}
       baseUrl={baseUrl}
-      keyHint={{
-        ...onboardingApiKeyHint(roleSelectionEnabled),
-        roleName: apiKeyRoleDisplay(roleSelectionEnabled ? "MEMBER" : "ADMIN")
-          .name,
-      }}
+      keyHint={onboardingApiKeyHint()}
       manageKeysHref={`/project/${projectId}/settings/api-keys`}
       prompt={prompt}
       rememberedTool={rememberedTool}
