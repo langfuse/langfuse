@@ -32,6 +32,10 @@ import {
   type SessionTranscriptUnavailableReason,
   type Transcript,
 } from "@langfuse/shared/src/server";
+import {
+  observationRefs,
+  type AccessAuditRecorder,
+} from "@/src/features/audit-logs/server/auditedQuery";
 import { getObservationForEvalById } from "@/src/features/evals/server/getObservationForEvalById";
 import { loadTraceTranscript } from "@/src/features/events/server/loadTraceTranscript";
 import type { NormalizedEvaluatorDefinition } from "./evaluatorTypes";
@@ -44,6 +48,9 @@ type CodeEvalTargetType = Parameters<
   typeof runCodeBasedEvaluationDispatch
 >[0]["targetType"];
 
+/** Receives the observations whose content the evaluator reads. */
+type TestAccessAudit = Pick<AccessAuditRecorder, "refs">;
+
 export async function testEvaluator(params: {
   orgId: string;
   projectId: string;
@@ -54,6 +61,7 @@ export async function testEvaluator(params: {
   traceId: string;
   startTime: Date;
   shouldReadFromObservationsTable?: boolean;
+  audit?: TestAccessAudit;
 }) {
   const startedAt = Date.now();
   const observation = await getObservationForEvalById({
@@ -63,6 +71,15 @@ export async function testEvaluator(params: {
     startTime: params.startTime,
     shouldReadFromObservationsTable: params.shouldReadFromObservationsTable,
   });
+  params.audit?.refs(
+    observationRefs([
+      {
+        id: params.observationId,
+        traceId: params.traceId,
+        sessionId: observation.session_id,
+      },
+    ]),
+  );
   const variables = extractObservationVariables({
     observation,
     variableMapping: resolveTestVariableMapping(
@@ -99,6 +116,7 @@ export async function testEvaluatorOnTrace(params: {
   traceId: string;
   /** Any time inside the trace; the transcript is read from the trace start. */
   timestamp: Date;
+  audit?: TestAccessAudit;
 }) {
   const startedAt = Date.now();
   const variableMapping = resolveTranscriptTestVariableMapping(
@@ -170,6 +188,7 @@ export async function testEvaluatorOnSession(params: {
   sessionId: string;
   /** Session anchor; observations from one day before it onwards are read. */
   timestamp: Date;
+  audit?: TestAccessAudit;
 }) {
   const startedAt = Date.now();
   const variableMapping = resolveTranscriptTestVariableMapping(
@@ -234,7 +253,13 @@ async function runTranscriptEvaluatorTest(params: {
   threads: Transcript["threads"];
   variableMapping: ReturnType<typeof resolveTranscriptTestVariableMapping>;
   startedAt: number;
+  audit?: TestAccessAudit;
 }) {
+  params.audit?.refs(
+    observationRefs(
+      params.threads.flatMap(({ currentTurn }) => currentTurn.observations),
+    ),
+  );
   const extracted = extractTranscriptEvalVariables(
     params.threads,
     params.variableMapping,
