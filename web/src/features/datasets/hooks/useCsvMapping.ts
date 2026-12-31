@@ -61,8 +61,20 @@ export function useCsvMapping({
     if (!preview || hasInputSchema || hasExpectedSchema) return;
 
     const defaultInput = findDefaultColumn(preview.columns, "Input", 0);
-    const defaultExpected = findDefaultColumn(preview.columns, "Expected", 1);
-    const defaultMetadata = findDefaultColumn(preview.columns, "Metadata", 2);
+    const defaultExpected = findDefaultColumn(
+      preview.columns,
+      "Expected",
+      1,
+      defaultInput ? [defaultInput] : [],
+    );
+    const defaultMetadata = findDefaultColumn(
+      preview.columns,
+      "Metadata",
+      2,
+      [defaultInput, defaultExpected].filter(
+        (name): name is string => name !== undefined,
+      ),
+    );
 
     const inputColumn = defaultInput
       ? preview.columns.find((c) => c.name === defaultInput)
