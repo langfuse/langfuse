@@ -5,9 +5,10 @@ import {
   GENERATED_FILE,
 } from "../../../../scripts/build-json-parser-worker.mjs";
 import { JSON_PARSER_WORKER_SOURCE } from "@/src/workers/generated/json-parser.worker.source";
-import type {
-  ParseRequest,
-  ParseResponse,
+import {
+  WORKER_PARSE_LIMITS,
+  type ParseRequest,
+  type ParseResponse,
 } from "@/src/workers/json-parser.protocol";
 import { readFileSync } from "node:fs";
 
@@ -84,6 +85,46 @@ describe("JSON parser worker bundle", () => {
       parsedMetadata: null,
     });
     expect(worker.posted[0]!.error).toBeUndefined();
+  });
+
+  it("preserves large OTel text only for a formatted preview request", () => {
+    const worker = startWorker();
+    const response = "x".repeat(300_001);
+    const content = JSON.stringify({ response });
+    const message = { role: "assistant", parts: [{ type: "text", content }] };
+    const request = {
+      id: "preview",
+      input: null,
+      output: JSON.stringify([message]),
+      metadata: null,
+    };
+
+    worker.send({ ...request, previewMode: "envelope" });
+    worker.send({ ...request, id: "regular" });
+
+    expect(worker.posted[0]?.parsedOutput).toEqual([message]);
+    expect(worker.posted[1]?.parsedOutput).toEqual([
+      { role: "assistant", parts: [{ type: "text", content: { response } }] },
+    ]);
+  });
+
+  it("returns oversized wire text unchanged for both preview modes", () => {
+    const worker = startWorker();
+    const output = '[{"parts":[{"type":"text","content":"{}"}]}]'.padEnd(
+      WORKER_PARSE_LIMITS.maxSize + 1,
+    );
+    for (const previewMode of ["envelope", "full"] as const) {
+      worker.send({
+        id: previewMode,
+        input: null,
+        output,
+        metadata: null,
+        previewMode,
+      });
+      const result = worker.posted.pop();
+      expect(result?.error).toBeUndefined();
+      expect(result?.parsedOutput === output).toBe(true);
+    }
   });
 
   it("answers with the raw payload when a parse throws, never silently", () => {
