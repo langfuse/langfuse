@@ -406,6 +406,10 @@ export async function upsertDatasetItem(
         ...itemData,
         projectId: props.projectId,
         datasetId: dataset.id,
+        // Every version carries the date the item was first added. An item
+        // written again after its deletion counts as new.
+        createdAt:
+          current && !current.isDeleted ? current.createdAt : undefined,
         validFrom: newValidFrom,
       },
     });
@@ -744,7 +748,26 @@ export async function createManyDatasetItems(props: {
         "langfuse.dataset_items.create.unique_item_id_count": itemIds.length,
       });
 
-      // 2. Invalidate current versions if IDs already exist (no-op for new IDs)
+      // 2. Read when existing items were first added, so their new versions
+      // keep that date. Deleted items count as new. An item can have several
+      // open rows: ascending order lets the newest one win in the map.
+      const existingItems = await tx.datasetItem.findMany({
+        where: {
+          id: { in: itemIds },
+          projectId: props.projectId,
+          validTo: null,
+        },
+        select: { id: true, createdAt: true, isDeleted: true },
+        orderBy: { validFrom: "asc" },
+      });
+      const createdAtByItemId = new Map(
+        existingItems.map((item) => [
+          item.id,
+          item.isDeleted ? undefined : item.createdAt,
+        ]),
+      );
+
+      // 3. Invalidate current versions if IDs already exist (no-op for new IDs)
       const updateResult = await tx.datasetItem.updateMany({
         where: {
           id: { in: itemIds },
@@ -759,10 +782,11 @@ export async function createManyDatasetItems(props: {
         "langfuse.dataset_items.create.updated_count": updateResult.count,
       });
 
-      // 3. Create all new versions with the same validFrom timestamp
+      // 4. Create all new versions with the same validFrom timestamp
       const createResult = await tx.datasetItem.createMany({
         data: preparedItems.map((item) => ({
           ...item,
+          createdAt: createdAtByItemId.get(item.id),
           validFrom: newValidFrom,
         })),
       });
@@ -770,7 +794,7 @@ export async function createManyDatasetItems(props: {
         "langfuse.dataset_items.create.created_count": createResult.count,
       });
 
-      // 4. Link media in the same transaction as the write
+      // 5. Link media in the same transaction as the write
       await linkDatasetItemMedia(tx, {
         projectId: props.projectId,
         items: mediaItems,

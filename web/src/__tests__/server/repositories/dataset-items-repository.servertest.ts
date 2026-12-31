@@ -972,6 +972,38 @@ describe("Dataset Items Repository - Versioning Tests", () => {
       expect(history.length).toBe(2);
     });
 
+    it("should keep the creation date on update, but not after a deletion", async () => {
+      const datasetId = v4();
+      const itemId = v4();
+      await prisma.dataset.create({
+        data: { id: datasetId, name: v4(), projectId },
+      });
+      const upsert = (value: string) =>
+        upsertDatasetItem({
+          projectId,
+          datasetId,
+          datasetItemId: itemId,
+          input: { key: value },
+          normalizeOpts: {},
+          validateOpts: {},
+        });
+
+      const created = await upsert("initial");
+      await delay(10);
+      const updated = await upsert("updated");
+      expect(updated.createdAt).toEqual(created.createdAt);
+      expect(updated.updatedAt.getTime()).toBeGreaterThan(
+        created.updatedAt.getTime(),
+      );
+
+      await deleteDatasetItem({ projectId, datasetItemId: itemId });
+      await delay(10);
+      const recreated = await upsert("recreated");
+      expect(recreated.createdAt.getTime()).toBeGreaterThan(
+        created.createdAt.getTime(),
+      );
+    });
+
     it("should preserve old versions after update", async () => {
       const datasetId = v4();
       const itemId = v4();
@@ -1340,6 +1372,34 @@ describe("Dataset Items Repository - Versioning Tests", () => {
       // Should have 2 version timestamps (one per batch)
       const versions = await listDatasetVersions({ projectId, datasetId });
       expect(versions.length).toBe(2);
+    });
+
+    it("should keep the creation date of items it replaces", async () => {
+      const datasetId = v4();
+      const existingId = v4();
+      const newId = v4();
+      await prisma.dataset.create({
+        data: { id: datasetId, name: v4(), projectId },
+      });
+      const write = (ids: string[], value: string) =>
+        createManyDatasetItems({
+          projectId,
+          items: ids.map((id) => ({ id, datasetId, input: { key: value } })),
+          normalizeOpts: {},
+          validateOpts: {},
+        });
+      const createdAt = async (datasetItemId: string) =>
+        (await getDatasetItemById({ projectId, datasetItemId }))!.createdAt;
+
+      await write([existingId], "initial");
+      const original = await createdAt(existingId);
+      await delay(10);
+      await write([existingId, newId], "replaced");
+
+      expect(await createdAt(existingId)).toEqual(original);
+      expect((await createdAt(newId)).getTime()).toBeGreaterThan(
+        original.getTime(),
+      );
     });
 
     it("should name the missing dataset ids when a dataset does not exist", async () => {
