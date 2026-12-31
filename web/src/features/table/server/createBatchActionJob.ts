@@ -1,5 +1,11 @@
 import { auditLog } from "@/src/features/audit-logs/auditLog";
-import { generateBatchActionId } from "@/src/features/table/server/helpers";
+import {
+  BatchActionJobIdAllocationError,
+  generateBatchActionId,
+  resolveBatchActionQueueJobId,
+  trackBatchActionQueueJob,
+  untrackBatchActionQueueJobIfAbsent,
+} from "@/src/features/table/server/helpers";
 import {
   ActionId,
   BatchActionStatus,
@@ -204,28 +210,64 @@ export const createBatchActionJob = async ({
     action: actionType as string,
   });
 
+  let queueJobId: string;
+  try {
+    queueJobId = await resolveBatchActionQueueJobId({
+      queue: batchActionQueue,
+      baseId: batchActionId,
+      projectId,
+      actionId,
+      tableName,
+      query: queryWithSnapshot,
+      targetId,
+    });
+  } catch (error) {
+    if (error instanceof BatchActionJobIdAllocationError) {
+      throw new TRPCError({
+        code: "CONFLICT",
+        message:
+          "Select All action could not allocate a free queue slot. Please retry shortly.",
+      });
+    }
+    throw error;
+  }
+
   // Notify worker
-  await batchActionQueue.add(
-    QueueJobs.BatchActionProcessingJob,
-    {
-      id: batchActionId, // Use the selectAllId to deduplicate when the same job is sent multiple times
-      name: QueueJobs.BatchActionProcessingJob,
-      timestamp: new Date(),
-      payload: {
-        projectId,
-        actionId,
-        tableName,
-        cutoffCreatedAt: new Date(),
-        query: queryWithSnapshot,
-        targetId: targetId,
-        type: actionType,
-        userId: session.user.id,
+  try {
+    await batchActionQueue.add(
+      QueueJobs.BatchActionProcessingJob,
+      {
+        id: queueJobId,
+        name: QueueJobs.BatchActionProcessingJob,
+        timestamp: new Date(),
+        payload: {
+          projectId,
+          actionId,
+          tableName,
+          cutoffCreatedAt: new Date(),
+          query: queryWithSnapshot,
+          targetId: targetId,
+          type: actionType,
+          userId: session.user.id,
+        },
       },
-    },
-    {
-      jobId: batchActionId,
-    },
-  );
+      {
+        jobId: queueJobId,
+      },
+    );
+    await trackBatchActionQueueJob({
+      queue: batchActionQueue,
+      baseId: batchActionId,
+      jobId: queueJobId,
+    });
+  } catch (error) {
+    await untrackBatchActionQueueJobIfAbsent({
+      queue: batchActionQueue,
+      baseId: batchActionId,
+      jobId: queueJobId,
+    });
+    throw error;
+  }
 
   logBatchActionCreated({
     batchActionId,
