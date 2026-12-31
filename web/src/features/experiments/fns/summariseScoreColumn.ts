@@ -1,5 +1,5 @@
 /* eslint-disable @repo/export-rules */
-import { type AggregatedScoreData } from "@langfuse/shared";
+import type { AggregatedScoreData } from "@langfuse/shared";
 
 /** The score's declared type, which decides what an aggregate of it can mean. */
 export type ScoreColumnDataType = "NUMERIC" | "BOOLEAN" | "CATEGORICAL";
@@ -32,18 +32,17 @@ type ScoreColumnMovement = {
   /** A different value with no order to it — categorical only. */
   changed: number;
   /**
-   * One side has no score for this item, or the two cannot be compared. The
-   * reader is shown this as "not scored", but the name here stays
-   * `notComparable`: an item both sides scored lands in this bucket too, when
-   * its categorical values leave no single value to stand for it.
+   * Missing scores or scores that cannot be compared, including categorical
+   * scores with conflicting labels on the same item.
    */
   notComparable: number;
 };
 
 export type ScoreColumnSummary = {
+  itemCount: number;
   baseline: ScoreColumnAggregate | null;
   comparison: ScoreColumnAggregate | null;
-  /** `baseline − comparison` on the ordered reading of the score, else null. */
+  /** Mean `baseline − comparison` over items with comparable ordered scores. */
   delta: number | null;
   /** Null when no comparison is selected. */
   movement: ScoreColumnMovement | null;
@@ -143,10 +142,8 @@ const emptyMovement = (): ScoreColumnMovement => ({
 });
 
 /**
- * What a score column's header says about the items in view: this experiment's
- * aggregate, the comparison's, the signed delta, and how many items moved which
- * way. This is the analysis the deleted Analytics tab was going to carry, put
- * where the eye already is.
+ * Summarises scores for the items on the current page. Each run's aggregate
+ * uses the items it scored. Ordered comparisons use items scored by both runs.
  *
  * A delta chip describes the thing it is attached to, and this summary is the
  * header of the experiment you opened — so the delta reads
@@ -175,7 +172,13 @@ export const summariseScoreColumn = ({
   );
 
   if (!hasComparison) {
-    return { baseline, comparison: null, delta: null, movement: null };
+    return {
+      itemCount: pairs.length,
+      baseline,
+      comparison: null,
+      delta: null,
+      movement: null,
+    };
   }
 
   const comparison = aggregateAcrossItems(
@@ -186,6 +189,7 @@ export const summariseScoreColumn = ({
   );
 
   const movement = emptyMovement();
+  let differenceSum = 0;
   for (const pair of pairs) {
     if (!pair.baseline || !pair.comparison) {
       movement.notComparable += 1;
@@ -209,7 +213,11 @@ export const summariseScoreColumn = ({
     const comparisonValue = readOrderedScoreValue(pair.comparison, dataType);
     if (baselineValue === null || comparisonValue === null) {
       movement.notComparable += 1;
-    } else if (baselineValue > comparisonValue) {
+      continue;
+    }
+
+    differenceSum += baselineValue - comparisonValue;
+    if (baselineValue > comparisonValue) {
       movement.improved += 1;
     } else if (baselineValue < comparisonValue) {
       movement.regressed += 1;
@@ -218,17 +226,15 @@ export const summariseScoreColumn = ({
     }
   }
 
-  const orderedBaseline =
-    baseline && baseline.kind !== "distribution" ? baseline.value : null;
-  const orderedComparison =
-    comparison && comparison.kind !== "distribution" ? comparison.value : null;
+  const comparableCount = pairs.length - movement.notComparable;
 
   return {
+    itemCount: pairs.length,
     baseline,
     comparison,
     delta:
-      orderedBaseline !== null && orderedComparison !== null
-        ? orderedBaseline - orderedComparison
+      dataType !== "CATEGORICAL" && comparableCount > 0
+        ? differenceSum / comparableCount
         : null,
     movement,
   };
