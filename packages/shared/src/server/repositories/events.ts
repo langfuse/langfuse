@@ -3340,6 +3340,11 @@ export const deleteEventsByTraceIds = async (
   traceIds: string[],
 ) => {
   // Preflight query uses events_core (faster)
+  // Bounds are returned as epoch milliseconds because the delete below
+  // compares them through fromUnixTimestamp64Milli. Casting strings to
+  // DateTime64(3) in a mutation would interpret them in the server
+  // timezone, silently shifting the deleted range on servers that do not
+  // run in UTC.
   const preflight = await queryClickhouse<{
     min_ts: string;
     max_ts: string;
@@ -3347,8 +3352,8 @@ export const deleteEventsByTraceIds = async (
   }>({
     query: `
       SELECT
-        min(start_time) - INTERVAL 1 HOUR as min_ts,
-        max(start_time) + INTERVAL 1 HOUR as max_ts,
+        toUnixTimestamp64Milli(min(start_time) - INTERVAL 1 HOUR) as min_ts,
+        toUnixTimestamp64Milli(max(start_time) + INTERVAL 1 HOUR) as max_ts,
         count(*) as cnt
       FROM events_core
       WHERE project_id = {projectId: String} AND trace_id IN ({traceIds: Array(String)})
@@ -3371,15 +3376,15 @@ export const deleteEventsByTraceIds = async (
   const deleteParams = {
     projectId,
     traceIds,
-    minTs: preflight[0].min_ts,
-    maxTs: preflight[0].max_ts,
+    minTs: Number(preflight[0].min_ts),
+    maxTs: Number(preflight[0].max_ts),
   };
   const deleteQuery = (table: string) => `
     DELETE FROM ${table}
     WHERE project_id = {projectId: String}
     AND trace_id IN ({traceIds: Array(String)})
-    AND start_time >= {minTs: String}::DateTime64(3)
-    AND start_time <= {maxTs: String}::DateTime64(3)
+    AND start_time >= fromUnixTimestamp64Milli({minTs: Int64})
+    AND start_time <= fromUnixTimestamp64Milli({maxTs: Int64})
   `;
   const deleteOpts = (table: string) => ({
     query: deleteQuery(table),
