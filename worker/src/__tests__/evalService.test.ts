@@ -2481,6 +2481,204 @@ Respond with JSON: {"score": <number>, "reasoning": "<explanation>"}`;
     }, 15_000);
   });
 
+  describe("unreviewed reference scoring", () => {
+    test("cancels unreviewed snapshot evals and scores reviewed versions", async () => {
+      const { projectId } = await createOrgProjectAndApiKey();
+      const traceId = randomUUID();
+      const datasetId = randomUUID();
+      const datasetItemId = randomUUID();
+      const validFromV1 = new Date("2024-01-01T00:00:00.000Z");
+      const validFromV2 = new Date("2024-06-01T00:00:00.000Z");
+      const templateId = randomUUID();
+
+      await upsertTrace({
+        id: traceId,
+        project_id: projectId,
+        user_id: "a",
+        input: JSON.stringify({ input: "timeout" }),
+        output: JSON.stringify({ output: "ERROR: request timed out" }),
+        timestamp: convertDateToClickhouseDateTime(new Date()),
+        created_at: convertDateToClickhouseDateTime(new Date()),
+        updated_at: convertDateToClickhouseDateTime(new Date()),
+      });
+
+      await prisma.dataset.create({
+        data: {
+          id: datasetId,
+          name: `unreviewed-ref-${randomUUID()}`,
+          projectId,
+        },
+      });
+
+      await prisma.datasetItem.create({
+        data: {
+          id: datasetItemId,
+          projectId,
+          datasetId,
+          input: { input: "timeout" },
+          expectedOutput: { expected_output: "ERROR: request timed out" },
+          sourceReviewed: false,
+          validFrom: validFromV1,
+          validTo: validFromV2,
+        },
+      });
+      await prisma.datasetItem.create({
+        data: {
+          id: datasetItemId,
+          projectId,
+          datasetId,
+          input: { input: "timeout" },
+          expectedOutput: { expected_output: "ERROR: request timed out" },
+          sourceReviewed: true,
+          validFrom: validFromV2,
+          validTo: null,
+        },
+      });
+
+      await prisma.evalTemplate.create({
+        data: {
+          id: templateId,
+          projectId,
+          name: "unreviewed-reference-template",
+          version: 1,
+          prompt: "Compare {{output}} with {{expected_output}}",
+          model: "gpt-3.5-turbo",
+          provider: "openai",
+          modelParams: {},
+          vars: ["output", "expected_output"],
+          outputDefinition: {
+            reasoning: "Please explain your reasoning",
+            score: "Please provide a score between 0 and 1",
+          },
+        },
+      });
+
+      const referenceConfig = await createMigratedEvalConfig({
+        data: {
+          id: randomUUID(),
+          projectId,
+          filter: JSON.parse("[]"),
+          jobType: "EVAL",
+          delay: 0,
+          sampling: new Decimal("1"),
+          targetObject: EvalTargetObject.DATASET,
+          scoreName: "reference-score",
+          variableMapping: [
+            {
+              langfuseObject: "dataset_item",
+              selectedColumnId: "expected_output",
+              templateVariable: "expected_output",
+            },
+            {
+              langfuseObject: "trace",
+              selectedColumnId: "output",
+              templateVariable: "output",
+            },
+          ],
+          status: "ACTIVE",
+          evalTemplateId: templateId,
+        },
+      });
+      const outputOnlyConfig = await createMigratedEvalConfig({
+        data: {
+          id: randomUUID(),
+          projectId,
+          filter: JSON.parse("[]"),
+          jobType: "EVAL",
+          delay: 0,
+          sampling: new Decimal("1"),
+          targetObject: EvalTargetObject.DATASET,
+          scoreName: "output-score",
+          variableMapping: [
+            {
+              langfuseObject: "trace",
+              selectedColumnId: "output",
+              templateVariable: "output",
+            },
+          ],
+          status: "ACTIVE",
+          evalTemplateId: templateId,
+        },
+      });
+
+      await prisma.llmApiKeys.create({
+        data: {
+          id: randomUUID(),
+          projectId,
+          secretKey: encrypt(String(OPENAI_API_KEY)),
+          provider: "openai",
+          adapter: LLMAdapter.OpenAI,
+          customModels: [],
+          displaySecretKey: "123456",
+        },
+      });
+
+      vi.mocked(generateLlmEvaluatorOutput).mockResolvedValue({
+        output: {
+          score: 1,
+          reasoning: "The output matches the expected reference.",
+        },
+        usage: {},
+        providerMessages: [],
+        modelFacingOutputSchema: {},
+      } as any);
+
+      const runJob = async (params: {
+        jobConfigurationId: string;
+        validFrom?: Date | null;
+      }) => {
+        const jobExecutionId = randomUUID();
+        await prisma.jobExecution.create({
+          data: {
+            id: jobExecutionId,
+            projectId,
+            jobConfigurationId: params.jobConfigurationId,
+            status: "PENDING",
+            startTime: new Date(),
+            jobInputTraceId: traceId,
+            jobInputDatasetItemId: datasetItemId,
+            jobInputDatasetItemValidFrom: params.validFrom ?? undefined,
+          },
+        });
+        await evaluate({
+          event: { projectId, jobExecutionId },
+        });
+        return prisma.jobExecution.findUniqueOrThrow({
+          where: { id: jobExecutionId, projectId },
+        });
+      };
+
+      const unreviewedSnapshot = await runJob({
+        jobConfigurationId: referenceConfig.id,
+        validFrom: validFromV1,
+      });
+      expect(unreviewedSnapshot.status).toBe("CANCELLED");
+      expect(unreviewedSnapshot.jobOutputScoreId).toBeNull();
+
+      const missingSnapshot = await runJob({
+        jobConfigurationId: referenceConfig.id,
+        validFrom: new Date("2000-01-01T00:00:00.000Z"),
+      });
+      expect(missingSnapshot.status).toBe("CANCELLED");
+
+      const reviewedSnapshot = await runJob({
+        jobConfigurationId: referenceConfig.id,
+        validFrom: validFromV2,
+      });
+      expect(reviewedSnapshot.status).toBe("COMPLETED");
+      expect(reviewedSnapshot.jobOutputScoreId).toBeTruthy();
+
+      const outputOnly = await runJob({
+        jobConfigurationId: outputOnlyConfig.id,
+        validFrom: validFromV1,
+      });
+      expect(outputOnly.status).toBe("COMPLETED");
+      expect(outputOnly.jobOutputScoreId).toBeTruthy();
+
+      vi.mocked(generateLlmEvaluatorOutput).mockReset();
+    }, 20_000);
+  });
+
   describe("test variable extraction", () => {
     test("extracts variables from a dataset item", async () => {
       const { projectId } = await createOrgProjectAndApiKey();
