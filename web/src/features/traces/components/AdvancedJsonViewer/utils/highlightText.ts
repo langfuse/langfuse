@@ -78,8 +78,32 @@ export function highlightTextWithComments(
     }
 
     // Add highlighted text (search takes priority over comment if overlapping)
-    const segmentStart = Math.max(range.start, currentPos);
+    let segmentStart = Math.max(range.start, currentPos);
     const segmentEnd = range.end;
+
+    if (
+      range.type === "comment" &&
+      searchStart !== undefined &&
+      searchEnd !== undefined &&
+      searchStart < searchEnd &&
+      segmentStart <= searchStart &&
+      searchStart < segmentEnd
+    ) {
+      // Finish this comment in place so later comments cannot take its suffix.
+      if (segmentStart < searchStart) {
+        segments.push({
+          text: text.slice(segmentStart, searchStart),
+          type: "comment",
+          preview: range.preview,
+        });
+      }
+      segments.push({
+        text: text.slice(searchStart, searchEnd),
+        type: "search",
+      });
+      currentPos = searchEnd;
+      segmentStart = searchEnd;
+    }
 
     if (segmentEnd > segmentStart) {
       segments.push({
