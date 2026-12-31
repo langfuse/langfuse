@@ -3,11 +3,11 @@ import { CODING_AGENTS } from "../../constants/codingAgents";
 import { SAVED_SECRET_PLACEHOLDER } from "../../constants/placeholderKeys";
 import { formatAgentKeys } from "../../fns/formatAgentKeys";
 import { installCommand } from "../../fns/installCommand";
-import type { CodingAgent, KeyValues } from "../../types";
+import type { PluginAgent, KeyValues } from "../../types";
 import { CopyBlock } from "../CopyBlock/CopyBlock";
 
 type AgentInstallStepProps = {
-  agent: CodingAgent;
+  agent: PluginAgent;
   /** Set when no key is made in this visit: a plugin that installs with its keys shows that install with a saved key's place. */
   savedKeyTemplate: KeyValues | null;
   onAfterCopy: () => void;
@@ -65,7 +65,7 @@ export function AgentInstallStep({
 
 /** The install this step shows. A plugin that takes its keys on the command line installs with them: in the keys
  * step once a key is made in this visit, or here with a saved key's place. */
-function shownInstall(agent: CodingAgent, template: KeyValues | null): string {
+function shownInstall(agent: PluginAgent, template: KeyValues | null): string {
   if (CODING_AGENTS[agent].keysTarget.kind !== "command")
     return installCommand(agent);
   if (!template) return "";

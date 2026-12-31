@@ -4,11 +4,11 @@ import { maskSecretKey } from "@/src/features/ai-gateway/components/GatewayApiKe
 import { CODING_AGENTS } from "../../constants/codingAgents";
 import { formatAgentKeys } from "../../fns/formatAgentKeys";
 import { installCommand } from "../../fns/installCommand";
-import type { ApiKeys, CodingAgent } from "../../types";
+import type { ApiKeys, PluginAgent } from "../../types";
 import { CopyBlock } from "../CopyBlock/CopyBlock";
 
 type AgentKeysProps = {
-  agent: CodingAgent;
+  agent: PluginAgent;
   /** null shows the placeholder: the keys don't exist in this visit yet. */
   keys: ApiKeys | null;
   placeholder: ApiKeys;

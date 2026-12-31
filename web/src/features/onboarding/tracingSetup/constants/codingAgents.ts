@@ -8,8 +8,11 @@ type CodingAgentSetup = {
   mark: BrandMark;
   /** How the plugin gets installed, one or more blocks in order. */
   install: { blocks: CodeBlock[] };
-  /** Where the plugin reads its keys: a file to create, or a command that takes them. */
-  keysTarget: { kind: "file"; path: string } | { kind: "command" };
+  /** Where to enter the keys: a file, a command or a native form. */
+  keysTarget:
+    | { kind: "file"; path: string }
+    | { kind: "command" }
+    | { kind: "form" };
   /** The last step: what to do once the keys are in, and what then shows up. */
   finish: { title: string; line: string };
   docsHref: string;
@@ -19,11 +22,12 @@ export const CODING_AGENT_ORDER: CodingAgent[] = [
   "claudeCode",
   "codex",
   "cursor",
+  "langdockCode",
   "openCode",
   "pi",
 ];
 
-/** Each plugin's install and key setup, as its own README and docs page describe them. */
+/** Each agent's install and key setup, as its own README and docs page describe them. */
 export const CODING_AGENTS: Record<CodingAgent, CodingAgentSetup> = {
   claudeCode: {
     name: "Claude Code",
@@ -88,6 +92,22 @@ export const CODING_AGENTS: Record<CodingAgent, CodingAgentSetup> = {
       line: "Your next chat shows up within seconds.",
     },
     docsHref: "https://langfuse.com/integrations/developer-tools/cursor",
+  },
+  langdockCode: {
+    name: "Langdock Code",
+    mark: {
+      kind: "image",
+      src: `${AGENT_LOGOS}/langdock.svg`,
+      fill: "inset",
+      isDarkInk: true,
+    },
+    install: { blocks: [] },
+    keysTarget: { kind: "form" },
+    finish: {
+      title: "Start a session in that environment",
+      line: "Check for the Logging enabled badge in Langdock Code. After your first turn, look for a code-turn trace here.",
+    },
+    docsHref: "https://langfuse.com/integrations/developer-tools/langdock-code",
   },
   openCode: {
     name: "OpenCode",

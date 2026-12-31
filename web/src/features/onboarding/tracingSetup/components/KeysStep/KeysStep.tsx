@@ -1,14 +1,19 @@
+import { maskSecretKey } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/fns/maskSecretKey";
+import { KeyRows } from "../KeyRows/KeyRows";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { placeholderKeys } from "../../constants/placeholderKeys";
-import type { CodingAgent, ProjectKeys, TracingSetupProps } from "../../types";
+import type { PluginAgent, ProjectKeys, TracingSetupProps } from "../../types";
 import { AgentKeys } from "../AgentKeys/AgentKeys";
 import { EnvKeys } from "../EnvKeys/EnvKeys";
 import { KeysOverlay } from "../KeysOverlay/KeysOverlay";
 
-type KeysFormat = { kind: "env" } | { kind: "agent"; agent: CodingAgent };
+type KeysFormat =
+  | { kind: "env" }
+  | { kind: "form" }
+  | { kind: "agent"; agent: PluginAgent };
 
 type KeysStepProps = {
   keys: ProjectKeys;
@@ -44,11 +49,41 @@ export function KeysStep(props: KeysStepProps) {
     </KeysOverlay>
   );
   const placeholder = placeholderKeys(props.projectId);
+  const { publicKey, secretKey } = values ?? placeholder;
   // The key the setup makes: what it can do, beside the key as it's made and once it's there.
   const isSetupKey = keys.status === "creating" || isReady;
   return (
     <div className="flex flex-col gap-2">
-      {format.kind === "env" ? (
+      {format.kind === "form" && (
+        <div className="ph-no-capture flex flex-col gap-2">
+          <p className="text-muted-foreground text-xs">
+            Select the matching host, paste each key into its field and save.
+          </p>
+          <div className="relative">
+            <KeyRows
+              rows={[
+                { label: "Langfuse host", value: baseUrl, shown: baseUrl },
+                {
+                  label: "Public key",
+                  value: publicKey,
+                  shown: publicKey,
+                },
+                {
+                  label: "Secret key",
+                  value: secretKey,
+                  shown: values
+                    ? maskSecretKey(values.secretKey)
+                    : placeholder.secretKey,
+                },
+              ]}
+              isCopyable={isReady}
+              onAfterCopy={() => onAfterCopy("row")}
+            />
+            {overlay}
+          </div>
+        </div>
+      )}
+      {format.kind === "env" && (
         <EnvKeys
           keys={values}
           placeholder={placeholder}
@@ -59,7 +94,8 @@ export function KeysStep(props: KeysStepProps) {
         >
           {overlay}
         </EnvKeys>
-      ) : (
+      )}
+      {format.kind === "agent" && (
         <AgentKeys
           agent={format.agent}
           keys={values}

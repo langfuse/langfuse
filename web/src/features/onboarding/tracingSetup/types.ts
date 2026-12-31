@@ -4,7 +4,8 @@ import type { AgentTool } from "@/src/features/open-in-agent/types";
 import type { GuideLink } from "./constants/guides";
 
 export type SetupPath = "app" | "codingAgent";
-export type CodingAgent = "claudeCode" | "codex" | "cursor" | "openCode" | "pi";
+export type CodingAgent = PluginAgent | "langdockCode";
+export type PluginAgent = "claudeCode" | "codex" | "cursor" | "openCode" | "pi";
 
 export type ApiKeys = { publicKey: string; secretKey: string };
 
