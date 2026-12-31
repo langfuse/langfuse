@@ -157,6 +157,8 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       logo: mcpSvgLogo("atlassian"),
       docsUrl:
         "https://developer.atlassian.com/cloud/rovo-mcp/guides/configuring-oauth-2-1/",
+      setupNote:
+        "An Atlassian organization admin must first add the callback URL below in Atlassian Administration under Connectors > Atlassian MCP server > Add domain.",
       defaultName: "atlassian",
       url: "https://mcp.atlassian.com/v2/mcp",
       auth: OAUTH_USER_AUTOMATIC,
@@ -222,7 +224,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       logo: iconLogo(SiDatadog),
       docsUrl: "https://docs.datadoghq.com/mcp_server/setup/",
       setupNote:
-        "Defaults to Datadog US1. Update Server URL for other sites, for example https://mcp.datadoghq.eu/v1/mcp for EU1 or https://mcp.us5.datadoghq.com/v1/mcp for US5.",
+        "Defaults to Datadog US1. Update Server URL for other sites, for example https://mcp.datadoghq.eu/v1/mcp for EU1 or https://mcp.us5.datadoghq.com/v1/mcp for US5. A Datadog admin must first add the callback URL below under Organization Settings > MCP > MCP OAuth Redirect URLs.",
       defaultName: "datadog",
       url: "https://mcp.datadoghq.com/v1/mcp",
       auth: OAUTH_USER_AUTOMATIC,
