@@ -17,6 +17,7 @@ interface SliderProps extends React.ComponentPropsWithoutRef<
 }
 
 const PERCENTAGE_DECIMAL_PLACES = 2;
+const DECIMAL_NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 
 const Slider = React.forwardRef<
   React.ComponentRef<typeof SliderPrimitive.Root>,
@@ -43,9 +44,10 @@ const Slider = React.forwardRef<
   };
 
   const handleInputBlur = () => {
-    let newVal = parseFloat(inputValue);
+    const text = inputValue.trim();
+    let newVal = Number(text);
 
-    if (isNaN(newVal)) {
+    if (!DECIMAL_NUMBER.test(text) || !Number.isFinite(newVal)) {
       // Reset to current value if invalid input
       if (props.value && props.value.length > 0) {
         const value = props.value[0];
