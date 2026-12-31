@@ -120,6 +120,7 @@ export const ModelParameters: React.FC<ModelParamsContext> = ({
           size="icon"
           className="relative h-7 w-7"
           disabled={formDisabled}
+          aria-label="Model advanced settings"
         >
           <Settings2 size="base" color="default" />
           {modelSettingsUsed && (
