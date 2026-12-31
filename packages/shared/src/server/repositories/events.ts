@@ -503,10 +503,15 @@ async function enrichObservationsWithModelData(
       })()
     : [];
 
+  const modelsById =
+    models.length > 0
+      ? new Map(models.map((model) => [model.id, model]))
+      : undefined;
+
   return observationRecords.map((o) => {
-    const model = shouldEnrichModel
-      ? models.find((m) => m.id === o.internal_model_id)
-      : null;
+    const model = o.internal_model_id
+      ? modelsById?.get(o.internal_model_id)
+      : undefined;
 
     const renderingProps = {
       shouldJsonParse: parseIoAsJson,
