@@ -2,6 +2,7 @@ import { BadgeShell } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/ui/button";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { GitCompareArrows, X } from "@langfuse/icons";
+import { decomposeAggregateScoreKey } from "@/src/features/scores/lib/aggregateScores";
 import {
   describeScoreComparisonFilter,
   type ScoreComparisonFilter,
@@ -25,14 +26,25 @@ export const ScoreComparisonFilterPills = ({
   pills: ScoreComparisonPill[];
   onRemove: (filter: ScoreComparisonFilter) => void;
 }) => {
+  const labels = pills.map(({ filter, scoreName, comparisonName }) =>
+    describeScoreComparisonFilter({
+      operator: filter.operator,
+      scoreName,
+      comparisonName,
+    }),
+  );
+
   return (
     <div className="flex flex-wrap items-center gap-1.5 border-b px-2 py-2">
-      {pills.map(({ filter, scoreName, comparisonName }) => {
-        const label = describeScoreComparisonFilter({
-          operator: filter.operator,
-          scoreName,
-          comparisonName,
-        });
+      {pills.map(({ filter }, index) => {
+        const label = labels[index];
+        const isAmbiguous = labels.indexOf(label) !== labels.lastIndexOf(label);
+        const { source, dataType } = decomposeAggregateScoreKey(
+          filter.scoreKey,
+        );
+        const details = [filter.level, source, dataType?.toLowerCase()]
+          .filter(Boolean)
+          .join(", ");
         return (
           <BadgeShell key={`${filter.level}-${filter.scoreKey}`} color="filled">
             <GitCompareArrows size="sm" />
@@ -50,6 +62,9 @@ export const ScoreComparisonFilterPills = ({
               )}
             </Tooltip>
             <Button
+              aria-label={
+                isAmbiguous ? `Remove ${label} (${details})` : `Remove ${label}`
+              }
               variant="ghost"
               size="sm"
               className="h-4 w-4 shrink-0 p-0 hover:bg-transparent"
