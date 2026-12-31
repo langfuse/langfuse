@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import { takeAddresses } from "@/src/components/EmailTagInput/fns/takeAddresses";
 
 describe("takeAddresses while typing", () => {
@@ -39,6 +40,28 @@ describe("takeAddresses on a paste from another app", () => {
       ),
     ).toEqual({
       addresses: ["ana@acme.example", "bob@acme.example", "carl@acme.example"],
+      rest: "",
+    });
+  });
+
+  it("takes only the bracketed address when a quoted name contains an @", () => {
+    const recipients = [
+      '"Sales @ Example.com" <susan@company.example>',
+      '"billing@example.com"\u00a0<sam@example.com>',
+      '"accounts@example.com"\u202f<leo@example.com>',
+      '"bob@example.com"\t<mia@example.com>',
+      '"zoe@example.com"\n<jane@example.com>',
+    ];
+    expect(pasted(recipients.join(", "))).toEqual({
+      addresses: [
+        "susan@company.example",
+        "sam@example.com",
+        "leo@example.com",
+        "bob@example.com",
+        "mia@example.com",
+        "zoe@example.com",
+        "jane@example.com",
+      ],
       rest: "",
     });
   });
