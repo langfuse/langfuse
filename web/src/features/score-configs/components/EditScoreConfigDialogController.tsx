@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-length-as-boolean */
 import { type ReactNode } from "react";
 
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
@@ -49,7 +48,7 @@ export function EditScoreConfigDialogController({
               projectId,
               id: defaultValues.id,
               description: values.description ?? null,
-              categories: values.categories?.length
+              categories: (values.categories?.length ?? 0) > 0
                 ? values.categories
                 : undefined,
             });
