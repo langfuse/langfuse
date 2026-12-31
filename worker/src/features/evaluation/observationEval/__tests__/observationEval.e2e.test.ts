@@ -206,7 +206,7 @@ describe("Observation Eval E2E Pipeline", () => {
         .fn<ObservationEvalSchedulerDeps["upsertJobExecution"]>()
         .mockImplementation(async () => {
           capturedJobExecutionId = `job-exec-${randomUUID()}`;
-          return { id: capturedJobExecutionId };
+          return { id: capturedJobExecutionId, created: true };
         });
       pipeline.schedulerDeps.upsertJobExecution = mockCreateJobExecution;
 
@@ -667,9 +667,9 @@ describe("Observation Eval E2E Pipeline", () => {
       const pipeline = createFullyMockedEvalPipeline({ observation });
       pipeline.schedulerDeps.upsertJobExecution = vi
         .fn<ObservationEvalSchedulerDeps["upsertJobExecution"]>()
-        .mockResolvedValueOnce({ id: "job-1" })
-        .mockResolvedValueOnce({ id: "job-2" })
-        .mockResolvedValueOnce({ id: "job-3" });
+        .mockResolvedValueOnce({ id: "job-1", created: true })
+        .mockResolvedValueOnce({ id: "job-2", created: true })
+        .mockResolvedValueOnce({ id: "job-3", created: true });
 
       await scheduleObservationEvals({
         observation,

@@ -128,7 +128,7 @@ export interface ObservationEvalSchedulerDeps {
     jobInputObservationId: string;
     jobTemplateId: string | null;
     status: JobExecutionStatus;
-  }) => Promise<{ id: string }>;
+  }) => Promise<{ id: string; created: boolean }>;
 
   /** Upload observation data to S3 for later retrieval */
   uploadObservationToS3: (params: {
@@ -156,5 +156,14 @@ export interface ObservationEvalSchedulerDeps {
     variableMapping?: ObservationVariableMapping[];
     /** Batch action of a manual batch run; omitted for live ingestion. */
     batchActionId?: string;
+  }) => Promise<void>;
+
+  /**
+   * Remove a PENDING execution this scheduling attempt created and never
+   * enqueued. Callers must not use this for a pre-existing row.
+   */
+  deletePendingJobExecution: (params: {
+    id: string;
+    projectId: string;
   }) => Promise<void>;
 }
