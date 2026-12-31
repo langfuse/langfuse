@@ -42,6 +42,7 @@ import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/Cust
 import { InputControl } from "../internal/InputControl/InputControl";
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
+import { commitsImeComposition } from "@/src/utils/commitsImeComposition.pure";
 
 import {
   WORD_JOINER,
@@ -1278,6 +1279,11 @@ function QueryInputEditor({
   const onKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
     if (event.nativeEvent.isComposing) return;
     if (event.key !== "Escape") setTooltipDismissed(false);
+    // Safari reports the Enter that confirms an IME composition with
+    // isComposing already false and keyCode 229. Every other key keeps its
+    // query-input action, so the check stays scoped to Enter.
+    if (event.key === "Enter" && commitsImeComposition(event.nativeEvent))
+      return;
     const collectionButton =
       event.target instanceof Element
         ? event.target.closest("[data-query-collection]")
