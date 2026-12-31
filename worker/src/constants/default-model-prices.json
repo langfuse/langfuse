@@ -4308,9 +4308,9 @@
   {
     "id": "cmgt5gnkv000104jx171tbq4e",
     "modelName": "claude-haiku-4-5-20251001",
-    "matchPattern": "(?i)^(anthropic\/)?(claude-haiku-4-5(-20251001)?|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|global\\.)?anthropic\\.claude-haiku-4-5((-20251001)?-v1(:0)?)?|claude-haiku-4-5@20251001|claude-4-5-haiku@20251001)$",
+    "matchPattern": "(?i)^(anthropic\/)?(claude-haiku-4-5(-20251001)?|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|in\\.|ca\\.|global\\.)?anthropic\\.claude-haiku-4-5((-20251001)?-v1(:0)?)?|claude-haiku-4-5@20251001|claude-4-5-haiku@20251001)$",
     "createdAt": "2025-10-16T08:20:44.558Z",
-    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-23T00:00:00.000Z",
     "tokenizerId": "claude",
     "pricingTiers": [
       {
@@ -4953,9 +4953,9 @@
   {
     "id": "7c2e1f89-3a54-4b67-9d21-58e634b79a0c",
     "modelName": "claude-sonnet-5",
-    "matchPattern": "(?i)^((anthropic\\/)?claude-sonnet-5|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|global\\.)?anthropic\\.claude-sonnet-5(-v1(:0)?)?)$",
+    "matchPattern": "(?i)^((anthropic\\/)?claude-sonnet-5|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|in\\.|ca\\.|global\\.)?anthropic\\.claude-sonnet-5(-v1(:0)?)?)$",
     "createdAt": "2026-07-01T00:00:00.000Z",
-    "updatedAt": "2026-11-20T00:00:00.000Z",
+    "updatedAt": "2026-12-23T00:00:00.000Z",
     "tokenizerConfig": null,
     "tokenizerId": "claude",
     "pricingTiers": [
@@ -4987,9 +4987,9 @@
   {
     "id": "daf8fbc2-52d3-4782-9dd0-b34d56046703",
     "modelName": "claude-sonnet-5-5",
-    "matchPattern": "(?i)^((anthropic\\/)?claude-sonnet-5-5|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|global\\.)?anthropic\\.claude-sonnet-5-5(-v1(:0)?)?)$",
+    "matchPattern": "(?i)^((anthropic\\/)?claude-sonnet-5-5|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|in\\.|ca\\.|global\\.)?anthropic\\.claude-sonnet-5-5(-v1(:0)?)?)$",
     "createdAt": "2026-09-29T00:00:00.000Z",
-    "updatedAt": "2026-11-20T00:00:00.000Z",
+    "updatedAt": "2026-12-23T00:00:00.000Z",
     "tokenizerConfig": null,
     "tokenizerId": "claude",
     "pricingTiers": [
@@ -5349,9 +5349,9 @@
   {
     "id": "dbd69017-f8ff-4ac2-8cc3-044381a0e744",
     "modelName": "claude-haiku-5-5",
-    "matchPattern": "(?i)^((anthropic\\/)?claude-haiku-5-5|(eu\\.|us\\.|ca\\.|apac\\.|au\\.|jp\\.|global\\.)?anthropic\\.claude-haiku-5-5(-v1(:0)?)?)$",
+    "matchPattern": "(?i)^((anthropic\\/)?claude-haiku-5-5|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|in\\.|ca\\.|global\\.)?anthropic\\.claude-haiku-5-5(-v1(:0)?)?)$",
     "createdAt": "2026-10-07T00:00:00.000Z",
-    "updatedAt": "2026-11-20T00:00:00.000Z",
+    "updatedAt": "2026-12-23T00:00:00.000Z",
     "tokenizerConfig": null,
     "tokenizerId": "claude",
     "pricingTiers": [
