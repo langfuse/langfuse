@@ -26,9 +26,13 @@ function browserStorage(): Storage | null {
 
 /** Query-only router transitions (filters, pagination) keep transient navigation open. */
 function isPathChange(url: string) {
-  return (
-    new URL(url, window.location.origin).pathname !== window.location.pathname
-  );
+  try {
+    return (
+      new URL(url, window.location.origin).pathname !== window.location.pathname
+    );
+  } catch {
+    return true;
+  }
 }
 
 /** Owns the sidebar store for one mounted app shell. */
