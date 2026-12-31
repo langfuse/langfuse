@@ -1,5 +1,3 @@
-/* eslint-disable @repo/no-length-as-boolean */
-/* eslint-disable no-nested-ternary -- Legacy UI usage retained during migration to design-system components. */
 "use client";
 
 import {
@@ -138,10 +136,13 @@ function InAppAgentQuickActionPicker({
   ) => void;
 }) {
   const [selectedContext, setSelectedContext] = useState(initialContext);
-  const selectedActions =
-    selectedContext === initialContext && focusedActions?.length
-      ? focusedActions
-      : getInAppAgentQuickActions(selectedContext);
+  const useFocusedActions =
+    selectedContext === initialContext &&
+    focusedActions !== undefined &&
+    focusedActions.length > 0;
+  const selectedActions = useFocusedActions
+    ? focusedActions
+    : getInAppAgentQuickActions(selectedContext);
 
   return (
     <>
@@ -693,11 +694,17 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     getIsMac,
     getServerIsMac,
   );
+  const queueShortcut = (() => {
+    if (!canQueue) {
+      return null;
+    }
+    return isMac ? "⌘↵" : "Ctrl+Enter";
+  })();
   const placeholder = getComposerPlaceholder({
     hasPromptPreview: promptPreview !== null,
     hasUserMessage,
     pagePlaceholder: pageContext.placeholder,
-    queueShortcut: canQueue ? (isMac ? "⌘↵" : "Ctrl+Enter") : null,
+    queueShortcut,
   });
   // A turn in flight belongs to a conversation even before its first message.
   const hasConversation =
@@ -1077,8 +1084,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   conversation. Offering the welcome screen and its quick actions
                   mid-switch flashes the wrong thing and invites a click that
                   would start a turn in the conversation being left behind. */}
-              {messages.length === 0 &&
-              isSelectedConversationHydrating ? null : messages.length === 0 ? (
+              {messages.length === 0 && !isSelectedConversationHydrating ? (
                 <div className="flex w-full flex-1 flex-col justify-end gap-7 px-1">
                   <div className="flex flex-col items-center gap-1.5 text-center">
                     <HaloIcon variant="intro" />
