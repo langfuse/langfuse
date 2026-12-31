@@ -24,7 +24,10 @@ export function getHaloSectionRoute(pathname: string): HaloSectionRoute | null {
     return "report-detail";
   }
 
-  if (pathname === HALO_AUTOMATIONS_PATHNAME) {
+  if (
+    pathname === HALO_AUTOMATIONS_PATHNAME ||
+    pathname.startsWith(`${HALO_AUTOMATIONS_PATHNAME}/`)
+  ) {
     return "automations";
   }
 

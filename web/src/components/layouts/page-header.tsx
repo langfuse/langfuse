@@ -66,6 +66,7 @@ export type PageHeaderProps = {
   divider?: boolean;
   showSidebarTrigger?: boolean;
   leadingControl?: ReactNode;
+  titleLeading?: ReactNode;
   titleBadges?: ReactNode;
   breadcrumbBadges?: ReactNode;
   /** hideTitleRow drops the title and actions row, keeping the breadcrumb bar. */
@@ -90,6 +91,7 @@ const PageHeader = ({
   divider = true,
   showSidebarTrigger = true,
   leadingControl,
+  titleLeading,
   titleBadges,
   breadcrumbBadges,
   hideTitleRow = false,
@@ -188,6 +190,9 @@ const PageHeader = ({
               {/* Left side content */}
               <div className="flex min-w-0 grow flex-wrap items-center md:grow-0">
                 <div className="mr-2 flex min-w-0 items-center gap-2">
+                  {titleLeading && (
+                    <div className="shrink-0">{titleLeading}</div>
+                  )}
                   {titleTabs && (
                     <div className="shrink-0">
                       <EntityTitleTabs {...titleTabs} />

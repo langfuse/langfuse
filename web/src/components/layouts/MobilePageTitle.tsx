@@ -40,6 +40,7 @@ export const MobilePageTitle = ({
     actionButtonsRight,
     mobileActionButtons,
     actionButtonsMenu,
+    titleLeading,
     titleBadges,
     breadcrumb,
     breadcrumbBadges,
@@ -88,6 +89,7 @@ export const MobilePageTitle = ({
           block stays ~2 rows instead of the 4–5 it used to take. */}
       {!headerProps.hideTitleRow && (
         <div className="mt-2 flex min-w-0 items-center gap-2">
+          {titleLeading && <div className="shrink-0">{titleLeading}</div>}
           {/* Icon keeps its size — without shrink-0 a long title (e.g. a full
             session id, the common case) squeezes it. */}
           {titleTabs && (

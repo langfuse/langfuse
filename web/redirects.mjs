@@ -15,4 +15,15 @@ export const renamedRouteRedirects = [
     destination: "/project/:projectId/experiments",
     permanent: false,
   },
+  {
+    source: "/project/:projectId/halo/automations",
+    has: [
+      {
+        type: /** @type {const} */ ("query"),
+        key: "automationId",
+      },
+    ],
+    destination: "/project/:projectId/halo/automations/:automationId",
+    permanent: false,
+  },
 ];
