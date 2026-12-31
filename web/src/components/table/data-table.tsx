@@ -830,7 +830,6 @@ export function DataTable<TData extends object, TValue>({
                 rowResizeEnabled={rowResizeEnabled}
                 onCommitRowHeight={commitCustomRowHeight}
                 scrollContainerRef={rowHeightScrollRef}
-                columns={columns}
                 data={data}
                 help={help}
                 noResultsMessage={noResultsMessage}
@@ -861,7 +860,6 @@ export function DataTable<TData extends object, TValue>({
                 rowResizeEnabled={rowResizeEnabled}
                 onCommitRowHeight={commitCustomRowHeight}
                 scrollContainerRef={rowHeightScrollRef}
-                columns={columns}
                 data={data}
                 help={help}
                 noResultsMessage={noResultsMessage}
@@ -1009,7 +1007,6 @@ interface TableBodyComponentProps<TData> {
   onCommitRowHeight?: (heightPx: number) => void;
   /** Scroller whose scrollTop keeps the dragged row in place after commit. */
   scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
-  columns: LangfuseColumnDef<TData, any>[];
   data: AsyncTableData<TData[]>;
   help?: { description: string; href: string };
   noResultsMessage?: React.ReactNode;
@@ -1171,7 +1168,6 @@ function TableBodyComponent<TData>({
   rowResizeEnabled = false,
   onCommitRowHeight,
   scrollContainerRef,
-  columns,
   data,
   help,
   noResultsMessage,
@@ -1776,8 +1772,13 @@ function TableBodyComponent<TData>({
         ))}
       {isEmpty && (
         <TableRow className="hover:bg-transparent">
-          <TableCell colSpan={columns.length} className="h-24">
-            <div className="text-muted-foreground pointer-events-none absolute left-[50%] flex -translate-x-1/2 -translate-y-1/2 items-center justify-center text-center text-sm">
+          <TableCell
+            colSpan={Math.max(visibleColumns.length, 1)}
+            className="h-24"
+          >
+            {/* Let the sticky midpoint reach the last column. Otherwise the cell
+                clamps the box before the centering transform is applied. */}
+            <div className="text-muted-foreground pointer-events-none sticky left-1/2 -mr-[50%] flex w-fit max-w-[min(18rem,90vw)] -translate-x-1/2 items-center justify-center text-center text-sm">
               {noResultsMessage ?? (
                 <>
                   No results.{" "}
