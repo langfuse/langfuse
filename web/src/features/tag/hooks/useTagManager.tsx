@@ -15,15 +15,12 @@ export function useTagManager({ initialTags, allTags }: UseTagManagerProps) {
     [allTags, selectedTags],
   );
   const capture = usePostHogClientCapture();
-  const handleItemCreate = () => {
+  const handleItemCreate = (name: string) => {
     setSelectedTags((prevSelectedTags) => [
       // dedupe
-      ...new Set([...prevSelectedTags, inputValue]),
+      ...new Set([...prevSelectedTags, name]),
     ]);
-    capture("tag:create_new_button_click", {
-      name: inputValue,
-    });
-    availableTags.push(inputValue);
+    capture("tag:create_new_button_click", { name });
     setInputValue("");
   };
 
