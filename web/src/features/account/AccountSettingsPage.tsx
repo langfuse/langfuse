@@ -33,6 +33,7 @@ import { showSuccessToast } from "@/src/features/notifications/showSuccessToast"
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
+import { AuthorizedApplicationsSettings } from "@/src/features/oauth/components/AuthorizedApplicationsSettings";
 
 const displayNameSchema = z.object({
   name: StringNoHTML.min(1, "Name cannot be empty").max(
@@ -299,14 +300,17 @@ type AccountSettingsPage = {
 export function useAccountSettingsPages(): AccountSettingsPage[] {
   const { data: session } = useSession();
   const userEmail = session?.user?.email ?? "";
+  const oauthEnabled = session?.environment?.oauthServerEnabled === true;
 
-  return getAccountSettingsPages({ userEmail });
+  return getAccountSettingsPages({ userEmail, oauthEnabled });
 }
 
 const getAccountSettingsPages = ({
   userEmail,
+  oauthEnabled,
 }: {
   userEmail: string;
+  oauthEnabled: boolean;
 }): AccountSettingsPage[] => [
   {
     title: "General",
@@ -363,5 +367,12 @@ const getAccountSettingsPages = ({
         />
       </div>
     ),
+  },
+  {
+    title: "Authorized applications",
+    slug: "authorized-applications",
+    cmdKKeywords: ["oauth", "mcp", "connections", "claude", "cursor", "revoke"],
+    content: <AuthorizedApplicationsSettings />,
+    show: oauthEnabled,
   },
 ];

@@ -6,7 +6,7 @@ import {
   useDeleteGatewayGuardrails,
   type GatewayGuardrailDeleteTargetInput,
 } from "@/src/features/ai-gateway/components/GatewayGuardrailsPage/hooks/useDeleteGatewayGuardrails";
-import { toAsyncTableData } from "@/src/features/ai-gateway/fns/toAsyncTableData";
+import { toAsyncTableData } from "@/src/components/table/toAsyncTableData";
 import { useGatewayIngestionNavProjectId } from "@/src/features/ai-gateway/hooks/useGatewayIngestionNavProjectId";
 import type { useGatewayGuardrailsTableState } from "@/src/features/ai-gateway/hooks/useGatewayGuardrailsTableState";
 import { useGatewayOrgTableMultiSelect } from "@/src/features/ai-gateway/hooks/useGatewayOrgTableMultiSelect";

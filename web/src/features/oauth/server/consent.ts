@@ -57,7 +57,7 @@ const TRUSTED_CALLBACKS: ReadonlyMap<string, readonly string[]> = new Map([
  * Langfuse's own apps, which runs on the user's device where another program
  * could pose as it, and "unverified" for anyone else.
  */
-type ClientTrust = "verified" | "langfuse" | "unverified";
+export type ClientTrust = "verified" | "langfuse" | "unverified";
 
 function clientTrust(clientId: string, redirectUri: string): ClientTrust {
   if (TRUSTED_CALLBACKS.get(clientId)?.includes(redirectUri)) return "verified";

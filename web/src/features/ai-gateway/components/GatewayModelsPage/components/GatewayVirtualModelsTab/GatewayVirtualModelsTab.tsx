@@ -1,6 +1,6 @@
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { GatewayVirtualModelDialogController } from "@/src/features/ai-gateway/components/GatewayVirtualModelDialogController/GatewayVirtualModelDialogController";
-import { toAsyncTableData } from "@/src/features/ai-gateway/fns/toAsyncTableData";
+import { toAsyncTableData } from "@/src/components/table/toAsyncTableData";
 import { useGatewayVirtualModelsTableState } from "@/src/features/ai-gateway/hooks/useGatewayVirtualModelsTableState";
 import { useInvalidateGatewayVirtualModels } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayVirtualModels";
 import {

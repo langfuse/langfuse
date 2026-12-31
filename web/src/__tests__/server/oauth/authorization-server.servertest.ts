@@ -11,6 +11,7 @@ import { prisma } from "@langfuse/shared/src/db";
 import { env } from "@/src/env.mjs";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import {
   approve,
   authorizationUrl,
@@ -44,6 +45,8 @@ import {
   hashOAuthCredential,
 } from "@/src/features/oauth/server/utils";
 import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
+import { appRouter } from "@/src/server/api/root";
+import { createInnerTRPCContext } from "@/src/server/api/trpc";
 
 vi.mock("@/src/env.mjs", async (importOriginal) =>
   (await import("./mocks")).withOAuthServerEnv(
@@ -501,6 +504,177 @@ describe("OAuth authorization server", () => {
 
       expect(answer.status).toBe(500);
       expect(await grantsIn(orgId)).toBe(0);
+    });
+  });
+
+  describe("authorized applications", () => {
+    /** callerAs calls the tRPC API as a user with a role in the organization. */
+    const callerAs = (
+      userId: string,
+      organization: { orgId: string; projectId: string; role: Role },
+    ) =>
+      appRouter.createCaller({
+        ...createInnerTRPCContext({
+          session: createSession({
+            user: { id: userId },
+            organizations: [
+              {
+                id: organization.orgId,
+                role: organization.role,
+                projects: [{ id: organization.projectId }],
+              },
+            ],
+          }),
+          headers: {},
+        }),
+        prisma,
+      });
+
+    it("lists one row per application and organization, with what its sign-ins may do", async () => {
+      const { orgId, projectId, user } = await newMember();
+      const client = documentClient();
+      // Signing in again, say from another machine, adds a sign-in, not a row.
+      await connect(client, TRACES, { organizationId: orgId });
+      await connect(
+        client,
+        { scope: "prompts:read prompts:write", resource: getMcpResource() },
+        { organizationId: orgId },
+      );
+      await connect(gatewayClient, GATEWAY, { organizationId: orgId });
+
+      const { applications } = await callerAs(user.id, {
+        orgId,
+        projectId,
+        role: Role.MEMBER,
+      }).authorizedApplications.list();
+
+      expect(applications).toHaveLength(2);
+      expect(applications).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            clientName: "Example CIMD client",
+            clientHost: "client.example",
+            organization: expect.objectContaining({ id: orgId }),
+            scopes: ["prompts:read", "prompts:write", "traces:read"],
+          }),
+          expect.objectContaining({
+            clientName: "Langfuse AI gateway",
+            clientHost: null,
+            scopes: ["gateway:invoke"],
+          }),
+        ]),
+      );
+    });
+
+    it("lists only applications that can still use a token", async () => {
+      const { orgId, projectId, user } = await newMember();
+      const member = callerAs(user.id, { orgId, projectId, role: Role.MEMBER });
+      const listed = async () =>
+        (await member.authorizedApplications.list()).applications.length;
+
+      // Approved, but the application never exchanged its code.
+      const consent = await openConsent(documentClient(), TRACES);
+      const approval = await decide(consent, {
+        approve: true,
+        organizationId: orgId,
+        scopes: ["traces:read"],
+      });
+      expect(approval.status).toBe(200);
+      expect(await listed()).toBe(0);
+
+      await connect(gatewayClient, GATEWAY, { organizationId: orgId });
+      expect(await listed()).toBe(1);
+
+      // Between uses only the refresh token is left.
+      const tokensOf = (type?: "ACCESS") => ({
+        type,
+        grant: { organizationMembership: { orgId } },
+      });
+      const expired = { expiresAt: new Date(Date.now() - 1000) };
+      await prisma.oAuthToken.updateMany({
+        where: tokensOf("ACCESS"),
+        data: expired,
+      });
+      expect(await listed()).toBe(1);
+
+      await prisma.oAuthToken.updateMany({ where: tokensOf(), data: expired });
+      expect(await listed()).toBe(0);
+    });
+
+    it("lets only the user revoke an application, which ends every sign-in to it", async () => {
+      const { orgId, projectId, user } = await newMember();
+      const client = documentClient();
+      const signIns = [
+        await connect(client, TRACES, { organizationId: orgId }),
+        await connect(client, TRACES, { organizationId: orgId }),
+      ];
+      const owner = callerAs(user.id, { orgId, projectId, role: Role.MEMBER });
+      const [application] = (await owner.authorizedApplications.list())
+        .applications;
+      const target = {
+        applicationId: application.applicationId,
+        organizationId: orgId,
+      };
+      const admin = await prisma.user.create({
+        data: { email: `oauth-${randomUUID()}@example.com` },
+      });
+      await createOrgMembership(prisma, {
+        orgId,
+        userId: admin.id,
+        role: Role.ADMIN,
+      });
+      const asAdmin = callerAs(admin.id, {
+        orgId,
+        projectId,
+        role: Role.ADMIN,
+      });
+
+      // Authorizations belong to the user: not even an admin sees or revokes them.
+      expect(
+        (await asAdmin.authorizedApplications.list()).applications,
+      ).toEqual([]);
+      await expect(
+        asAdmin.authorizedApplications.revoke(target),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+      await owner.authorizedApplications.revoke(target);
+
+      for (const { access_token } of signIns) {
+        expect(await mcpAccepts(access_token)).toBe(false);
+      }
+      expect((await owner.authorizedApplications.list()).applications).toEqual(
+        [],
+      );
+    });
+
+    it("revokes an application in one organization and keeps it in the others", async () => {
+      const { orgId, projectId, user } = await newMember();
+      const other = await createOrgProjectAndApiKey();
+      await createOrgMembership(prisma, {
+        orgId: other.orgId,
+        userId: user.id,
+        role: Role.MEMBER,
+      });
+      const client = documentClient();
+      await connect(client, TRACES, { organizationId: orgId });
+      const kept = await connect(client, TRACES, {
+        organizationId: other.orgId,
+      });
+      const owner = callerAs(user.id, { orgId, projectId, role: Role.MEMBER });
+      const [application] = (await owner.authorizedApplications.list())
+        .applications;
+
+      await owner.authorizedApplications.revoke({
+        applicationId: application.applicationId,
+        organizationId: orgId,
+      });
+
+      expect((await owner.authorizedApplications.list()).applications).toEqual([
+        expect.objectContaining({
+          organization: expect.objectContaining({ id: other.orgId }),
+        }),
+      ]);
+      expect(await mcpAccepts(kept.access_token)).toBe(true);
     });
   });
 });

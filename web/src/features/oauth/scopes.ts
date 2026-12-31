@@ -205,3 +205,145 @@ export function apiScopeActions(scopes: Iterable<string>): ProjectScope[] {
 export function isApiScope(scope: string): scope is ApiScope {
   return Object.hasOwn(API_SCOPES, scope);
 }
+
+/** PermissionLevel is what the user grants a section at consent; "write" includes "read". */
+export type PermissionLevel = "none" | "read" | "write";
+
+/** Access is what a scope allows on its resource: a level, or "use" for a scope without levels, like the gateway's. */
+type Access = Exclude<PermissionLevel, "none"> | "use";
+
+export const ACCESS_LABELS: Record<PermissionLevel | Access, string> = {
+  none: "None",
+  read: "Read",
+  write: "Write",
+  use: "Use",
+};
+
+type ResourceOf<S> = S extends `${infer Resource}:${string}` ? Resource : never;
+
+/** SECTIONS describe the sections scopes are shown in. */
+const SECTIONS = {
+  Observability: "Traces and what is recorded with them",
+  "Prompt management": "Prompts, skills and the models they run on",
+  Evaluation: "Datasets, experiments, scores and evaluators",
+  "Dashboards and alerts": "Dashboards and alerts on your data",
+  "AI gateway": "Use models through the AI gateway",
+};
+
+/**
+ * RESOURCES name what the scopes are about, as they read within a sentence, and
+ * place each in a section; grouped by section, their order is the display order.
+ */
+const RESOURCES: Record<
+  ResourceOf<ApiScope>,
+  { label: string; section: keyof typeof SECTIONS }
+> = {
+  project: { label: "project", section: "Observability" },
+  traces: { label: "traces and sessions", section: "Observability" },
+  media: { label: "media", section: "Observability" },
+  metrics: { label: "metrics", section: "Observability" },
+  topics: { label: "topics", section: "Observability" },
+  comments: { label: "comments", section: "Observability" },
+  prompts: { label: "prompts", section: "Prompt management" },
+  skills: { label: "skills", section: "Prompt management" },
+  models: { label: "models", section: "Prompt management" },
+  llm_connections: { label: "LLM connections", section: "Prompt management" },
+  datasets: { label: "datasets", section: "Evaluation" },
+  experiments: { label: "experiments", section: "Evaluation" },
+  scores: { label: "scores", section: "Evaluation" },
+  evaluators: { label: "evaluators", section: "Evaluation" },
+  annotation_queues: { label: "annotation queues", section: "Evaluation" },
+  dashboards: { label: "dashboards", section: "Dashboards and alerts" },
+  alerts: { label: "alerts", section: "Dashboards and alerts" },
+  gateway: { label: "AI gateway", section: "AI gateway" },
+};
+
+/** ScopeSection is a section of requested or granted scopes, by resource and by what they allow. */
+export type ScopeSection = {
+  name: string;
+  description: string;
+  resources: { label: string; access: Access[] }[];
+  scopes: Record<Access, ApiScope[]>;
+};
+
+function accessOf(scope: ApiScope): Access {
+  if (scope.endsWith(":read")) return "read";
+  if (scope.endsWith(":write")) return "write";
+  return "use";
+}
+
+/** groupSections lays API scopes out in sections, in display order, and leaves out any other scope. */
+export function groupSections(scopes: readonly string[]): ScopeSection[] {
+  const sections = new Map<string, ScopeSection>();
+  for (const [resource, { label, section: name }] of Object.entries(
+    RESOURCES,
+  )) {
+    const own = API_SCOPE_NAMES.filter(
+      (scope) => scope.startsWith(`${resource}:`) && scopes.includes(scope),
+    );
+    if (own.length === 0) continue;
+    const section = sections.get(name) ?? {
+      name,
+      description: SECTIONS[name],
+      resources: [],
+      scopes: { read: [], write: [], use: [] },
+    };
+    section.resources.push({ label, access: own.map(accessOf) });
+    for (const scope of own) section.scopes[accessOf(scope)].push(scope);
+    sections.set(name, section);
+  }
+  return [...sections.values()];
+}
+
+/** Levels are the levels the user picked at consent, by section name. */
+export type Levels = Partial<Record<string, PermissionLevel>>;
+
+/** levelOf is a section's picked level, else Read where it has read scopes: writes are opt-in. */
+export function levelOf(
+  levels: Levels,
+  section: ScopeSection,
+): PermissionLevel {
+  return (
+    levels[section.name] ?? (section.scopes.read.length > 0 ? "read" : "none")
+  );
+}
+
+/** Preset is the level the access picker sets every section to at once. */
+export type Preset = Exclude<PermissionLevel, "none">;
+
+/** presetLevel is the highest level up to preset that section offers. */
+function presetLevel(section: ScopeSection, preset: Preset): PermissionLevel {
+  if (preset === "write" && section.scopes.write.length > 0) return "write";
+  return section.scopes.read.length > 0 ? "read" : "none";
+}
+
+/** presetLevels sets every section to preset. */
+export function presetLevels(sections: ScopeSection[], preset: Preset): Levels {
+  return Object.fromEntries(
+    sections.map((section) => [section.name, presetLevel(section, preset)]),
+  );
+}
+
+/** matchingPreset is the preset every section is at, or null once the user sets a section apart. */
+export function matchingPreset(
+  sections: ScopeSection[],
+  levels: Levels,
+): Preset | null {
+  return (
+    (["read", "write"] as const).find((preset) =>
+      sections.every(
+        (section) => levelOf(levels, section) === presetLevel(section, preset),
+      ),
+    ) ?? null
+  );
+}
+
+/** grantedScopes are a section's scopes granted at a level; a scope without levels is granted at any. */
+export function grantedScopes(
+  section: ScopeSection,
+  level: PermissionLevel,
+): ApiScope[] {
+  const { read, write, use } = section.scopes;
+  if (level === "none") return use;
+  return level === "read" ? [...use, ...read] : [...use, ...read, ...write];
+}

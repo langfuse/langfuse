@@ -43,6 +43,8 @@ type SettingsProps = {
   activeSlug?: string;
   /** Replaces a section's label; rendered even when the section has no pages */
   sectionHeaders?: Record<string, ReactNode>;
+  /** Builds an in-page entry's URL; by default the slug under the current settings path, without its query */
+  contentHref?: (slug: string) => string;
 };
 
 const pageKey = (page: SettingsPage) => `${page.section ?? ""}:${page.slug}`;
@@ -51,8 +53,11 @@ export const PagedSettingsContainer = ({
   pages,
   activeSlug,
   sectionHeaders = {},
+  contentHref,
 }: SettingsProps) => {
   const router = useRouter();
+  const hrefFor =
+    contentHref ?? ((slug: string) => settingsPath(router.asPath, slug));
   const availablePages = pages.filter(isSettingsPageShown);
 
   const contentPages = availablePages.filter((page) => "content" in page);
@@ -68,7 +73,7 @@ export const PagedSettingsContainer = ({
     : (requestedPage ?? enabledContentPages[0]);
 
   const onChange = (newSlug: string) => {
-    router.push(settingsPath(router.asPath, newSlug));
+    router.push(hrefFor(newSlug));
   };
 
   const handleSelectPage = (key: string) => {
@@ -173,7 +178,7 @@ export const PagedSettingsContainer = ({
                     key={pageKey(page)}
                     page={page}
                     isActive={page === currentNavPage}
-                    contentHref={settingsPath(router.asPath, page.slug)}
+                    contentHref={hrefFor(page.slug)}
                   />
                 ),
               )}

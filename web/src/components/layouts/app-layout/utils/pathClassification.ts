@@ -6,6 +6,7 @@
 export const PATH_CONSTANTS = {
   withoutNavigation: [
     "/onboarding",
+    "/oauth/consent",
     "/auth/reset-password",
     "/auth/setup-password",
   ] as const,
