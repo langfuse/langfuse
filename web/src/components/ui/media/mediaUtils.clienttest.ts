@@ -149,6 +149,14 @@ describe("classifyMediaValue", () => {
     ).toBe("audio/mpeg");
   });
 
+  it("ignores prototype-named extensions", () => {
+    expect(classifyMediaValue("https://x.com/a/file.constructor")).toBeNull();
+    expect(classifyMediaValue("https://x.com/a/file.__proto__")).toBeNull();
+    expect(
+      classifyMediaValue("s3://media-bucket/path/image.constructor"),
+    ).toBeNull();
+  });
+
   it("classifies S3 media URIs by object extension", () => {
     expect(classifyMediaValue("s3://media-bucket/path/image.png")).toEqual({
       kind: "s3",

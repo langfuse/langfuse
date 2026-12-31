@@ -7,5 +7,8 @@ const MAPPED_MEDIA_LABELS: Record<string, string> = {
 };
 
 export function getMappedMediaLabel(contentType: string): string | undefined {
-  return MAPPED_MEDIA_LABELS[contentType.toLowerCase()];
+  const key = contentType.toLowerCase();
+  return Object.hasOwn(MAPPED_MEDIA_LABELS, key)
+    ? MAPPED_MEDIA_LABELS[key]
+    : undefined;
 }

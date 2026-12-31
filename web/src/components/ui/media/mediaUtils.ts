@@ -171,5 +171,7 @@ function mimeFromUrl(url: string) {
 function mimeFromPath(pathname: string) {
   const ext = pathname.split(".").pop()?.toLowerCase();
   if (!ext || ext === pathname) return null;
-  return URL_EXTENSION_TO_MIME[ext] ?? null;
+  return Object.hasOwn(URL_EXTENSION_TO_MIME, ext)
+    ? URL_EXTENSION_TO_MIME[ext]
+    : null;
 }
