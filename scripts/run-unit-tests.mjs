@@ -1,6 +1,7 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { globSync } from "node:fs";
-import { sep } from "node:path";
+import { resolve, sep } from "node:path";
+import { promisify } from "node:util";
 
 const serverUnitTree = "src/__tests__/server/unit/**";
 const storybookUnits = ".storybook/docs/**/*.unit.test.ts";
@@ -51,7 +52,59 @@ function pnpm(args, env = process.env) {
   });
 }
 
-async function runBunTests(pkg, mode, args) {
+// Keep the full Bun unit batch for source changes. Some tests scan files
+// outside the import graph. Only use Vitest's graph to narrow the jsdom batch.
+export function relatedClients(clients, specs) {
+  const paths = new Set(specs.map(({ file }) => file));
+  const affected = clients.filter((file) => paths.has(resolve(file)));
+  return affected.length ? affected : clients;
+}
+
+async function changedClients(clients, base) {
+  try {
+    const { stdout } = await promisify(execFile)(
+      "pnpm",
+      [
+        "exec",
+        "vitest",
+        "list",
+        "--filesOnly",
+        "--json",
+        "--config",
+        "vitest.client.config.mts",
+        "--changed",
+        base,
+      ],
+      { encoding: "utf8" },
+    );
+    return relatedClients(clients, JSON.parse(stdout));
+  } catch {
+    console.warn(
+      "Could not resolve client dependencies. Running all client tests.",
+    );
+    return clients;
+  }
+}
+
+function selectClients(selected, units) {
+  const clients = clientTestFiles();
+  if (!clients.length) throw new Error("No web client tests found");
+  if (selected) {
+    const matches = clients.filter((file) => selected.includes(file));
+    if (units.length + matches.length !== selected.length)
+      throw new Error("Undiscovered client test");
+    return matches;
+  }
+  if (
+    process.env.GITHUB_EVENT_NAME === "pull_request" &&
+    process.env.CI_CLIENT_BASE
+  ) {
+    return changedClients(clients, process.env.CI_CLIENT_BASE);
+  }
+  return clients;
+}
+
+async function runBunTests(pkg, mode, args, selected) {
   const files = unitTestFiles(pkg, mode);
   if (!files.length) throw new Error("No Bun unit tests found");
 
@@ -66,16 +119,23 @@ async function runBunTests(pkg, mode, args) {
     "--only-failures",
     ...(pkg === "web" ? ["--globals=vitest", "--timeout=30000"] : []),
   ];
-  const status = await pnpm([
-    ...command,
-    ...args,
-    // Explicit paths prevent Bun's substring filters from matching dist copies.
-    ...files.map((file) => `./${file}`),
-  ]);
-  if (status || pkg !== "web" || mode !== "test-client:vitest") return status;
+  const units = selected
+    ? files.filter((file) => selected.includes(file))
+    : files;
+  // Discover client dependencies while Bun runs the unit batch.
+  const clientBatch =
+    mode === "test-client:vitest" ? selectClients(selected, units) : undefined;
+  if (selected && !clientBatch && units.length !== selected.length)
+    throw new Error("Undiscovered Bun test");
+  // Explicit paths prevent Bun's substring filters from matching dist copies.
+  const status = units.length
+    ? await pnpm([...command, ...args, ...units.map((file) => `./${file}`)])
+    : 0;
+  if (status || !clientBatch) return status;
 
-  const clients = clientTestFiles();
-  if (!clients.length) throw new Error("No web client tests found");
+  const clients = await clientBatch;
+  if (!clients.length) return 0;
+  console.log("Selected client tests:", clients.length);
 
   // Tests marked @vitest-environment node override the jsdom default.
   return pnpm([
@@ -91,7 +151,18 @@ async function main([mode, ...args]) {
   // Filename filters, --changed, coverage and reporters need the full Vitest suite.
   if (mode !== "--unit" && args.length) return pnpm(["run", mode, ...args]);
 
-  const bun = runBunTests(process.env.npm_package_name, mode, args);
+  const selected =
+    process.env.GITHUB_EVENT_NAME === "pull_request" &&
+    ["web", "worker"].includes(process.env.npm_package_name) &&
+    process.env.CI_TEST_FILES
+      ? JSON.parse(process.env.CI_TEST_FILES)
+      : undefined;
+  if (selected && mode !== "test-client:vitest") {
+    if (selected.every((file) => file.endsWith(".unit.test.ts")))
+      return runBunTests(process.env.npm_package_name, mode, args, selected);
+    return pnpm(["run", mode, ...selected]);
+  }
+  const bun = runBunTests(process.env.npm_package_name, mode, args, selected);
   if (mode === "--unit" || mode === "test-client:vitest") return bun;
 
   // CI overlaps the runners. Locally keep their output separate and fail fast.

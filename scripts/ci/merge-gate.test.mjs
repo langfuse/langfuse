@@ -221,3 +221,34 @@ test("a duplicate push cannot excuse a failed job or a failed tag check", () => 
     [],
   );
 });
+
+test("only a successful PR plan can excuse a skipped application job", () => {
+  const needs = successfulJobs();
+  const gate = (event = "pull_request") => evaluateGate({ event, needs });
+  const filter = {
+    result: "success",
+    outputs: { skip: '["tests-storybook"]' },
+  };
+  needs["llm-connections-filter"] = filter;
+  needs["tests-storybook"] = { result: "skipped" };
+  assert.deepEqual(gate(), []);
+  for (const event of ["merge_group", "push", "workflow_dispatch"])
+    assert.ok(gate(event).length);
+  for (const result of ["failure", "skipped", "cancelled"]) {
+    filter.result = result;
+    assert.ok(gate().length);
+  }
+  filter.result = "success";
+  for (const skip of ["", "[]", '["tests-web"]', '"tests-storybook"']) {
+    filter.outputs.skip = skip;
+    assert.ok(gate().length);
+  }
+  filter.outputs.skip = '["tests-storybook","tests-shared","lint"]';
+  needs["tests-shared"] = { result: "skipped" };
+  assert.ok(gate().length);
+  needs["tests-shared"] = { result: "success" };
+  for (const result of ["failure", "cancelled", undefined]) {
+    needs["tests-storybook"] = { result };
+    assert.ok(gate().length);
+  }
+});

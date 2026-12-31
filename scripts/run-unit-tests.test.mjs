@@ -15,6 +15,7 @@ import { createCheckEnv } from "./check.mjs";
 import {
   bunWorkers,
   clientTestFiles,
+  relatedClients,
   unitTestFiles,
 } from "./run-unit-tests.mjs";
 
@@ -96,4 +97,12 @@ test("web test discovery separates units and client tests and ignores build outp
     unitTestFiles("web", "--unit", cwd).sort(),
     [...clientUnits, server].sort(),
   );
+});
+
+test("client selection falls back on an empty or unmatched graph", () => {
+  const tests = ["src/changed.clienttest.tsx", "src/other.clienttest.tsx"];
+  const matched = [{ file: join(root, tests[0]) }];
+  assert.deepEqual(relatedClients(tests, matched), [tests[0]]);
+  assert.deepEqual(relatedClients(tests, []), tests);
+  assert.deepEqual(relatedClients(tests, [{ file: "/unknown.ts" }]), tests);
 });
