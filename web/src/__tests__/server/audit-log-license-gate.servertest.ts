@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   cloudRegion: undefined as string | undefined,
   licenseKey: undefined as string | undefined,
   stagingEnabled: "true",
+  logAuditEvents: "true" as "true" | "false",
 }));
 
 // Exercise the real gate rather than mocking it away: spread the real env and
@@ -37,6 +38,7 @@ vi.mock("@langfuse/shared/src/env", async (importOriginal) => {
         if (prop === "NEXT_PUBLIC_LANGFUSE_CLOUD_REGION")
           return mocks.cloudRegion;
         if (prop === "LANGFUSE_EE_LICENSE_KEY") return mocks.licenseKey;
+        if (prop === "LANGFUSE_LOG_AUDIT_EVENTS") return mocks.logAuditEvents;
         return Reflect.get(target, prop);
       },
     }),
@@ -70,6 +72,7 @@ describe("audit log license gate", () => {
     mocks.cloudRegion = undefined;
     mocks.licenseKey = undefined;
     mocks.stagingEnabled = "true";
+    mocks.logAuditEvents = "true";
 
     const org = await createOrgProjectAndApiKey();
     orgId = org.orgId;
@@ -183,8 +186,20 @@ describe("audit log license gate", () => {
     expect((await auditAllActorShapes()).persisted).toBe(0);
 
     const actorLines = info.mock.calls.filter(([message]) =>
-      String(message).startsWith("Audit log: job."),
+      String(message).startsWith("[AUDIT LOG] job."),
     );
     expect(actorLines).toHaveLength(3);
+  });
+
+  it("skips audit log application lines when LANGFUSE_LOG_AUDIT_EVENTS is false", async () => {
+    mocks.logAuditEvents = "false";
+    const info = vi.spyOn(logger, "info");
+
+    await auditAllActorShapes();
+
+    const actorLines = info.mock.calls
+      .map(([message]) => String(message))
+      .filter((message) => message.startsWith("[AUDIT LOG] job."));
+    expect(actorLines).toHaveLength(0);
   });
 });
