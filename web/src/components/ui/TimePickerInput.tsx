@@ -33,6 +33,7 @@ const TimePickerInput = React.forwardRef<
       date = new Date(new Date().setHours(0, 0, 0, 0)),
       setDate,
       onChange,
+      onBlur,
       onKeyDown,
       picker,
       period,
@@ -91,8 +92,8 @@ const TimePickerInput = React.forwardRef<
         if (picker === "12hours") setPrevIntKey(e.key);
 
         const newValue = calculateNewValue(e.key);
+        setFlag(!flag);
         if (flag) onRightFocus?.();
-        setFlag((prev) => !prev);
         setDate(setDateByType(new Date(date), newValue, picker, period));
       }
     };
@@ -107,6 +108,10 @@ const TimePickerInput = React.forwardRef<
         onChange={(e) => {
           e.preventDefault();
           onChange?.(e);
+        }}
+        onBlur={(e) => {
+          setFlag(false);
+          onBlur?.(e);
         }}
         type={type}
         inputMode="decimal"
