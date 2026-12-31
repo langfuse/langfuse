@@ -255,7 +255,7 @@ async function consumeEmailOtpAndUpdatePassword({
   const hashedToken = hashEmailOtpToken(token);
   const now = new Date();
 
-  return prisma.$transaction(async (tx) => {
+  const attempt = await prisma.$transaction(async (tx) => {
     const consumed = await tx.verificationToken.deleteMany({
       where: {
         identifier,
@@ -269,26 +269,7 @@ async function consumeEmailOtpAndUpdatePassword({
         where: { identifier, token: hashedToken },
         select: { identifier: true },
       });
-      // A single wrong guess must not destroy a code the account holder still
-      // needs, so the remaining codes are burned only once the per-identifier
-      // failure budget is spent. Brute force stays bounded, and an
-      // unauthenticated guess can no longer wipe a live code.
-      const limiter = getOtpFailureLimiter();
-      let budgetSpent = limiter === null;
-      if (limiter !== null) {
-        try {
-          await limiter.consume(identifier);
-        } catch (error) {
-          budgetSpent = true;
-          if (!(error instanceof RateLimiterRes)) {
-            logger.warn("Email code failure limiter unavailable", { error });
-          }
-        }
-      }
-      if (budgetSpent) {
-        await tx.verificationToken.deleteMany({ where: { identifier } });
-      }
-      return expiredCode ? "expired" : "invalid";
+      return { matched: false as const, expired: expiredCode !== null };
     }
 
     // Invalidate any other outstanding code for this account.
@@ -309,10 +290,37 @@ async function consumeEmailOtpAndUpdatePassword({
       await advanceSessionsExpiredAtForEmail(identifier, tx);
     }
 
-    return updated.count === 1 ? "ok" : "invalid";
+    return { matched: true as const, updated: updated.count === 1 };
   });
-}
 
+  if (attempt.matched) return attempt.updated ? "ok" : "invalid";
+
+  // The limiter talks to Redis, so it runs after the transaction commits: a
+  // hung Redis must not hold the database transaction open.
+  let budgetSpent = true;
+  try {
+    const limiter = getOtpFailureLimiter();
+    if (limiter !== null) {
+      budgetSpent = false;
+      await limiter.consume(identifier);
+    }
+  } catch (error) {
+    budgetSpent = true;
+    if (!(error instanceof RateLimiterRes)) {
+      logger.warn("Email code failure limiter unavailable", { error });
+    }
+  }
+
+  // A single wrong guess must not destroy a code the account holder still
+  // needs, so the remaining codes are burned only once the per-identifier
+  // failure budget is spent. Brute force stays bounded, and an unauthenticated
+  // guess can no longer wipe a live code.
+  if (budgetSpent) {
+    await prisma.verificationToken.deleteMany({ where: { identifier } });
+  }
+
+  return attempt.expired ? "expired" : "invalid";
+}
 // a pending email sign-up: no password and no linked login yet, as an
 // unclaimed SCIM-provisioned account also looks
 async function findSignupAwaitingVerification(email: string) {
