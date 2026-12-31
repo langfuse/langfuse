@@ -421,9 +421,6 @@ importers:
       '@smithy/signature-v4':
         specifier: 5.6.4
         version: 5.6.4
-      '@types/bcryptjs':
-        specifier: ^2.4.6
-        version: 2.4.6
       ai:
         specifier: ^7.0.170
         version: 7.0.170(zod@4.6.6)
@@ -515,6 +512,9 @@ importers:
       '@repo/typescript-config':
         specifier: workspace:*
         version: link:../config-typescript
+      '@types/bcryptjs':
+        specifier: ^2.4.6
+        version: 2.4.6
       '@types/lodash':
         specifier: ^4.17.24
         version: 4.17.27
