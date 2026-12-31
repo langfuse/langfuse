@@ -19,6 +19,9 @@ import { TopicTreemap } from "./TopicTreemap";
 import { TopicGroupTreemap } from "./TopicGroupTreemap";
 import { TopicGroupTopicsTable } from "./TopicGroupTopicsTable";
 import { topicCountLabel } from "./TopicGroupRail";
+import { dayVolume, topicBadges, topicCountAt } from "./topic-change-mock";
+import { COMPARE_WINDOW_DAYS } from "./TopicComparePeriods";
+import { TopicComparePicker, useComparePeriods } from "./TopicComparePicker";
 import {
   prepareTopicGroups,
   topicGroup,
@@ -30,6 +33,12 @@ import { TopicsSplit } from "./TopicsSplit";
 import { facetLabelColors } from "./topic-status-badges";
 import { pickedTopicFilters, topicTracingFilters } from "./topic-trace-filters";
 import { useTopicsCapture } from "./useTopicsCapture";
+import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/src/components/ui/popover";
 
 type TopicTreemapViewProps = {
   projectId: string;
@@ -60,6 +69,8 @@ export function TopicTreemapView({
   groupControls,
 }: TopicTreemapViewProps) {
   const capture = useTopicsCapture();
+  // The periods the topic list's change column compares.
+  const compare = useComparePeriods();
   const [pick, setPick] = useState<{
     topicId: string;
     openGroupId: string | null;
@@ -97,6 +108,21 @@ export function TopicTreemapView({
   const listsTopics = groups.length > 0 && !unassignedPicked;
   const listedTopics =
     openGroup?.topics ?? groups.flatMap((group) => group.topics);
+  const listedTotal = listedTopics.reduce((sum, topic) => sum + topic.count, 0);
+  // Mock data: each listed topic's change and badge, and the list's traces per day.
+  const changes = new Map(
+    listedTopics.map((topic) => {
+      const groupId = topicGroup(groups, topic.id)?.id;
+      return [
+        topic.id,
+        compare.change((daysAgo) => topicCountAt(topic, groupId, daysAgo)),
+      ] as const;
+    }),
+  );
+  const badges = topicBadges(listedTopics, changes);
+  const dayTotals = Array.from({ length: COMPARE_WINDOW_DAYS }, (_, day) =>
+    dayVolume(listedTotal, COMPARE_WINDOW_DAYS - 1 - day),
+  );
   const traces = useTraces(listQuery());
   // A picked topic with no traces loaded and an error shows the trace list, which reports it.
   const tracesFailed =
@@ -248,25 +274,51 @@ export function TopicTreemapView({
               ref={horizontal ? tracePanelRef : undefined}
               className="flex min-h-0 min-w-0 flex-1 flex-col"
             >
-              <h3 className="flex min-w-0 shrink-0 items-baseline gap-2 px-4 pt-4 pb-2">
-                <span
-                  className="min-w-0 truncate text-lg font-bold"
-                  title={openGroup?.name}
+              <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 pt-4 pb-2">
+                <h3 className="flex min-w-0 items-baseline gap-2">
+                  <span
+                    className="min-w-0 truncate text-lg font-bold"
+                    title={openGroup?.name}
+                  >
+                    {openGroup?.name ?? "All topics"}
+                  </span>
+                  <span className="text-muted-foreground relative -top-px shrink-0 font-mono text-xs whitespace-nowrap">
+                    {topicCountLabel(listedTopics.length)}
+                    <MetaDot />
+                    {listedTotal.toLocaleString()} traces
+                  </span>
+                </h3>
+                {/* Presets and the timeline in one picker: a preset places A and B, dragging makes it custom. */}
+                <Popover
+                  onOpenChange={(open) => {
+                    if (!open) compare.setHovered(null);
+                  }}
                 >
-                  {openGroup?.name ?? "All topics"}
-                </span>
-                <span className="text-muted-foreground relative -top-px shrink-0 font-mono text-xs whitespace-nowrap">
-                  {topicCountLabel(listedTopics.length)}
-                  <MetaDot />
-                  {listedTopics
-                    .reduce((sum, topic) => sum + topic.count, 0)
-                    .toLocaleString()}{" "}
-                  traces
-                </span>
-              </h3>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      className="bg-secondary text-foreground hover:bg-secondary/80 focus-visible:ring-ring ml-auto inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm px-2.5 text-sm whitespace-nowrap focus-visible:ring-2 focus-visible:outline-hidden"
+                    >
+                      Compare to {compare.label}
+                      <DropdownIndicator />
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    align="end"
+                    // Focus stays off the chart, which would mark its first day as active.
+                    onOpenAutoFocus={(event) => event.preventDefault()}
+                    className="max-w-[calc(100vw-2rem)] min-w-0 p-0"
+                  >
+                    <TopicComparePicker compare={compare} totals={dayTotals} />
+                  </PopoverContent>
+                </Popover>
+              </div>
               <TopicGroupTopicsTable
                 label={openGroup ? `Topics in ${openGroup.name}` : "All topics"}
                 topics={listedTopics}
+                changes={changes}
+                badges={badges}
+                changeTitle={compare.changeTitle}
                 groupOf={(topicId) => topicGroup(groups, topicId)}
                 showGroup={!openGroup}
                 selectedTopicId={selected?.id ?? null}

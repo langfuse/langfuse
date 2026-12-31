@@ -509,14 +509,14 @@ export const SelectGroup = meta.story({
           name: "Topics in Generation ended without output",
         }),
       ).getAllByRole("columnheader", { hidden: true }),
-    ).toHaveLength(2);
+    ).toHaveLength(3);
     await userEvent.click(second);
     await expect(second).toHaveAttribute("aria-pressed", "false");
     // Every group's topics, with a column naming each topic's group.
     const allTopics = await canvas.findByRole("table", { name: "All topics" });
     await expect(
       within(allTopics).getAllByRole("columnheader", { hidden: true }),
-    ).toHaveLength(3);
+    ).toHaveLength(4);
     await expect(within(allTopics).getAllByRole("row")).toHaveLength(26);
     await userEvent.click(first);
     await expect(first).toHaveAttribute("aria-pressed", "true");
