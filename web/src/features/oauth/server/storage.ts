@@ -1,7 +1,8 @@
 import { randomUUID } from "crypto";
 
 import { type OAuthTokenType, prisma, Prisma } from "@langfuse/shared/src/db";
-import {
+import { logger, recordIncrement } from "@langfuse/shared/src/server";
+import Provider, {
   type Adapter,
   type AdapterFactory,
   type AdapterPayload,
@@ -78,6 +79,17 @@ export const TTL_SECONDS = {
   RefreshToken: 30 * DAY,
 };
 
+/**
+ * REFRESH_TOKEN_LEEWAY_MS is how long a rotated refresh token keeps working,
+ * as Auth0's leeway does, so a client that refreshes twice at once or retries
+ * a lost response keeps its connection. Any later reuse ends the grant.
+ */
+const REFRESH_TOKEN_LEEWAY_MS = 30 * 1000;
+
+const withinLeeway = (consumedAt: Date | null) =>
+  consumedAt !== null &&
+  Date.now() - consumedAt.getTime() < REFRESH_TOKEN_LEEWAY_MS;
+
 /** ResourceScopes are scopes per API, keyed by the API's resource indicator. */
 export type ResourceScopes = Record<string, string[]>;
 
@@ -111,14 +123,27 @@ export async function createGrant(params: {
   return id;
 }
 
+/** RevocationReason is why a connection ended, recorded with it. */
+type RevocationReason = "user" | "client" | "refresh_reuse" | "code_reuse";
+
+/** providerRevocationReason is why the provider ends a grant: a reused code or refresh token at the token endpoint, or the client revoking a token. */
+function providerRevocationReason(): RevocationReason {
+  const oidc = Provider.ctx?.oidc;
+  if (oidc?.route !== "token") return "client";
+  return oidc.params?.grant_type === "authorization_code"
+    ? "code_reuse"
+    : "refresh_reuse";
+}
+
 /**
  * revokeGrant ends a connection: it is deleted with its tokens and audited
- * once, by the call that deleted it. The actor defaults to the user who
- * granted it, as when the client revokes it or reuses a token.
+ * once, with the reason, by the call that deleted it. The actor defaults to
+ * the user who granted it, as when the client revokes it or reuses a token.
  */
 async function revokeGrant(
   grantId: string,
   actor?: { userId: string } | { apiKeyId: string },
+  reason: RevocationReason = actor ? "user" : providerRevocationReason(),
 ): Promise<void> {
   const grant = await prisma.oAuthGrant.findUnique({
     where: { id: grantId },
@@ -134,13 +159,25 @@ async function revokeGrant(
   });
   if (count === 0) return;
   const { userId, orgId } = grant.organizationMembership;
+  const clientId = grant.client.clientId;
+  recordIncrement("langfuse.oauth.grant.revoked", 1, { reason });
+  if (reason === "refresh_reuse" || reason === "code_reuse") {
+    logger.warn("OAuth connection revoked for a reused credential", {
+      grantId,
+      reason,
+      clientId,
+      userId,
+      orgId,
+    });
+  }
   await auditLog({
     ...(actor ?? { userId }),
     orgId,
     resourceType: "oauthGrant",
     resourceId: grantId,
     action: "delete",
-    before: { clientId: grant.client.clientId, userId, scopes: grant.scopes },
+    before: { clientId, userId, scopes: grant.scopes },
+    after: { reason },
   });
 }
 
@@ -250,11 +287,26 @@ async function deleteToken(id: string): Promise<void> {
   });
 }
 
+/** findRefreshToken reads a refresh token back, still unused while within the leeway. */
+async function findRefreshToken(
+  id: string,
+): Promise<AdapterPayload | undefined> {
+  const token = await prisma.oAuthToken.findUnique({
+    where: { id: hashOAuthCredential(id) },
+  });
+  return credentialPayload(
+    token && withinLeeway(token.consumedAt)
+      ? { ...token, consumedAt: null }
+      : token,
+    id,
+  );
+}
+
 /**
- * consumeRefreshToken marks a refresh token used, conditionally, so that two
- * requests presenting it at once cannot both use it. Any reuse is replay,
- * which ends the grant (RFC 9700 §4.14.2). Used refresh tokens stay until they
- * expire, so a reuse is caught however late.
+ * consumeRefreshToken marks a refresh token used, conditionally, the first
+ * time. Reuse after the leeway is replay, which ends the grant
+ * (RFC 9700 §4.14.2). Used refresh tokens stay until they expire, so a reuse
+ * is caught however late.
  */
 async function consumeRefreshToken(id: string): Promise<void> {
   const tokenId = hashOAuthCredential(id);
@@ -265,9 +317,17 @@ async function consumeRefreshToken(id: string): Promise<void> {
   if (count > 0) return;
   const token = await prisma.oAuthToken.findUnique({
     where: { id: tokenId },
-    select: { grantId: true },
+    select: { grantId: true, consumedAt: true },
   });
-  if (token) await revokeGrant(token.grantId);
+  if (token && withinLeeway(token.consumedAt)) {
+    recordIncrement("langfuse.oauth.refresh_token.reused_within_leeway");
+    logger.info("OAuth refresh token reused within the leeway", {
+      grantId: token.grantId,
+      consumedAt: token.consumedAt,
+    });
+    return;
+  }
+  if (token) await revokeGrant(token.grantId, undefined, "refresh_reuse");
   throw new errors.InvalidGrant("RefreshToken was already used");
 }
 
@@ -290,7 +350,7 @@ const refreshTokens: Adapter = {
       data: { lastUsedAt: new Date() },
     });
   },
-  find: findToken,
+  find: findRefreshToken,
   consume: consumeRefreshToken,
   destroy: deleteToken,
   revokeByGrantId: (grantId) => revokeGrant(grantId),
@@ -315,7 +375,7 @@ async function consumeCode(id: string): Promise<void> {
     where: { kind_id: key },
     select: { payload: true },
   });
-  if (code) await revokeGrant(grantIdOf(code.payload));
+  if (code) await revokeGrant(grantIdOf(code.payload), undefined, "code_reuse");
   throw new errors.InvalidGrant("AuthorizationCode was already used");
 }
 

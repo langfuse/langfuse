@@ -29,9 +29,14 @@ import { handleMcpRequest } from "@/src/features/mcp/server/transport";
 import { readSelectedToolsets } from "@/src/features/mcp/server/toolsets";
 import { validateMcpRequestSecurity } from "@/src/features/mcp/server/security";
 import { formatErrorForUser } from "@/src/features/mcp/core/error-formatting";
+import { mcpAuthMethod } from "@/src/features/mcp/core/run-mcp-tool";
 import { type ServerContext } from "@/src/features/mcp/types";
 import { getAuditRequestContext } from "@/src/features/audit-logs/server/getAuditRequestContext";
-import { addUserToSpan, logger } from "@langfuse/shared/src/server";
+import {
+  addUserToSpan,
+  getCurrentSpan,
+  logger,
+} from "@langfuse/shared/src/server";
 import { RateLimitService } from "@/src/features/public-api/server/RateLimitService";
 import {
   BaseError,
@@ -109,12 +114,17 @@ export default async function handler(
     const org = requireOrganization(ctx, orgId);
 
     addUserToSpan({
+      userId: credential.userId,
       apiKeyId: credential.apiKeyId,
       publicKey: credential.publicKey,
       projectId,
       orgId,
       plan: org.plan,
     });
+    getCurrentSpan()?.setAttribute(
+      "mcp.auth.method",
+      mcpAuthMethod(ctx.principal),
+    );
 
     // Check if ingestion is suspended due to usage limits
     if (org.isIngestionSuspended) {

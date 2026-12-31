@@ -4,6 +4,7 @@ import {
   addSecureOutboundConnectionValidation,
   isIPAddress,
   logger,
+  recordIncrement,
   type RequestInitWithDispatcher,
   validateOutboundResolvedIp,
 } from "@langfuse/shared/src/server";
@@ -246,6 +247,14 @@ function serverMetadata(discovery: Record<string, unknown>) {
   };
 }
 
+/** GRANT_TYPES are the grant types the token endpoint serves; metrics tag any other requested value as "other". */
+const GRANT_TYPES = new Set(["authorization_code", "refresh_token"]);
+
+const grantTypeTag = (grantType: unknown) =>
+  typeof grantType === "string" && GRANT_TYPES.has(grantType)
+    ? grantType
+    : "other";
+
 function createOAuthServer() {
   const provider = new Provider(getIssuer(), {
     ...configuration,
@@ -264,18 +273,34 @@ function createOAuthServer() {
   });
   // An unknown client has no ctx.oidc.client, so its ID comes from the request.
   provider.on("authorization.error", (ctx, error) => {
-    logger.warn("OAuth sign-in refused", {
+    logger.info("OAuth sign-in refused", {
       clientId: ctx.oidc.params?.client_id,
+      userId: ctx.oidc.session?.accountId,
       error: error.error,
       description: error.error_description,
       detail: error.error_detail,
     });
   });
+  provider.on("grant.success", (ctx) => {
+    recordIncrement("langfuse.oauth.token", 1, {
+      grant_type: grantTypeTag(ctx.oidc.params?.grant_type),
+      outcome: "success",
+    });
+  });
   // Refused code exchanges and refreshes, replays included, leave a trace.
   provider.on("grant.error", (ctx, error) => {
-    logger.warn("OAuth grant refused", {
-      clientId: ctx.oidc.client?.clientId,
+    recordIncrement("langfuse.oauth.token", 1, {
+      grant_type: grantTypeTag(ctx.oidc.params?.grant_type),
+      outcome: "error",
       error: error.error,
+    });
+    logger.info("OAuth grant refused", {
+      clientId: ctx.oidc.client?.clientId ?? ctx.oidc.params?.client_id,
+      grantType: ctx.oidc.params?.grant_type,
+      grantId: ctx.oidc.entities.Grant?.jti,
+      userId: ctx.oidc.entities.Account?.accountId,
+      error: error.error,
+      description: error.error_description,
       detail: error.error_detail,
     });
   });
