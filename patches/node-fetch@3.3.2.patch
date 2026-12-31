@@ -1,16 +1,8 @@
 diff --git a/src/index.js b/src/index.js
-index 7c4aee87b68f7b3613ce7dad4a570c17ec3630b9..825afd21823be8666e10e6c1181888320226a836 100644
+index 7c4aee87b68f7b3613ce7dad4a570c17ec3630b9..245ca896a9ac9818c0c5fedad3a4a76c19efb54e 100644
 --- a/src/index.js
 +++ b/src/index.js
-@@ -22,7 +22,6 @@ import {FetchError} from './errors/fetch-error.js';
- import {AbortError} from './errors/abort-error.js';
- import {isRedirect} from './utils/is-redirect.js';
- import {FormData} from 'formdata-polyfill/esm.min.js';
--import {isDomainOrSubdomain, isSameProtocol} from './utils/is.js';
- import {parseReferrerPolicyFromHeader} from './utils/referrer.js';
- import {
- 	Blob,
-@@ -153,7 +152,7 @@ export default async function fetch(url, options_) {
+@@ -153,7 +153,7 @@ export default async function fetch(url, options_) {
  					// do not throw when options.redirect == manual
  					// let the user extract the errorneous redirect URL
  					if (request.redirect !== 'manual') {
@@ -19,24 +11,7 @@ index 7c4aee87b68f7b3613ce7dad4a570c17ec3630b9..825afd21823be8666e10e6c118188832
  						finalize();
  						return;
  					}
-@@ -197,23 +196,14 @@ export default async function fetch(url, options_) {
- 							referrerPolicy: request.referrerPolicy
- 						};
- 
--						// when forwarding sensitive headers like "Authorization",
--						// "WWW-Authenticate", and "Cookie" to untrusted targets,
--						// headers will be ignored when following a redirect to a domain
--						// that is not a subdomain match or exact match of the initial domain.
--						// For example, a redirect from "foo.com" to either "foo.com" or "sub.foo.com"
--						// will forward the sensitive headers, but a redirect to "bar.com" will not.
--						// headers will also be ignored when following a redirect to a domain using
--						// a different protocol. For example, a redirect from "https://foo.com" to "http://foo.com"
--						// will not forward the sensitive headers
--						if (!isDomainOrSubdomain(request.url, locationURL) || !isSameProtocol(request.url, locationURL)) {
-+						if (parsedURL.origin !== locationURL.origin) {
- 							for (const name of ['authorization', 'www-authenticate', 'cookie', 'cookie2']) {
- 								requestOptions.headers.delete(name);
- 							}
+@@ -213,7 +213,7 @@ export default async function fetch(url, options_) {
  						}
  
  						// HTTP-redirect fetch step 9
@@ -45,7 +20,7 @@ index 7c4aee87b68f7b3613ce7dad4a570c17ec3630b9..825afd21823be8666e10e6c118188832
  							reject(new FetchError('Cannot follow redirect with body being a readable stream', 'unsupported-redirect'));
  							finalize();
  							return;
-@@ -233,7 +223,12 @@ export default async function fetch(url, options_) {
+@@ -233,7 +233,12 @@ export default async function fetch(url, options_) {
  						}
  
  						// HTTP-redirect fetch step 15
@@ -59,3 +34,18 @@ index 7c4aee87b68f7b3613ce7dad4a570c17ec3630b9..825afd21823be8666e10e6c118188832
  						finalize();
  						return;
  					}
+diff --git a/src/utils/is.js b/src/utils/is.js
+index f9e467e45fe7f214725f49f2bed3f137ddc06e20..c7cfbf44df0c5fb66a9a888801f7f75a3bed158a 100644
+--- a/src/utils/is.js
++++ b/src/utils/is.js
+@@ -66,8 +66,8 @@ export const isAbortSignal = object => {
+  * @param {string|URL} destination
+  */
+ export const isDomainOrSubdomain = (destination, original) => {
+-	const orig = new URL(original).hostname;
+-	const dest = new URL(destination).hostname;
++	const orig = new URL(original).host;
++	const dest = new URL(destination).host;
+ 
+ 	return orig === dest || orig.endsWith(`.${dest}`);
+ };
