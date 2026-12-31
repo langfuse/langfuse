@@ -84,10 +84,12 @@ export function truncateOversizedRecord<
     typeof record.metadata === "object"
   ) {
     const metadata = record.metadata;
-    const truncatedMetadata: Record<string, string> = {};
+    // Object.fromEntries defines keys like "__proto__" as own properties;
+    // plain assignment would invoke the prototype setter and drop them.
+    const truncatedEntries: [string, string][] = [];
     for (const [key, value] of Object.entries(metadata)) {
       if (value && value.length > maxFieldSize) {
-        truncatedMetadata[key] = truncateField(value) || "";
+        truncatedEntries.push([key, truncateField(value) || ""]);
         logger.info(
           `Truncated oversized metadata for record ${recordIdentity(record).id} of type ${tableName} and key ${key}`,
           {
@@ -95,10 +97,10 @@ export function truncateOversizedRecord<
           },
         );
       } else {
-        truncatedMetadata[key] = value;
+        truncatedEntries.push([key, value]);
       }
     }
-    record.metadata = truncatedMetadata;
+    record.metadata = Object.fromEntries(truncatedEntries);
   }
 
   return record;
