@@ -80,6 +80,9 @@ function outline(items: ConversationDisplayItem[]) {
     if (item.type === "widget") {
       return `widget ${item.key}`;
     }
+    if (item.type === "cancelledTools") {
+      return `cancelled ${item.message.id}`;
+    }
     return `questionnaire ${item.key}`;
   });
 }
@@ -269,6 +272,33 @@ describe("buildConversationDisplayItems", () => {
       followsUser: true,
       isInProgress: true,
     });
+  });
+
+  it("shows a replaced action after the text that proposed it", () => {
+    const cancelledTool = {
+      ...searchTool,
+      name: "langfuse_createDashboard",
+      status: "cancelled" as const,
+    };
+    const items = buildConversationDisplayItems(
+      [
+        userMessage,
+        toolGroupMessage("search", [searchTool]),
+        introMessage,
+        toolGroupMessage("replaced", [cancelledTool]),
+        { ...userMessage, id: "user-2" },
+      ],
+      true,
+    );
+
+    expect(outline(items)).toEqual([
+      "user user-1",
+      "activity activity-user-1 [search]",
+      "answer assistant-intro",
+      "cancelled replaced-cancelled",
+      "user user-2",
+      "activity activity-user-2 []",
+    ]);
   });
 
   it("deduplicates report links per turn and places them between activity and answer", () => {

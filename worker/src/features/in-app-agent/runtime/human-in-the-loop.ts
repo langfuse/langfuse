@@ -1,8 +1,10 @@
-import { EventType } from "@ag-ui/core";
-import { IN_APP_AGENT_TOOL_REJECTION_ERROR_CODE } from "@langfuse/shared/in-app-agent";
 import {
+  buildInAppAgentApprovalToolCallEvents,
+  buildInAppAgentApprovalToolCallMessages,
+  getInAppAgentApprovalToolResultMessageId,
+  IN_APP_AGENT_TOOL_REJECTION_ERROR_CODE,
+  serializeInAppAgentToolValue,
   type AgUiEvent,
-  type AgUiMessage,
   type InAppAgentToolApprovalRequest,
   type InAppAgentToolInputs,
   type InAppAgentToolWithInputs,
@@ -55,28 +57,22 @@ export async function createManualToolApprovalRunInput(params: {
   const { approved, approvalRequest, toolInputs } =
     forwardedProps.command.resume;
   if (!approved) {
-    const assistantMessage =
-      createManualToolCallAssistantMessage(approvalRequest);
-    const toolResultContent = createToolRejectionResultContent(approvalRequest);
-    const toolMessage: AgUiMessage = {
-      id: createManualToolResultMessageId(approvalRequest),
-      role: "tool",
-      content: toolResultContent,
-      toolCallId: approvalRequest.toolCallId,
-      error: MANUAL_TOOL_APPROVAL_REJECTION_ERROR,
+    const rejectedToolCall = {
+      approvalRequest,
+      toolResultContent: createToolRejectionResultContent(approvalRequest),
+      toolError: MANUAL_TOOL_APPROVAL_REJECTION_ERROR,
     };
 
     return {
       input: {
         ...params.input,
-        messages: [...params.input.messages, assistantMessage, toolMessage],
+        messages: [
+          ...params.input.messages,
+          ...buildInAppAgentApprovalToolCallMessages(rejectedToolCall),
+        ],
         forwardedProps: {},
       },
-      syntheticEvents: createManualToolApprovalEvents({
-        approvalRequest,
-        toolResultContent,
-        toolError: MANUAL_TOOL_APPROVAL_REJECTION_ERROR,
-      }),
+      syntheticEvents: buildInAppAgentApprovalToolCallEvents(rejectedToolCall),
       toolCallApproval: {
         toolCallId: approvalRequest.toolCallId,
         status: "rejected",
@@ -91,8 +87,6 @@ export async function createManualToolApprovalRunInput(params: {
       executeToolCall: params.executeToolCall,
     });
   await params.onApprovedToolCallExecuted?.();
-  const assistantMessage =
-    createManualToolCallAssistantMessage(approvalRequest);
   // A successful tool call needs no guidance: the assistant tool call plus its
   // tool result already carry the outcome. A failed one's result tells the
   // model how to proceed, and is persisted as sent because later runs replay
@@ -102,15 +96,8 @@ export async function createManualToolApprovalRunInput(params: {
     : toAgUiToolResultContent(modelToolResult);
   const toolResultContent = toolError
     ? modelToolResultContent
-    : serializeToolResultContent(toolResult);
-  const toolMessage: AgUiMessage = {
-    id: createManualToolResultMessageId(approvalRequest),
-    role: "tool",
-    content: modelToolResultContent,
-    toolCallId: approvalRequest.toolCallId,
-    ...(toolError ? { error: toolError } : {}),
-  };
-  const syntheticEvents = createManualToolApprovalEvents({
+    : serializeInAppAgentToolValue(toolResult);
+  const syntheticEvents = buildInAppAgentApprovalToolCallEvents({
     approvalRequest,
     toolResultContent,
     toolError,
@@ -119,7 +106,14 @@ export async function createManualToolApprovalRunInput(params: {
   return {
     input: {
       ...params.input,
-      messages: [...params.input.messages, assistantMessage, toolMessage],
+      messages: [
+        ...params.input.messages,
+        ...buildInAppAgentApprovalToolCallMessages({
+          approvalRequest,
+          toolResultContent: modelToolResultContent,
+          toolError,
+        }),
+      ],
       forwardedProps: {},
     },
     syntheticEvents,
@@ -195,73 +189,17 @@ function getResumeForwardedProps(
   return forwardedProps;
 }
 
-function createManualToolCallAssistantMessage(
-  approvalRequest: InAppAgentToolApprovalRequest,
-): AgUiMessage {
-  return {
-    id: createManualToolCallParentMessageId(approvalRequest),
-    role: "assistant",
-    content: "",
-    toolCalls: [
-      {
-        id: approvalRequest.toolCallId,
-        type: "function",
-        function: {
-          name: approvalRequest.toolName,
-          arguments: serializeToolCallArgs(approvalRequest.args),
-        },
-      },
-    ],
-    runId: approvalRequest.runId,
-  };
-}
-
 function createToolExecutionErrorResultContent(
   approvalRequest: InAppAgentToolApprovalRequest,
   toolError: string,
 ) {
   return [
     `The approved tool call ${approvalRequest.toolName} failed during execution.`,
-    `Rejected arguments: ${serializeToolCallArgs(approvalRequest.args)}`,
+    `Rejected arguments: ${serializeInAppAgentToolValue(approvalRequest.args ?? {})}`,
     `Tool error: ${toolError}`,
     "Do not call the same tool again with identical arguments.",
     "Correct the arguments based on the tool error and retry only if a valid correction is clear. If you cannot infer a valid correction, ask the user for clarification or explain why the action could not be completed.",
   ].join("\n");
-}
-
-function createManualToolApprovalEvents(params: {
-  approvalRequest: InAppAgentToolApprovalRequest;
-  toolResultContent: string;
-  toolError?: string;
-}): AgUiEvent[] {
-  const { approvalRequest } = params;
-  const args = serializeToolCallArgs(approvalRequest.args);
-
-  return [
-    {
-      type: EventType.TOOL_CALL_START,
-      parentMessageId: createManualToolCallParentMessageId(approvalRequest),
-      toolCallId: approvalRequest.toolCallId,
-      toolCallName: approvalRequest.toolName,
-    },
-    {
-      type: EventType.TOOL_CALL_ARGS,
-      toolCallId: approvalRequest.toolCallId,
-      delta: args,
-    },
-    {
-      type: EventType.TOOL_CALL_END,
-      toolCallId: approvalRequest.toolCallId,
-    },
-    {
-      type: EventType.TOOL_CALL_RESULT,
-      messageId: createManualToolResultMessageId(approvalRequest),
-      toolCallId: approvalRequest.toolCallId,
-      content: params.toolResultContent,
-      role: "tool",
-      ...(params.toolError ? { error: params.toolError } : {}),
-    },
-  ];
 }
 
 function formatToolExecutionError(error: unknown) {
@@ -276,18 +214,6 @@ function formatToolExecutionError(error: unknown) {
   return "Tool execution failed.";
 }
 
-function createManualToolCallParentMessageId(
-  approvalRequest: InAppAgentToolApprovalRequest,
-) {
-  return `${approvalRequest.toolCallId}-approval-tool-call`;
-}
-
-function createManualToolResultMessageId(
-  approvalRequest: Pick<InAppAgentToolApprovalRequest, "toolCallId">,
-) {
-  return `${approvalRequest.toolCallId}-approval-tool-result`;
-}
-
 /**
  * Tool calls whose result an approval decision fed to the model as text:
  * earlier ones replayed in the input, plus the one this run resumes.
@@ -299,7 +225,7 @@ export function getApprovalDecisionToolCallIds(
   for (const message of input.messages) {
     if (
       message.role === "tool" &&
-      message.id === createManualToolResultMessageId(message)
+      message.id === getInAppAgentApprovalToolResultMessageId(message)
     ) {
       toolCallIds.add(message.toolCallId);
     }
@@ -308,20 +234,4 @@ export function getApprovalDecisionToolCallIds(
     getResumeForwardedProps(input)?.command.resume.approvalRequest.toolCallId;
   if (resumedToolCallId) toolCallIds.add(resumedToolCallId);
   return toolCallIds;
-}
-
-function serializeToolCallArgs(args: unknown) {
-  return serializeToolResultContent(args ?? {});
-}
-
-function serializeToolResultContent(value: unknown) {
-  if (typeof value === "string") {
-    return value;
-  }
-
-  try {
-    return JSON.stringify(value ?? null);
-  } catch {
-    return String(value);
-  }
 }

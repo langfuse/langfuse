@@ -859,6 +859,11 @@ function ToolCallDisclosure({
         >
           {toolName}
         </span>
+        {status === "cancelled" ? (
+          <span className="text-muted-foreground shrink-0 text-xs">
+            Cancelled
+          </span>
+        ) : null}
       </summary>
       <div
         className={cn(
@@ -884,6 +889,10 @@ function StepIcon({ status }: { status: InAppAgentToolCallContent["status"] }) {
 
   if (status === "failed") {
     return <CircleX size="sm" color="destructive" aria-hidden />;
+  }
+
+  if (status === "cancelled") {
+    return <Ban size="sm" color="muted" aria-hidden />;
   }
 
   return <Ban size="sm" __rawClassName="text-dark-yellow" aria-hidden />;

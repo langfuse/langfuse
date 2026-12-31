@@ -664,6 +664,33 @@ describe("in-app agent background runs", () => {
       InAppAgentRunErrorCode.APPROVAL_SUPERSEDED,
     );
     expect(runId).not.toBe(parkedRunId);
+
+    // The cancelled tool call is recorded with its result, ahead of the
+    // message that replaced it. The next model call replays the same events.
+    const { messages } = await caller.getConversation({
+      projectId,
+      conversationId: conversation.id,
+    });
+    expect(messages).toMatchObject([
+      { role: "assistant", toolCalls: [{ id: "tool-call-1" }] },
+      {
+        role: "tool",
+        toolCallId: "tool-call-1",
+        content: expect.stringContaining("the action was not completed"),
+        error: expect.stringContaining("superseded"),
+      },
+      { role: "user", content: "never mind, do this instead" },
+    ]);
+
+    await expect(
+      caller.decideToolApproval({
+        projectId,
+        conversationId: conversation.id,
+        runId: parkedRunId,
+        toolCallId: "tool-call-1",
+        approved: true,
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
   });
 
   it("grants a tool for the conversation only when the scope asks for it", async () => {
@@ -1264,7 +1291,7 @@ describe("in-app agent background runs", () => {
       message: "never mind",
     });
 
-    // Supersede also writes no decision event; the interrupt event is still
+    // Supersede writes no decision event and the interrupt event is still
     // there, so only the parent's status can retire the card.
     const afterSupersede = await caller.getConversation({
       projectId,

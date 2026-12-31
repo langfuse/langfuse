@@ -300,6 +300,18 @@ export function InAppAgentConversationMessages({
           );
         }
 
+        if (item.type === "cancelledTools") {
+          return (
+            <li key={item.message.id} className="w-full">
+              <InAppAgentMessage
+                role={item.message.role}
+                content={item.message.content}
+                isCompact={!isExpanded}
+              />
+            </li>
+          );
+        }
+
         const message = item.message;
         const feedbackRunId =
           message.content.type === "text" && item.isFinalAnswer

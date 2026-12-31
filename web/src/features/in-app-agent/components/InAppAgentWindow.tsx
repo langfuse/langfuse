@@ -212,6 +212,20 @@ const subscribeToPlatform = () => () => undefined;
 const getIsMac = () => navigator.userAgent.includes("Mac");
 const getServerIsMac = () => false;
 
+/** What the field shows: the typed text, until a newer draft arrives. */
+function getComposerInput(
+  typed: { draftId: number | null; text: string },
+  draft: InAppAgentComposerDraft | null,
+): string {
+  if (!draft || draft.id === typed.draftId) {
+    return typed.text;
+  }
+
+  return draft.keepsTypedText && typed.text.trim()
+    ? `${draft.text}\n\n${typed.text}`
+    : draft.text;
+}
+
 /** The previewed starter prompt stands in for the placeholder. */
 function getComposerPlaceholder({
   hasPromptPreview,
@@ -454,6 +468,8 @@ export type InAppAgentWindowProps = {
   /** The run has stopped on a tool approval, so the open turn is parked on the
    * user rather than working. */
   isAwaitingApproval?: boolean;
+  /** Sending a message now cancels the waiting approval and starts a new turn. */
+  canReplaceApproval?: boolean;
   /** Full page rather than docked: the conversation sits in a centered
    * reading column and the main header actions carry their labels. */
   isExpanded: boolean;
@@ -576,6 +592,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     isAssistantTurnInProgress,
     isRunUnsettled = isAssistantTurnInProgress,
     isAwaitingApproval = false,
+    canReplaceApproval = false,
     isConversationInteractionDisabled,
     isLoadingMoreConversations,
     isSelectedConversationHydrating,
@@ -610,6 +627,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     titleActions,
   } = props;
   const pageTagId = useId();
+  const replaceApprovalHintId = useId();
   const capture = usePostHogClientCapture();
   // A phone renders the assistant full-screen (see InAppAgentDockLayout), so
   // it never auto-focuses — that springs the keyboard over the conversation.
@@ -622,7 +640,9 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
   const isRateLimited = isInAppAgentRateLimited(error);
   const isComposerDisabled = isConversationInteractionDisabled;
   const isSubmitDisabled =
-    isComposerDisabled || isRateLimited || isAssistantTurnInProgress;
+    isComposerDisabled ||
+    isRateLimited ||
+    (isAssistantTurnInProgress && !canReplaceApproval);
   // While a turn runs, ⌘/Ctrl+Enter lines a message up behind it; plain Enter
   // stays blocked.
   const canQueue =
@@ -648,16 +668,10 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     draftId: composerDraft?.id ?? null,
     text: composerDraft?.text ?? "",
   }));
-  const input =
-    composerDraft && composerDraft.id !== draftState.draftId
-      ? composerDraft.text
-      : draftState.text;
+  const input = getComposerInput(draftState, composerDraft);
   const setInput = (nextValue: string | ((current: string) => string)) => {
     setDraftState((current) => {
-      const base =
-        composerDraft && composerDraft.id !== current.draftId
-          ? composerDraft.text
-          : current.text;
+      const base = getComposerInput(current, composerDraft);
       return {
         draftId: composerDraft?.id ?? null,
         text: typeof nextValue === "function" ? nextValue(base) : nextValue,
@@ -1266,12 +1280,31 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                 }}
                 disabled={isComposerDisabled}
                 aria-label="Message Halo"
-                aria-describedby={pageContext.tag ? pageTagId : undefined}
+                aria-describedby={
+                  [
+                    canReplaceApproval && replaceApprovalHintId,
+                    pageContext.tag && pageTagId,
+                  ]
+                    .filter(Boolean)
+                    .join(" ") || undefined
+                }
                 placeholder={placeholder}
                 rows={2}
                 className="placeholder:text-foreground-tertiary block max-h-40 w-full resize-none overflow-y-auto border-0 bg-transparent p-0 text-base leading-normal shadow-none ring-0 outline-none focus:ring-0 disabled:cursor-not-allowed disabled:opacity-60"
               />
             </div>
+            {canReplaceApproval ? (
+              <p
+                id={replaceApprovalHintId}
+                className="text-muted-foreground text-xs"
+              >
+                {pendingToolCalls.some(
+                  (tool) => tool.name === IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
+                )
+                  ? "Sending a message cancels the waiting questions."
+                  : "Sending a message cancels the waiting action."}
+              </p>
+            ) : null}
             <div
               className={cn(
                 "flex w-full items-center gap-2",
@@ -1312,13 +1345,14 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                       executionStop?.onStop();
                     }}
                   />
-                ) : (
+                ) : null}
+                {!canStopRun || canReplaceApproval ? (
                   <InAppAgentAskButton
                     key="ask"
                     type="submit"
                     disabled={isSubmitDisabled || !input.trim()}
                   />
-                )}
+                ) : null}
               </div>
             </div>
           </form>

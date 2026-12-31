@@ -318,6 +318,11 @@ describe("getDrawerMessages", () => {
               type: "function",
               function: { name: "legacy-denied-tool", arguments: "{}" },
             },
+            {
+              id: "tool-call-replaced",
+              type: "function",
+              function: { name: "replaced-tool", arguments: "{}" },
+            },
           ],
         },
         {
@@ -350,6 +355,17 @@ describe("getDrawerMessages", () => {
           content: rejectionMessage,
           error: rejectionMessage,
         },
+        {
+          id: "result-replaced",
+          role: "tool",
+          toolCallId: "tool-call-replaced",
+          content: "Cancelled.",
+          error: JSON.stringify({
+            code: "tool_call_rejected",
+            reason: "superseded",
+            message: "Cancelled by a new message.",
+          }),
+        },
       ] satisfies AgUiMessage[],
     });
 
@@ -374,6 +390,11 @@ describe("getDrawerMessages", () => {
               name: "legacy-denied-tool",
               status: "denied",
               error: rejectionMessage,
+            },
+            {
+              name: "replaced-tool",
+              status: "cancelled",
+              error: "Cancelled by a new message.",
             },
           ],
         },
