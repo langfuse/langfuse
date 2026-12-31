@@ -800,3 +800,81 @@ export const aiSdkResultTextFixtures: NormalizedIOFixture[] = [
     },
   },
 ];
+
+// AI SDK v4 named the media type `mimeType`; v5 renamed it to `mediaType`.
+export const aiSdkLegacyMimeTypeFixtures: NormalizedIOFixture[] = [
+  {
+    name: "keeps the media type a v4 file part declares as mimeType",
+    spanIO: {
+      input: {
+        role: "user",
+        content: [
+          { type: "file", mimeType: "application/pdf", data: "JVBERi0xLjQK" },
+        ],
+      },
+      output: {
+        role: "assistant",
+        content: [{ type: "text", text: "A PDF." }],
+      },
+      metadata: undefined,
+    },
+    expected: {
+      messages: [
+        {
+          source: "input",
+          role: "user",
+          parts: [
+            {
+              type: "file",
+              mediaType: "application/pdf",
+              content: { kind: "base64", data: "JVBERi0xLjQK" },
+            },
+          ],
+        },
+        {
+          source: "output",
+          role: "assistant",
+          parts: [{ type: "text", text: "A PDF." }],
+        },
+      ],
+      toolDefinitions: [],
+    },
+  },
+  {
+    name: "keeps the media type a v4 image part declares as mimeType",
+    spanIO: {
+      input: {
+        role: "user",
+        content: [
+          { type: "image", image: "iVBORw0KGgo=", mimeType: "image/png" },
+        ],
+      },
+      output: {
+        role: "assistant",
+        content: [{ type: "text", text: "A PNG." }],
+      },
+      metadata: undefined,
+    },
+    expected: {
+      messages: [
+        {
+          source: "input",
+          role: "user",
+          parts: [
+            {
+              type: "file",
+              mediaType: "image/png",
+              content: { kind: "base64", data: "iVBORw0KGgo=" },
+            },
+          ],
+        },
+        {
+          source: "output",
+          role: "assistant",
+          parts: [{ type: "text", text: "A PNG." }],
+        },
+      ],
+      toolDefinitions: [],
+    },
+  },
+];

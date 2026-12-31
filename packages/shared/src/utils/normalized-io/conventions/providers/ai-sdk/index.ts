@@ -103,7 +103,7 @@ const normalizeAiSdkImage: PartHandler = (value) => {
   // the Anthropic dialect and fall through.
   if (asRecord(value.source)) return unmatched;
   const part = aiSdkFilePart(value.image ?? value.data, {
-    mediaType: optionalString(value.mediaType),
+    mediaType: optionalString(value.mediaType ?? value.mimeType),
     fallbackMediaType: "image/*",
   });
   return part ? claimed(part) : unmatched;
@@ -115,7 +115,7 @@ const normalizeAiSdkFile: PartHandler = (value) => {
   // through.
   if (asRecord(value.file)) return unmatched;
   const part = aiSdkFilePart(value.data ?? value.url, {
-    mediaType: optionalString(value.mediaType),
+    mediaType: optionalString(value.mediaType ?? value.mimeType),
     filename: optionalString(value.filename),
   });
   return part ? claimed(part) : unmatched;
