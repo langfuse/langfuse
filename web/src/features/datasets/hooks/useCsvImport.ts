@@ -95,6 +95,7 @@ export function useCsvImport(options: UseCsvImportOptions) {
     }
 
     setValidationErrors([]);
+    setProgress({ totalItems: 0, processedItems: 0, status: "processing" });
 
     let processedCount = 0;
     let headerMap: Map<string, number>;

@@ -126,6 +126,7 @@ export function PreviewCsvImport({
     expectedOutput: mapping.expectedOutput,
     metadata: mapping.metadata,
   });
+  const { status, processedItems, totalItems } = csvImport.progress;
 
   // Wrapping checkbox (only shown in freeform mode)
   const [wrapSingleColumn, setWrapSingleColumn] = useState(false);
@@ -258,25 +259,16 @@ export function PreviewCsvImport({
           Cancel
         </Button>
         <Button
-          disabled={
-            mapping.isEmpty() || csvImport.progress.status === "processing"
-          }
-          loading={csvImport.progress.status === "processing"}
+          disabled={mapping.isEmpty()}
+          loading={status === "processing"}
+          loadingText="Importing..."
           onClick={handleImport}
         >
-          {csvImport.progress.status === "processing"
-            ? "Importing..."
-            : "Import"}
+          Import
         </Button>
-        {csvImport.progress.status === "processing" && (
+        {status === "processing" && totalItems > 0 && (
           <div className="mt-2">
-            <Progress
-              value={
-                (csvImport.progress.processedItems /
-                  csvImport.progress.totalItems) *
-                100
-              }
-            />
+            <Progress value={(processedItems / totalItems) * 100} />
           </div>
         )}
       </DialogFooter>
