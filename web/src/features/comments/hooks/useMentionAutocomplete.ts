@@ -21,6 +21,7 @@ export function useMentionAutocomplete({
 
   function closeDropdown() {
     setMentionStartPos(null);
+    setSelectedIndex(0);
     userSearch.setSearchQuery("");
     onOpenChange?.(false);
   }
