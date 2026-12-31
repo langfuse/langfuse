@@ -12,6 +12,8 @@ and prevent `sudo`-based user switching at runtime.
 
 - The HTTP sandbox server runs as `sandbox-server`.
 - Tool operations (`read`, `write`, `edit`, `bash`) also run as `sandbox-server`.
+- The server starts with an empty environment except for `HOME` and `PATH`, because agent commands can read it. Variables set on the container or MicroVM are not available at runtime.
+- `read`, `write` and `edit` reject paths that leave `/workspace`, including through symlinks. `bash` is not restricted to `/workspace`.
 - `/workspace/tool_calls` is recreated from prior tool outputs before each tool invocation, so any modifications made during one tool call are discarded before the next one. A file's optional `mtimeMs` becomes its mtime, so `ls -t` lists results in call order.
 
 ## Endpoints:

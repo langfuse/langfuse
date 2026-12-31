@@ -9,6 +9,7 @@ import { IN_APP_AGENT_SANDBOX_COMMANDS } from "../../shared/src/in-app-agent/ser
 
 const IMAGE_TAG = "langfuse-in-app-agent-sandbox:e2e";
 const MICROVM_HOOKS_ROOT = "/aws/lambda-microvms/runtime/v1";
+const CONTAINER_ENV_NAME = "SANDBOX_TEST_CONTAINER_ENV";
 const HEALTH_TIMEOUT_MS = 30_000;
 const CONTAINER_LOG_TIMEOUT_MS = 5_000;
 
@@ -25,6 +26,7 @@ describe("sandbox runtime docker container", () => {
   beforeEach(async () => {
     container = await docker.createContainer({
       Image: IMAGE_TAG,
+      Env: [`${CONTAINER_ENV_NAME}=present`],
       name: `langfuse-in-app-agent-sandbox-e2e-${randomUUID().slice(0, 8)}`,
       ExposedPorts: { "5000/tcp": {} },
       HostConfig: {
@@ -123,6 +125,24 @@ describe("sandbox runtime docker container", () => {
           exitCode: 0,
         }),
       });
+
+      const environment = await requestJson(baseUrl, "/sandbox", {
+        method: "POST",
+        body: JSON.stringify({
+          operation: "bash",
+          command: "env; tr '\\0' '\\n' < /proc/1/environ; echo ~",
+        }),
+      });
+      expect(environment.body).toEqual({
+        result: expect.objectContaining({
+          stdout: expect.stringMatching(/\n\/home\/sandbox-server\n$/),
+          stderr: "",
+          exitCode: 0,
+        }),
+      });
+      expect(JSON.stringify(environment.body)).not.toContain(
+        CONTAINER_ENV_NAME,
+      );
 
       const gnuTools = await requestJson(baseUrl, "/sandbox", {
         method: "POST",

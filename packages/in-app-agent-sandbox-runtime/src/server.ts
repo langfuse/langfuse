@@ -21,6 +21,7 @@ import {
   summarizeOperation,
   summarizeReadResult,
 } from "./logging.js";
+import { resolveWorkspacePath } from "./workspacePath.js";
 
 const SERVER_PORT = 5000;
 const WORKSPACE_ROOT = "/workspace";
@@ -100,7 +101,7 @@ async function syncToolCallFiles(toolCallFiles: unknown, requestId: string) {
   });
 
   for (const file of files) {
-    const filePath = resolveSandboxPath(file.path);
+    const filePath = await resolveSandboxPath(file.path);
     await mkdir(path.dirname(filePath), { recursive: true });
     await writeFile(filePath, file.content, "utf8");
     if (file.mtimeMs !== undefined) {
@@ -184,7 +185,7 @@ async function routeRequest(request: IncomingMessage, requestId: string) {
 }
 
 async function readOperation(body: ReadSandboxOperation, requestId: string) {
-  const filePath = resolveSandboxPath(body.path);
+  const filePath = await resolveSandboxPath(body.path);
   let content: string | null;
 
   try {
@@ -207,7 +208,7 @@ async function readOperation(body: ReadSandboxOperation, requestId: string) {
 }
 
 async function writeOperation(body: WriteSandboxOperation, requestId: string) {
-  const filePath = resolveSandboxPath(body.path);
+  const filePath = await resolveSandboxPath(body.path);
   await mkdir(path.dirname(filePath), { recursive: true });
   await writeFile(filePath, body.content, "utf8");
 
@@ -224,7 +225,7 @@ async function writeOperation(body: WriteSandboxOperation, requestId: string) {
 }
 
 async function editOperation(body: EditSandboxOperation, requestId: string) {
-  const filePath = resolveSandboxPath(body.path);
+  const filePath = await resolveSandboxPath(body.path);
   let current = "";
 
   try {
@@ -475,19 +476,7 @@ function logSandboxServer(event: string, details?: Record<string, unknown>) {
 }
 
 function resolveSandboxPath(requestPath: string) {
-  const candidate = path.isAbsolute(requestPath)
-    ? requestPath
-    : path.join(WORKSPACE_ROOT, requestPath);
-  const normalized = path.resolve(candidate);
-
-  if (
-    normalized === WORKSPACE_ROOT ||
-    normalized.startsWith(`${WORKSPACE_ROOT}${path.sep}`)
-  ) {
-    return normalized;
-  }
-
-  throw new Error(`Sandbox path escapes workspace: ${requestPath}`);
+  return resolveWorkspacePath(WORKSPACE_ROOT, requestPath);
 }
 
 function readJsonBody(request: IncomingMessage) {

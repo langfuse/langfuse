@@ -222,6 +222,54 @@ describe("in-app agent lambda microvm sandbox provider", () => {
     });
   });
 
+  it("stops reading a sandbox response that exceeds the size limit", async () => {
+    microvmSendMock.mockImplementation(async (command: { input: unknown }) =>
+      command.constructor.name === "CreateMicrovmAuthTokenCommand"
+        ? { authToken: { "X-aws-proxy-auth": "token-1" } }
+        : {
+            microvmId: "microvm-1",
+            endpoint: "https://microvm.example.com:8443",
+            state: "RUNNING",
+          },
+    );
+
+    const { createLambdaMicrovmSandboxProvider, MAX_SANDBOX_RESPONSE_BYTES } =
+      await import("./lambdaMicrovm");
+    const chunk = new Uint8Array(1024 * 1024).fill(0x20);
+    const totalChunks = (2 * MAX_SANDBOX_RESPONSE_BYTES) / chunk.byteLength;
+    let sentChunks = 0;
+    vi.stubGlobal("fetch", async (url: string) =>
+      url.endsWith("/health")
+        ? new Response(null, { status: 200 })
+        : new Response(
+            new ReadableStream({
+              pull(controller) {
+                if (sentChunks === totalChunks) {
+                  controller.close();
+                  return;
+                }
+                sentChunks += 1;
+                controller.enqueue(chunk);
+              },
+            }),
+          ),
+    );
+
+    const provider = createLambdaMicrovmSandboxProvider({
+      imageIdentifier: "image-1",
+      executionRoleArn: "arn:aws:iam::123456789012:role/sandbox",
+      region: "us-east-1",
+    });
+    const { sandbox } = await provider.ensureSession({
+      conversationId: "conversation-1",
+    });
+
+    await expect(sandbox.read({ path: "big.txt" })).rejects.toThrow(
+      "Sandbox response exceeds",
+    );
+    expect(sentChunks).toBeLessThan(totalChunks);
+  });
+
   it("replaces a terminal saved session with a new microvm", async () => {
     vi.stubGlobal(
       "fetch",

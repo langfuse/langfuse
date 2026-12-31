@@ -30,4 +30,6 @@ EXPOSE 5000
 
 USER sandbox-server
 
-CMD ["node", "/app/dist/server.js"]
+# Agent commands inherit the server's environment and can read it from /proc,
+# so start the server without any variables set on the container or MicroVM.
+CMD ["/usr/bin/env", "-i", "HOME=/home/sandbox-server", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "node", "/app/dist/server.js"]

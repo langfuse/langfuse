@@ -29,6 +29,7 @@ const DEFAULT_SUSPEND_AFTER_IDLE_SECONDS = 60;
 const DEFAULT_TERMINATE_AFTER_SUSPEND_SECONDS = 4 * 60 * 60;
 const DEFAULT_MAXIMUM_DURATION_SECONDS = 4 * 60 * 60;
 const BRIDGE_READY_TIMEOUT_MS = 30_000;
+export const MAX_SANDBOX_RESPONSE_BYTES = 10 * 1024 * 1024;
 
 const LambdaMicrovmErrorSchema = z.object({
   name: z.string().optional(),
@@ -312,7 +313,7 @@ export function createLambdaMicrovmSandboxProvider(params: {
     );
 
     if (!response.ok) {
-      const errorText = await response.text();
+      const errorText = await readResponseText(response);
       logger.debug("[Lambda MicroVM Sandbox] operation request failed", {
         sessionId,
         operation: operation.operation,
@@ -329,7 +330,7 @@ export function createLambdaMicrovmSandboxProvider(params: {
       );
     }
 
-    const result = (await response.json()) as unknown;
+    const result = JSON.parse(await readResponseText(response)) as unknown;
     const parsedResult = LambdaMicrovmOperationResultSchema.safeParse(result);
     if (parsedResult.success) {
       return parsedResult.data.result;
@@ -459,6 +460,29 @@ export function createLambdaMicrovmSandboxProvider(params: {
   };
 }
 
+// Commands in the sandbox control what it answers. Streaming the body keeps an
+// oversized answer from filling the memory of the shared worker.
+async function readResponseText(response: Response) {
+  if (!response.body) return "";
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let byteLength = 0;
+  let chunk = await reader.read();
+  while (!chunk.done) {
+    byteLength += chunk.value.byteLength;
+    if (byteLength > MAX_SANDBOX_RESPONSE_BYTES) {
+      await reader.cancel();
+      throw new Error(
+        `Sandbox response exceeds ${MAX_SANDBOX_RESPONSE_BYTES} bytes`,
+      );
+    }
+    chunks.push(chunk.value);
+    chunk = await reader.read();
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 async function waitForBridge(params: {
   client: LambdaMicrovmsClient;
   microvmId: string;
@@ -503,7 +527,7 @@ async function waitForBridge(params: {
       }
 
       lastError = new Error(
-        (await response.text()) ||
+        (await readResponseText(response)) ||
           `[Lambda MicroVM Sandbox] health probe failed with ${response.status}`,
       );
     } catch (error) {
