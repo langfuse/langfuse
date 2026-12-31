@@ -2,22 +2,35 @@ import { env } from "@/src/env.mjs";
 import { isProductAnalyticsAvailable } from "@/src/features/posthog-analytics/productAnalyticsAvailability";
 import { PostHog } from "posthog-node";
 
-const FALLBACK_POSTHOG_KEY = "phc_zkMwFajk8ehObUlMth0D7DtPItFnxETi3lmSvyQDrwB";
-const FALLBACK_POSTHOG_HOST = "https://eu.posthog.com";
+/**
+ * Langfuse's own PostHog project for self-hosted instance telemetry. A
+ * self-hosted deployment's NEXT_PUBLIC_POSTHOG_* configures its own product
+ * analytics and must not redirect instance telemetry.
+ */
+export const SELF_HOSTED_TELEMETRY_POSTHOG_CONFIG = {
+  apiKey: "phc_zkMwFajk8ehObUlMth0D7DtPItFnxETi3lmSvyQDrwB",
+  host: "https://eu.posthog.com",
+} as const;
 
 export class ServerPosthog {
   private posthog: PostHog | null;
   private optOut: Promise<void> | undefined;
 
-  constructor() {
+  /**
+   * Without a config, the client uses NEXT_PUBLIC_POSTHOG_* and falls back to
+   * the telemetry project unless TELEMETRY_ENABLED=false.
+   */
+  constructor(config?: { apiKey: string; host: string }) {
     const telemetryEnabled = env.TELEMETRY_ENABLED !== "false";
 
     const apiKey =
+      config?.apiKey ??
       env.NEXT_PUBLIC_POSTHOG_KEY ??
-      (telemetryEnabled ? FALLBACK_POSTHOG_KEY : null);
+      (telemetryEnabled ? SELF_HOSTED_TELEMETRY_POSTHOG_CONFIG.apiKey : null);
     const host =
+      config?.host ??
       env.NEXT_PUBLIC_POSTHOG_HOST ??
-      (telemetryEnabled ? FALLBACK_POSTHOG_HOST : null);
+      (telemetryEnabled ? SELF_HOSTED_TELEMETRY_POSTHOG_CONFIG.host : null);
 
     if (apiKey && host) {
       this.posthog = new PostHog(apiKey, { host });

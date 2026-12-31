@@ -24,7 +24,6 @@ import {
   getTracesCountFromEventsTableForPublicApi,
 } from "@langfuse/shared/src/server";
 import { v4 } from "uuid";
-import { telemetry } from "@/src/features/telemetry";
 import { hasAccess } from "@/src/features/rbac/utils/checkAccess";
 import { recordDroppedPublicFlags } from "@/src/features/traces/server/fns/recordDroppedPublicFlags";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
@@ -58,7 +57,6 @@ export default withMiddlewares(
       isLegacyTraceWrite: true,
       deprecation: LEGACY_WRITES_DEPRECATION,
       fn: async ({ body, auth, ctx, req, res }) => {
-        await telemetry();
         const event = {
           id: v4(),
           type: eventTypes.TRACE_CREATE,

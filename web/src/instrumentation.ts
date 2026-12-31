@@ -68,6 +68,9 @@ export async function register() {
     // After initializeClickhouseAuth: the version probes use its token. Runs on
     // every replica, also those that skip init.
     await initializeClickhouseCompatibility();
+
+    const { startTelemetryScheduler } = await import("./features/telemetry");
+    startTelemetryScheduler();
   }
 
   if (isNodeRuntime && isInitLoadingEnabled) {
