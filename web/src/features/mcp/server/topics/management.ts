@@ -4,6 +4,7 @@ import {
   toAuditLogResourceRef,
 } from "@langfuse/shared";
 import {
+  TOPICS_MAX_FACETS_PER_MAP,
   TOPICS_PREVIEW_MAX_DAYS,
   TOPICS_PREVIEW_MAX_EXAMPLES,
 } from "@langfuse/shared/topics";
@@ -227,8 +228,7 @@ export const topicManagementTools = [
   }),
   topicTool({
     name: "createLiveTopicMap",
-    description:
-      "Create a live Topics map that tracks future matching traces with the latest versions of existing facetIds. Set sampling (0,1] and enabled. No backfill; ongoing processing may incur charges. Reuse requestId only for identical retries.",
+    description: `Create a live Topics map that tracks future matching traces with the latest versions of up to ${TOPICS_MAX_FACETS_PER_MAP} distinct saved facets. Set sampling (0,1] and enabled. No backfill; ongoing processing may incur charges. Reuse requestId only for identical retries.`,
     access: write,
     baseSchema: createLive.extend({ filter }),
     inputSchema: createLive,
@@ -237,8 +237,7 @@ export const topicManagementTools = [
   }),
   topicTool({
     name: "createTopicSnapshot",
-    description:
-      "Create a one-off Topics snapshot that groups historical traces in a window by pinned facetId/version pairs. Reuses existing summaries unless summarize requests up to 1,000 new traces. Summarizing and clustering may incur charges. Reuse requestId only for identical retries. Clients with the MCP tasks extension get a task that follows the snapshot until it is ready; others get the map, to poll with getTopicMap.",
+    description: `Create a one-off Topics snapshot that groups historical traces in a window by pinned facetId/version pairs for up to ${TOPICS_MAX_FACETS_PER_MAP} distinct facets. Reuses existing summaries unless summarize requests up to 1,000 new traces. Summarizing and clustering may incur charges. Reuse requestId only for identical retries. Clients with the MCP tasks extension get a task that follows the snapshot until it is ready; others get the map, to poll with getTopicMap.`,
     access: write,
     baseSchema: createSnapshot.extend({ filter, window }),
     inputSchema: createSnapshot,
@@ -258,8 +257,7 @@ export const topicManagementTools = [
   }),
   topicTool({
     name: "updateTopicMap",
-    description:
-      "Update or edit a live Topics map: name, filter, sampling, enabled or facetIds. Pass ifRevision from getTopicMap. Supplied lists replace the full list. Pausing keeps results; enabling or raising sampling may incur ongoing charges.",
+    description: `Update or edit a live Topics map: name, filter, sampling, enabled or facetIds. Pass ifRevision from getTopicMap. Supplied lists replace the full list. Limit: ${TOPICS_MAX_FACETS_PER_MAP} distinct facets; larger selections can keep or remove existing facets. Pausing keeps results; enabling or raising sampling may incur ongoing charges.`,
     access: write,
     baseSchema: z.strictObject({
       ...updateMap.shape,

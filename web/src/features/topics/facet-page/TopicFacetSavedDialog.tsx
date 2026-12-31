@@ -1,5 +1,8 @@
 import { useId, useState } from "react";
-import { type TopicRule } from "@langfuse/shared/topics";
+import {
+  TOPICS_MAX_FACETS_PER_MAP,
+  type TopicRule,
+} from "@langfuse/shared/topics";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { MultiSelectInput } from "@/src/components/design-system/fields/MultiSelectInput/MultiSelectInput";
@@ -35,19 +38,29 @@ export function TopicFacetSavedDialog({
   error: string | null;
   onSubmit: (submit: TopicFacetSavedSubmit) => void;
 }) {
-  const options = rules
-    .filter((rule) => !rule.facetIds.includes(facet.id))
-    .map((rule) => ({
-      value: rule.id,
-      label: rule.name,
-      secondaryLabel:
-        rule.id === fromRule?.id
-          ? "Current map"
-          : `${rule.enabled === false ? "Paused" : "Active"} · ${rule.facetIds.length} ${rule.facetIds.length === 1 ? "facet" : "facets"}`,
-    }));
-  const [ruleIds, setRuleIds] = useState<string[]>(
-    fromRule ? [fromRule.id] : [],
+  const canAttach = (rule: TopicRule) =>
+    !rule.facetIds.includes(facet.id) &&
+    new Set(rule.facetIds).size < TOPICS_MAX_FACETS_PER_MAP;
+  const [ruleIds, setRuleIds] = useState<string[]>(() =>
+    fromRule && canAttach(fromRule) ? [fromRule.id] : [],
   );
+  const options = rules
+    .filter(
+      (rule) => !rule.facetIds.includes(facet.id) || ruleIds.includes(rule.id),
+    )
+    .map((rule) => {
+      const count = new Set(rule.facetIds).size;
+      const status = rule.enabled === false ? "Paused" : "Active";
+      const label = rule.id === fromRule?.id ? "Current map" : status;
+      return {
+        value: rule.id,
+        label: rule.name,
+        secondaryLabel: `${label} · ${count}/${TOPICS_MAX_FACETS_PER_MAP} facets`,
+        // A map that filled up while the dialog was open can still be removed.
+        disabled:
+          count >= TOPICS_MAX_FACETS_PER_MAP && !ruleIds.includes(rule.id),
+      };
+    });
   const [backfill, setBackfill] = useState(true);
   const [traces, setTraces] = useState<BackfillSize>(1000);
   const selected = rules.filter((rule) => ruleIds.includes(rule.id));
@@ -75,7 +88,7 @@ export function TopicFacetSavedDialog({
       actions={[
         {
           label: "Add to maps",
-          disabled: ruleIds.length === 0,
+          disabled: ruleIds.length === 0 || !selected.every(canAttach),
           loading: submitting,
           onClick: () =>
             onSubmit({ ruleIds, backfillTraces: backfill ? traces : null }),

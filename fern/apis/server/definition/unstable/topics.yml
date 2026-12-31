@@ -775,7 +775,7 @@ types:
         docs: Enable intake for this map when automatic processing is on for the project.
       facetIds:
         type: list<string>
-        docs: 1–50 distinct saved facet ids.
+        docs: 1–8 distinct saved facet ids.
   # Source: web/src/features/public-api/types/unstable-topic-management.ts
   CreateSnapshotTopicMapRequest:
     properties:
@@ -787,7 +787,7 @@ types:
         docs: Fixed trace window of at most 14 days.
       facets:
         type: list<TopicFacetVersion>
-        docs: Saved versions of 1–50 distinct facets to pin.
+        docs: Saved versions of 1–8 distinct facets to pin.
       summarize:
         type: optional<TopicSnapshotSummarize>
         docs: Allow new summaries for current facet versions. Omit to reuse existing summaries only.
@@ -816,7 +816,7 @@ types:
       enabled: optional<boolean>
       facetIds:
         type: optional<list<string>>
-        docs: Complete replacement list of 1–50 distinct saved facet ids.
+        docs: Complete replacement list of 1–8 distinct saved facet ids. Larger existing selections may keep or remove facets, but cannot add facets while over the limit.
   # Source: web/src/features/public-api/types/unstable-topic-management.ts
   RefreshTopicMapRequest:
     properties:

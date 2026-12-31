@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from "react";
 import { Plus } from "@langfuse/icons";
+import { TOPICS_MAX_FACETS_PER_MAP } from "@langfuse/shared/topics";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
@@ -36,24 +37,33 @@ type TopicFacetOption = {
 function TopicFacetChecklist({
   facets,
   selectedIds,
+  savedIds,
   onChange,
   onCreateFacet,
   disabled,
 }: {
   facets: TopicFacetOption[];
   selectedIds: string[];
+  savedIds?: string[];
   onChange: (ids: string[]) => void;
   /** Opens the facet editor. */
   onCreateFacet?: () => void;
   disabled?: boolean;
 }) {
+  const selected = new Set(selectedIds);
+  const full = selected.size >= TOPICS_MAX_FACETS_PER_MAP;
+  const saved = new Set(savedIds);
+  // Restoring a removed facet above the cap is valid only for a subset of the saved map.
+  const allowedAtCapacity = selectedIds.every((id) => saved.has(id))
+    ? saved
+    : selected;
   return (
     <section className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-bold">
           Facets{" "}
           <span className="text-muted-foreground font-normal">
-            · What to look for
+            · {selected.size}/{TOPICS_MAX_FACETS_PER_MAP} selected
           </span>
         </h3>
         {onCreateFacet && (
@@ -74,8 +84,8 @@ function TopicFacetChecklist({
             className="grid grid-cols-[16px_minmax(0,1fr)] items-center gap-x-2.5 gap-y-1 px-3 py-2.5 sm:grid-cols-[16px_96px_minmax(0,1fr)]"
           >
             <Checkbox
-              checked={selectedIds.includes(facet.id)}
-              disabled={disabled}
+              checked={selected.has(facet.id)}
+              disabled={disabled || (full && !allowedAtCapacity.has(facet.id))}
               aria-label={facet.name}
               onCheckedChange={(next) =>
                 onChange(

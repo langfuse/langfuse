@@ -181,16 +181,17 @@ describe("Topics setup", () => {
     );
   });
 
-  it("keeps enabled custom facets assigned to the rule", async () => {
+  it("can remove the last built-in facet while retaining a custom facet", async () => {
     await saveTopicsSetup(projectId, {
       ...setup,
+      facets: setup.facets.map((facet) => ({ ...facet, enabled: false })),
       customFacetIds: ["custom-language"],
     });
 
     expect(mocks.saveRule).toHaveBeenCalledWith(
       "tx",
       expect.objectContaining({
-        facetIds: expect.arrayContaining(["intent", "custom-language"]),
+        facetIds: ["custom-language"],
       }),
     );
   });

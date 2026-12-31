@@ -37,7 +37,7 @@ export const topicsTraceQueueProcessorBuilder =
       "messaging.bullmq.job.input.retryBaggage.attempt":
         job.data.retryBaggage?.attempt ?? 0,
     });
-    const attempt = job.data.retryBaggage?.attempt ?? 0;
+    const attempt = (job.data.retryBaggage?.attempt ?? 0) + job.attemptsMade;
     // A throw records no outcome; after the last attempt nothing retries the trace.
     const countLastFailure = (error: unknown) => {
       if (isFinalBullmqAttempt(job, error))
