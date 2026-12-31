@@ -5,7 +5,7 @@
 The generic Langfuse skill catalog and its sync script live in the
 `@repo/langfuse-skills` package:
 
-`packages/langfuse-skills/src/generated/skills.ts`
+`packages/langfuse-skills/src/generated/skills.js`
 
 ```sh
 pnpm --filter @repo/langfuse-skills run sync

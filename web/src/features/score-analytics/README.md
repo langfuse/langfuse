@@ -47,7 +47,7 @@ Score Analytics provides a comprehensive dashboard for analyzing score data with
 │   └── useScoreAnalyticsQuery.ts       # Data fetching + transformation hook
 │
 ├── /lib/                                # Utility functions and transformers
-│   ├── scoreAnalyticsTransformers.ts   # Pure transformation functions
+│   ├── score-analytics-transformers.ts   # Pure transformation functions
 │   ├── analytics-url-state.ts          # URL state management hook
 │   ├── clickhouse-time-utils.ts        # ClickHouse time interval utilities
 │   ├── color-scales.ts                 # Color scheme generation
@@ -116,7 +116,7 @@ Chart Components (receive props)
 **Responsibilities**:
 
 - Fetch data via tRPC (`api.scoreAnalytics.getScoreComparisonAnalytics`)
-- Transform data using functions from `/lib/scoreAnalyticsTransformers.ts`:
+- Transform data using functions from `/lib/score-analytics-transformers.ts`:
   - Extract categories (categorical/boolean only)
   - Fill distribution bins (ensure all bins have data)
   - Generate bin labels (numeric only)
@@ -200,7 +200,7 @@ export function ExampleChart({ data, dataType, score1Name, score2Name }: ChartPr
 }
 ```
 
-### 5. Transformers (`/lib/scoreAnalyticsTransformers.ts`)
+### 5. Transformers (`/lib/score-analytics-transformers.ts`)
 
 **Purpose**: Pure functions for data transformation (no side effects).
 
@@ -308,7 +308,7 @@ export function ExampleChart({ data, dataType, score1Name, score2Name }: ChartPr
 
 ### Add a New Transformation
 
-1. Add pure function to `/lib/scoreAnalyticsTransformers.ts`
+1. Add pure function to `/lib/score-analytics-transformers.ts`
 2. Call it in `useScoreAnalyticsQuery` hook's `useMemo`
 3. Add to return object interface
 
@@ -376,7 +376,7 @@ if (isSingleScoreColors(colors)) {
 **Utilities**:
 
 - All utilities: `/web/src/features/score-analytics/lib/`
-  - `scoreAnalyticsTransformers.ts` - Pure transformation functions
+  - `score-analytics-transformers.ts` - Pure transformation functions
   - `analytics-url-state.ts` - URL state management
   - `clickhouse-time-utils.ts` - ClickHouse time utilities
   - `color-scales.ts` - Color scheme generation
