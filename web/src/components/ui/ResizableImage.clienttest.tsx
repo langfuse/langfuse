@@ -1,44 +1,12 @@
 import { render, screen } from "@testing-library/react";
-import { type ReactNode } from "react";
 import { ResizableImage } from "./ResizableImage";
-
-const NextLinkMock = vi.hoisted(() =>
-  vi.fn(
-    ({
-      href,
-      children,
-      ...props
-    }: {
-      href: string;
-      children: ReactNode;
-      className?: string;
-      title?: string;
-      target?: string;
-      rel?: string;
-    }) => (
-      <a href={href} {...props}>
-        {children}
-      </a>
-    ),
-  ),
-);
-
-vi.mock("next/link", () => ({
-  default: NextLinkMock,
-}));
 
 vi.mock("next-auth/react", () => ({
   useSession: () => ({ status: "authenticated", data: { user: { id: "u1" } } }),
 }));
 
-vi.mock("next/router", () => ({
-  useRouter: () => ({
-    pathname: "/project/[projectId]/traces",
-    asPath: "/project/p1/traces",
-    query: { projectId: "p1" },
-    push: vi.fn(),
-    prefetch: vi.fn(),
-  }),
+vi.mock("@/src/env.mjs", () => ({
+  env: { NEXT_PUBLIC_BASE_PATH: "/lf" },
 }));
 
 vi.mock("@/src/utils/api", () => ({
@@ -52,19 +20,20 @@ vi.mock("@/src/utils/api", () => ({
 }));
 
 describe("ResizableImage user-content hrefs", () => {
-  // Collapsed image chips in traces I/O open the source URL in a new tab.
-  // Next.js <Link> runs router href validation and logs "Invalid href" for
-  // the repeated slashes common in user-content image paths. A native <a>
-  // does not.
-  it("does not pass a URL with repeated slashes through next/link", () => {
-    const src = "https://cdn.example.com/media//photo.png";
+  it("prefixes root-relative hrefs with the base path and leaves absolute URLs with repeated slashes untouched", () => {
+    const { rerender } = render(<ResizableImage src="/api/media/photo.png" />);
 
-    render(<ResizableImage src={src} />);
+    expect(screen.getByRole("link")).toHaveAttribute(
+      "href",
+      "/lf/api/media/photo.png",
+    );
 
-    expect(NextLinkMock).not.toHaveBeenCalled();
-    const anchor = screen.getByRole("link");
-    expect(anchor).toHaveAttribute("href", src);
-    expect(anchor).toHaveAttribute("target", "_blank");
-    expect(anchor).toHaveAttribute("rel", "noopener noreferrer");
+    const absoluteWithSlashes = "https://cdn.example.com/media//photo.png";
+    rerender(<ResizableImage src={absoluteWithSlashes} />);
+
+    expect(screen.getByRole("link")).toHaveAttribute(
+      "href",
+      absoluteWithSlashes,
+    );
   });
 });

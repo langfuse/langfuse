@@ -5,8 +5,12 @@ import { Button } from "@/src/components/ui/button";
 import { ImageOff, Maximize2, Minimize2 } from "@langfuse/icons";
 import { api } from "@/src/utils/api";
 import { useSession } from "next-auth/react";
+import { env } from "@/src/env.mjs";
 import { buildResizableImageSrc } from "./resizable-image.utils";
-import { getSafeImageUrl } from "@/src/components/ui/safe-url";
+import {
+  getSafeImageUrl,
+  prependBasePathToInternalHref,
+} from "@/src/components/ui/safe-url";
 
 export const COMPACT_IMAGE_MAX_HEIGHT_REM = 16;
 
@@ -44,8 +48,13 @@ const ImageErrorDisplay = ({
         // correct: a Next.js <Link> runs router href validation and logs
         // "Invalid href" for repeated slashes that commonly appear in
         // trace image URLs. getSafeImageUrl already gates protocol/shape.
+        // Re-apply NEXT_PUBLIC_BASE_PATH for root-relative hrefs, which
+        // <Link> used to prepend automatically (subpath deploys).
         <a
-          href={safeSrc}
+          href={prependBasePathToInternalHref(
+            safeSrc,
+            env.NEXT_PUBLIC_BASE_PATH ?? "",
+          )}
           className="truncate text-sm underline"
           title={src}
           target="_blank"
@@ -189,7 +198,10 @@ export const ResizableImage = ({
               <div className="flex min-w-0 flex-1 items-center overflow-hidden">
                 {safeSrc ? (
                   <a
-                    href={safeSrc}
+                    href={prependBasePathToInternalHref(
+                      safeSrc,
+                      env.NEXT_PUBLIC_BASE_PATH ?? "",
+                    )}
                     title={src}
                     className="truncate underline"
                     target="_blank"
