@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
-import { pipeline, type Readable, Transform } from "stream";
+import { PassThrough, pipeline, type Readable, Transform } from "stream";
 import {
   BATCH_EXPORT_ABANDONED_AFTER_MS,
   BATCH_EXPORT_HEARTBEAT_INTERVAL_MS,
@@ -17,6 +17,7 @@ import {
   StorageServiceFactory,
   storageKeys,
   sendBatchExportSuccessEmail,
+  prependUtf8Bom,
   streamTransformations,
   type BatchExportJobType,
   logger,
@@ -338,6 +339,10 @@ const runExport = async ({
             callback(null, chunk);
           },
         }),
+        // Same BOM as the standard CSV path, ahead of the bytes ClickHouse wrote.
+        fileFormat === BatchExportFileFormat.CSV
+          ? prependUtf8Bom()
+          : new PassThrough(),
         onPipelineDone,
       )
     : pipeline(
@@ -354,7 +359,11 @@ const runExport = async ({
             callback(null, chunk);
           },
         }),
-        streamTransformations[fileFormat](),
+        streamTransformations[fileFormat](
+          // Table exports are downloaded by a user and usually opened in Excel,
+          // which needs the BOM to read the file as UTF-8.
+          fileFormat === BatchExportFileFormat.CSV ? { bom: true } : undefined,
+        ),
         onPipelineDone,
       );
 
