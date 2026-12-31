@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { InlineNameField } from "@/src/features/dashboard-blocks/multi-query/InlineNameField";
+import { commitsImeComposition } from "@/src/utils/commitsImeComposition.pure";
 
 /** A header title renamed in place. Enter or leaving the field saves the trimmed name, Escape restores it, and a click selects it. Remount it when the saved name changes. */
 export function TitleRenameField({
@@ -38,7 +39,7 @@ export function TitleRenameField({
           selectOnClick.current = false;
         },
         onKeyDown: (event) => {
-          if (event.nativeEvent.isComposing) return;
+          if (commitsImeComposition(event.nativeEvent)) return;
           if (event.key === "Enter") event.currentTarget.blur();
           if (event.key === "Escape") {
             cancelled.current = true;
