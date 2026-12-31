@@ -12125,6 +12125,12 @@ components:
           type: string
           nullable: true
           description: The observation ID that sourced this dataset item
+        sourceReviewed:
+          type: boolean
+          description: >-
+            Whether expectedOutput is a trusted reference. Trace prefill stays
+            false until the value is confirmed or edited. Existing items are
+            treated as reviewed.
         datasetId:
           type: string
         datasetName:
@@ -12158,6 +12164,7 @@ components:
         - metadata
         - sourceTraceId
         - sourceObservationId
+        - sourceReviewed
         - datasetId
         - datasetName
         - createdAt
@@ -12844,6 +12851,13 @@ components:
         sourceObservationId:
           type: string
           nullable: true
+        sourceReviewed:
+          type: boolean
+          nullable: true
+          description: >-
+            Set false to keep a prefilled expected output unreviewed. Omit to
+            treat a provided expected output as a deliberate reference. Clearing
+            expected output resets this to false.
         id:
           type: string
           nullable: true

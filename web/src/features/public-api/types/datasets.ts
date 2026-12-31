@@ -91,6 +91,7 @@ const APIDatasetItem = z
     metadata: z.any(), // Assuming Prisma.JsonValue is any type
     sourceTraceId: z.string().nullable(),
     sourceObservationId: z.string().nullable(),
+    sourceReviewed: z.boolean(),
     datasetId: z.string(),
     createdAt: z.coerce.date(),
     updatedAt: z.coerce.date(),
@@ -218,6 +219,7 @@ export const PostDatasetItemsV1Body = z.object({
   id: publicApiIdSchema.nullish(),
   sourceTraceId: z.string().nullish(),
   sourceObservationId: z.string().nullish(),
+  sourceReviewed: z.boolean().nullish(),
   status: z.enum(["ACTIVE", "ARCHIVED"]).nullish(),
 });
 export const PostDatasetItemsV1Response = APIDatasetItem;

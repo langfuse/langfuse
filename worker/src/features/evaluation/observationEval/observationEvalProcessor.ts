@@ -22,7 +22,9 @@ import {
   TRANSCRIPT_EVAL_COLUMN,
   type EvalTemplateWithType,
   canRunEvalRule,
+  shouldSkipUnreviewedReferenceEval,
 } from "@langfuse/shared";
+import { getDatasetItemById } from "@langfuse/shared/src/server";
 import {
   EvalTemplateType,
   JobConfigState,
@@ -416,6 +418,22 @@ async function prepare<T>(
     });
     return { outcome: "cancelled" };
   }
+  if (
+    await shouldCancelUnreviewedReferenceEval({
+      loaded,
+      projectId: params.projectId,
+      variableMapping: params.variableMapping,
+    })
+  ) {
+    await prisma.jobExecution.update({
+      where: {
+        id: params.jobExecutionId,
+        projectId: params.projectId,
+      },
+      data: { status: JobExecutionStatus.CANCELLED, endTime: new Date() },
+    });
+    return { outcome: "cancelled" };
+  }
   return {
     outcome: "ready",
     extractedVariables: target.extract(loaded, params.variableMapping),
@@ -531,6 +549,35 @@ type StoredTraceInputs = Awaited<
 type StoredTranscript = StoredTraceInputs & {
   transcript: NonNullable<StoredTraceInputs["transcript"]>;
 };
+
+async function shouldCancelUnreviewedReferenceEval(params: {
+  loaded: unknown;
+  projectId: string;
+  variableMapping: Prisma.JsonValue;
+}): Promise<boolean> {
+  if (
+    !params.loaded ||
+    typeof params.loaded !== "object" ||
+    !("experiment_item_id" in params.loaded)
+  ) {
+    return false;
+  }
+
+  const observation = params.loaded as ObservationForEval;
+  if (!observation.experiment_item_id) return false;
+
+  const datasetItem = await getDatasetItemById({
+    projectId: params.projectId,
+    datasetItemId: observation.experiment_item_id,
+    includeIO: false,
+  });
+
+  return shouldSkipUnreviewedReferenceEval({
+    sourceReviewed: datasetItem?.sourceReviewed,
+    experimentItemId: observation.experiment_item_id,
+    variableMapping: params.variableMapping,
+  });
+}
 
 async function cancelJobExecution(
   job: JobExecution,

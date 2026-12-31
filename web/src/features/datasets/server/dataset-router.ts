@@ -1167,6 +1167,7 @@ export const datasetRouter = createTRPCRouter({
         metadata: z.string().optional(),
         sourceTraceId: z.string().optional(),
         sourceObservationId: z.string().optional(),
+        sourceReviewed: z.boolean().optional(),
         status: z.enum(["ACTIVE", "ARCHIVED"]).optional(),
       }),
     )
@@ -1186,6 +1187,7 @@ export const datasetRouter = createTRPCRouter({
         metadata: input.metadata,
         sourceTraceId: input.sourceTraceId,
         sourceObservationId: input.sourceObservationId,
+        sourceReviewed: input.sourceReviewed,
         status: input.status,
         validateOpts: { normalizeUndefinedToNull: false }, // For UPDATE, undefined means "don't update"
       });
@@ -1607,6 +1609,7 @@ export const datasetRouter = createTRPCRouter({
           metadata: item.metadata ?? undefined,
           sourceTraceId: item.sourceTraceId,
           sourceObservationId: item.sourceObservationId,
+          sourceReviewed: item.sourceReviewed,
           status: item.status,
           projectId: input.projectId,
           datasetId: newDataset.id,
@@ -1663,6 +1666,7 @@ export const datasetRouter = createTRPCRouter({
         metadata: z.string().nullish(),
         sourceTraceId: z.string().optional(),
         sourceObservationId: z.string().optional(),
+        sourceReviewed: z.boolean().optional(),
       }),
     )
     .mutation(async ({ input, ctx }) => {
@@ -1680,6 +1684,7 @@ export const datasetRouter = createTRPCRouter({
         metadata: input.metadata,
         sourceTraceId: input.sourceTraceId,
         sourceObservationId: input.sourceObservationId,
+        sourceReviewed: input.sourceReviewed,
         normalizeOpts: { sanitizeControlChars: true },
         validateOpts: {
           normalizeUndefinedToNull: true, // For CREATE, undefined becomes null in DB
@@ -1724,6 +1729,7 @@ export const datasetRouter = createTRPCRouter({
             metadata: z.string().nullish(),
             sourceTraceId: z.string().optional(),
             sourceObservationId: z.string().optional(),
+            sourceReviewed: z.boolean().optional(),
           }),
         ),
       }),

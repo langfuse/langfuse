@@ -69,6 +69,7 @@ const DatasetItemMcpInput = z.object({
   id: publicApiIdSchema.optional(),
   sourceTraceId: z.string().optional(),
   sourceObservationId: z.string().optional(),
+  sourceReviewed: z.boolean().optional(),
   status: z.enum(["ACTIVE", "ARCHIVED"]).optional(),
 });
 

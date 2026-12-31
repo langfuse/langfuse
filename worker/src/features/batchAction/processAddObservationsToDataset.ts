@@ -45,6 +45,7 @@ async function processChunk(params: {
     metadata: unknown;
     sourceTraceId: string;
     sourceObservationId: string;
+    sourceReviewed: boolean;
   }> = [];
   let mappingFailedCount = 0;
   const mappingErrors: string[] = [];
@@ -72,6 +73,7 @@ async function processChunk(params: {
       metadata: mapped.metadata ?? undefined,
       sourceTraceId: obs.traceId,
       sourceObservationId: obs.id,
+      sourceReviewed: false,
     });
   }
 

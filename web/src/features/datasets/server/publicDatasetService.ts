@@ -659,6 +659,7 @@ export const createDatasetItemForApi = async ({
       metadata: input.metadata ?? undefined,
       sourceTraceId: input.sourceTraceId ?? undefined,
       sourceObservationId: input.sourceObservationId ?? undefined,
+      sourceReviewed: input.sourceReviewed ?? undefined,
       status: input.status ?? undefined,
       normalizeOpts: { sanitizeControlChars: true },
       validateOpts: { normalizeUndefinedToNull: !input.id },

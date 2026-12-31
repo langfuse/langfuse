@@ -409,3 +409,133 @@ describe("NewDatasetItemForm schema defaults", () => {
     expect(createItems).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("NewDatasetItemForm source review", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    query.data = datasets.map((dataset) => ({
+      ...dataset,
+      inputSchema: null as unknown as { type: string; default: string },
+      expectedOutputSchema: null as unknown as {
+        type: string;
+        default: string;
+      },
+    }));
+    query.isPending = false;
+    query.isError = false;
+    generateExample.mockImplementation(async (schema) =>
+      JSON.stringify(schema.default),
+    );
+    createItems.mockResolvedValue({ success: true });
+  });
+
+  it("saves untouched trace prefill as unreviewed", async () => {
+    renderForm({
+      datasetId: "a",
+      traceId: "trace",
+      fromTraceContext: true,
+      input: "source input",
+      output: "ERROR: request timed out",
+    });
+    expect(await screen.findByLabelText("Expected output")).toHaveValue(
+      '"ERROR: request timed out"',
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add to dataset" }));
+    await waitFor(() =>
+      expect(createItems).toHaveBeenCalledWith(
+        expect.objectContaining({
+          items: [
+            expect.objectContaining({
+              expectedOutput: '"ERROR: request timed out"',
+              sourceReviewed: false,
+            }),
+          ],
+        }),
+      ),
+    );
+  });
+
+  it("trusts Use as expected and a manually typed identical string", async () => {
+    const { unmount } = renderForm({
+      datasetId: "a",
+      traceId: "trace",
+      fromTraceContext: true,
+      input: "source input",
+      output: "ERROR: request timed out",
+    });
+    await screen.findByLabelText("Expected output");
+    fireEvent.click(screen.getByRole("button", { name: "Use as expected" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Use as expected" }),
+      ).not.toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add to dataset" }));
+    await waitFor(() =>
+      expect(createItems).toHaveBeenCalledWith(
+        expect.objectContaining({
+          items: [
+            expect.objectContaining({
+              expectedOutput: '"ERROR: request timed out"',
+              sourceReviewed: true,
+            }),
+          ],
+        }),
+      ),
+    );
+    unmount();
+    createItems.mockClear();
+
+    renderForm({
+      datasetId: "a",
+      traceId: "trace",
+      fromTraceContext: true,
+      input: "source input",
+      output: "ERROR: request timed out",
+    });
+    const output = await screen.findByLabelText("Expected output");
+    fireEvent.change(output, { target: { value: '"draft"' } });
+    fireEvent.change(output, {
+      target: { value: '"ERROR: request timed out"' },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add to dataset" }));
+    await waitFor(() =>
+      expect(createItems).toHaveBeenCalledWith(
+        expect.objectContaining({
+          items: [
+            expect.objectContaining({
+              expectedOutput: '"ERROR: request timed out"',
+              sourceReviewed: true,
+            }),
+          ],
+        }),
+      ),
+    );
+  });
+
+  it("resets a cleared expected output to unreviewed", async () => {
+    renderForm({
+      datasetId: "a",
+      traceId: "trace",
+      fromTraceContext: true,
+      input: "source input",
+      output: "ERROR: request timed out",
+    });
+    const output = await screen.findByLabelText("Expected output");
+    fireEvent.click(screen.getByRole("button", { name: "Use as expected" }));
+    fireEvent.change(output, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add to dataset" }));
+    await waitFor(() =>
+      expect(createItems).toHaveBeenCalledWith(
+        expect.objectContaining({
+          items: [
+            expect.objectContaining({
+              expectedOutput: "",
+              sourceReviewed: false,
+            }),
+          ],
+        }),
+      ),
+    );
+  });
+});

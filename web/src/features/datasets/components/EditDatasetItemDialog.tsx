@@ -20,7 +20,10 @@ import {
   useDatasetItemMediaUpload,
   type PendingMediaUpload,
 } from "../hooks/useDatasetItemMediaUpload";
-import type { DatasetItemDomain } from "@langfuse/shared";
+import {
+  isClearedExpectedOutput,
+  type DatasetItemDomain,
+} from "@langfuse/shared";
 import {
   DatasetItemFields,
   type DatasetItemFormValues,
@@ -30,6 +33,7 @@ import {
   type DatasetSchema,
 } from "../utils/datasetItemUtils";
 import { isValidDatasetJson } from "../utils/parseDatasetJson";
+import { Button as DesignSystemButton } from "@/src/components/design-system/Button/Button";
 
 const formSchema = z.object({
   input: z.string().refine(
@@ -77,6 +81,7 @@ export const EditDatasetItemDialog = ({
   dataset,
 }: EditDatasetItemDialogProps) => {
   const [formError, setFormError] = useState<string | null>(null);
+  const [expectedOutputReviewed, setExpectedOutputReviewed] = useState(true);
   const hasAccess = useHasProjectAccess({
     projectId: projectId,
     scope: "datasets:CUD",
@@ -90,6 +95,10 @@ export const EditDatasetItemDialog = ({
       expectedOutput: "",
       metadata: "",
     },
+  });
+  const expectedOutputValue = useWatch({
+    control: form.control,
+    name: "expectedOutput",
   });
 
   const { uploadFile, pendingUploads, resetPendingUploads } =
@@ -106,6 +115,7 @@ export const EditDatasetItemDialog = ({
         expectedOutput: stringifyDatasetItemData(datasetItem.expectedOutput),
         metadata: stringifyDatasetItemData(datasetItem.metadata),
       });
+      setExpectedOutputReviewed(datasetItem.sourceReviewed);
       setFormError(null);
       // The hook lives above DialogContent (which unmounts on close), so its
       // pending uploads would otherwise leak onto the next item's edit dialog.
@@ -131,6 +141,9 @@ export const EditDatasetItemDialog = ({
       input: values.input,
       expectedOutput: values.expectedOutput,
       metadata: values.metadata,
+      sourceReviewed:
+        !isClearedExpectedOutput(values.expectedOutput) &&
+        expectedOutputReviewed,
     });
   }
 
@@ -160,7 +173,19 @@ export const EditDatasetItemDialog = ({
                   hasAccess && datasetItem ? uploadFile : undefined
                 }
                 pendingUploads={pendingUploads}
+                onExpectedOutputChange={(value) =>
+                  setExpectedOutputReviewed(!isClearedExpectedOutput(value))
+                }
               />
+              {!expectedOutputReviewed &&
+              !isClearedExpectedOutput(expectedOutputValue) ? (
+                <DesignSystemButton
+                  type="button"
+                  text="Use as expected"
+                  variant="secondary"
+                  onClick={() => setExpectedOutputReviewed(true)}
+                />
+              ) : null}
             </DialogBody>
             <DialogFooter>
               <Button
@@ -174,7 +199,12 @@ export const EditDatasetItemDialog = ({
               <SaveChangesButton
                 control={form.control}
                 dataset={dataset}
-                disabled={!form.formState.isDirty || !hasAccess}
+                disabled={
+                  (!form.formState.isDirty &&
+                    expectedOutputReviewed ===
+                      (datasetItem?.sourceReviewed ?? true)) ||
+                  !hasAccess
+                }
                 isPending={updateDatasetItemMutation.isPending}
                 pendingUploads={pendingUploads}
               />

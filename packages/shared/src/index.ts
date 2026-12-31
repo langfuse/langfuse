@@ -76,6 +76,7 @@ export * from "./domain/webhooks";
 export * from "./domain/storage-role-auth";
 export * from "./domain/dataset-run-items";
 export * from "./domain/dataset-items";
+export * from "./domain/dataset-item-source-reviewed";
 export * from "./domain/score-configs";
 export * from "./domain/home-dashboard";
 export {
@@ -100,6 +101,7 @@ export {
   extractValueFromObjectAsString,
 } from "./features/evals/utilities";
 export * from "./features/evals/observationForEval";
+export * from "./features/evals/unreviewed-reference-eval";
 export {
   MATCHING_SESSIONS_MAX_WINDOW_MS,
   sessionTranscriptFilterDefinition,

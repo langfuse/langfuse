@@ -21,6 +21,7 @@ export type DatasetItemDomain = Pick<
   | "metadata"
   | "sourceTraceId"
   | "sourceObservationId"
+  | "sourceReviewed"
   | "createdAt"
   | "updatedAt"
   | "validFrom"
