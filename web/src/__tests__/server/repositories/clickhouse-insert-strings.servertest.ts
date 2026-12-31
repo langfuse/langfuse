@@ -176,4 +176,43 @@ describe("ClickHouse insert string edge cases", () => {
       ]);
     }, 120_000);
   });
+
+  describe("Stream inserts of non-ASCII rows", () => {
+    const table = "insert_strings_stream_utf8_probe";
+
+    beforeAll(async () => {
+      await clickhouseClient().command({
+        query: `CREATE TABLE IF NOT EXISTS ${table} (id UInt32, input String) ENGINE = Memory`,
+      });
+    });
+
+    afterAll(async () => {
+      await clickhouseClient().command({
+        query: `DROP TABLE IF EXISTS ${table}`,
+      });
+    });
+
+    it("inserts non-ASCII rows from an object-mode stream without stalling", async () => {
+      const input = "한글 텍스트 ".repeat(10);
+      const rowCount = 2000;
+      const rows = Array.from({ length: rowCount }, (_, id) => ({
+        id,
+        input,
+      }));
+
+      await clickhouseClient().insert({
+        table,
+        format: "JSONEachRow",
+        values: Readable.from(rows),
+      });
+
+      const result = await clickhouseClient().query({
+        query: `SELECT count() AS rows, sum(lengthUTF8(input)) AS chars FROM ${table}`,
+        format: "JSONEachRow",
+      });
+      expect(await result.json()).toEqual([
+        { rows: rowCount, chars: rowCount * input.length },
+      ]);
+    });
+  });
 });
