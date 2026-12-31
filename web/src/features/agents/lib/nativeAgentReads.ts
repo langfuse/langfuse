@@ -180,7 +180,8 @@ async function readAgentPrefix(
       )
         partial = true;
       if (responseBytes(values) > MAX_SAMPLE_BYTES) {
-        capped = partial = true;
+        capped = true;
+        partial = true;
         continue;
       }
       for (const row of values) {
@@ -202,7 +203,8 @@ async function readAgentPrefix(
           if (metadata[nameKey] === undefined) continue;
           const name = fullMetadataValue(metadata, nameKey);
           if (name === null) {
-            capped = partial = true;
+            capped = true;
+            partial = true;
             continue;
           }
         }
