@@ -1,5 +1,4 @@
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
-import Link from "next/link";
 import { useRouter } from "next/router";
 import {
   NumberParam,
@@ -31,6 +30,7 @@ import {
   getPromptTabs,
   PROMPT_TABS,
 } from "@/src/features/navigation/utils/prompt-tabs";
+import { NewPromptVersionLink } from "./NewPromptVersionLink";
 import { PromptHistoryNode } from "./PromptHistoryNode";
 import { JumpToPlaygroundDropdownMenuController } from "@/src/features/playground/page/components/JumpToPlaygroundDropdownMenuController";
 
@@ -43,7 +43,6 @@ import {
   MessageSquare,
   MessageSquareOff,
   MoreVertical,
-  Plus,
   Terminal,
   Trash,
 } from "@langfuse/icons";
@@ -327,31 +326,11 @@ export const PromptDetail = ({
           className="border-none py-0 focus:ring-0"
         />
 
-        <Button
-          variant="secondary"
-          onClick={() => {
-            capture("prompts:update_form_open");
-          }}
-          className={cn(
-            "shrink-0",
-            mobile
-              ? "h-7 w-fit px-2.5"
-              : "h-6 w-6 px-1 lg:h-7 lg:w-fit lg:px-2.5",
-          )}
-        >
-          <Link
-            className="grid w-full grid-flow-col place-items-center"
-            href={`/project/${projectId}/prompts/new?promptId=${encodeURIComponent(prompt.id)}`}
-          >
-            <Plus
-              size="base"
-              __rawClassName={cn(mobile ? "mr-2" : "lg:mr-2")}
-            />
-            <span className={cn(mobile ? "inline" : "hidden lg:inline")}>
-              New version
-            </span>
-          </Link>
-        </Button>
+        <NewPromptVersionLink
+          href={`/project/${projectId}/prompts/new?promptId=${encodeURIComponent(prompt.id)}`}
+          mobile={mobile}
+          onOpen={() => capture("prompts:update_form_open")}
+        />
       </div>
       <CommentDrawerController
         projectId={projectId as string}
