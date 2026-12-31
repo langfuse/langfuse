@@ -1109,6 +1109,7 @@ async function testTopicsModelSlots(
           model: resolved,
           summaries: ["Topics model check", "Topics batch check"],
           dimensions: settings.embeddingDimensions,
+          timeoutMs: getClientInitiatedNonStreamingLlmTimeoutMs(),
         });
         if (embeddings.length !== 2)
           throw new ModelCheckError(

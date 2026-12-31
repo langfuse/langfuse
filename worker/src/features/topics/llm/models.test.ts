@@ -5,6 +5,7 @@ import { encrypt } from "@langfuse/shared/encryption";
 const state = vi.hoisted(() => ({
   env: {
     LANGFUSE_TOPICS_TRACING_ENABLED_PROJECT_IDS_EXPERIMENTAL: ["project"],
+    LANGFUSE_TOPICS_LLM_MAX_RETRIES: 2,
   },
   workerEnv: { LANGFUSE_TOPICS_MAX_INPUT_CHARACTERS: 800_000 },
   call: vi.fn(),

@@ -306,6 +306,21 @@ const EnvSchema = z.object({
     .min(0)
     .max(23)
     .optional(),
+  // Per-request timeout of Topics text and embedding calls. Raise it for slow
+  // self-hosted inference servers. Capped at the largest delay Node timers accept.
+  LANGFUSE_TOPICS_LLM_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .max(2_147_483_647)
+    .default(60_000),
+  // Retries of a failed Topics text or embedding call, with doubling backoff.
+  LANGFUSE_TOPICS_LLM_MAX_RETRIES: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(5)
+    .default(2),
   // Max UTF-16 length of the stored events-dispatch V1 trace transcript JSON envelope.
   // Shared by worker (events-dispatch, Topics cost estimate) and web (trace eval test).
   LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS: z.coerce
