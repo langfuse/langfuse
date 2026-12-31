@@ -51,6 +51,21 @@ export const FillLayout = meta.story({
   ),
 });
 
+export const Tile = meta.story({
+  render: () => (
+    <div className="w-64">
+      <Card variant="tile" interactive>
+        <div className="flex min-h-28 flex-col justify-end gap-0.5 p-4">
+          <h3 className="text-sm font-bold">Tile title</h3>
+          <p className="text-muted-foreground text-xs">
+            A filled surface for grids of things to open.
+          </p>
+        </div>
+      </Card>
+    </div>
+  ),
+});
+
 export const HoverActions = meta.story({
   name: "(Test) Card reveals action bar on focus",
   render: () => {

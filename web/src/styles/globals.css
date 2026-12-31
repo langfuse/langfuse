@@ -81,6 +81,7 @@
   --color-surface-code-header: hsl(var(--surface-code-header));
   --color-surface-sunken: hsl(var(--surface-sunken));
   --color-surface-section: hsl(var(--surface-section));
+  --color-surface-tile: hsl(var(--surface-tile));
   /* Sticky table chrome; hosts on another surface set --surface-context. */
   --color-surface: var(--surface-context, hsl(var(--background)));
   --color-muted-magenta: hsl(var(--muted-magenta));
@@ -418,6 +419,7 @@
     --surface-code-header: 0 0% 86%;
     --surface-sunken: 0 0% 99%; /* between white and zinc-50 */
     --surface-section: 240 4.8% 96.5%; /* a hair lighter than zinc-100 */
+    --surface-tile: 240 7.7% 97.5%; /* between zinc-50 and zinc-100: a filled tile on the page */
 
     --popover: 0 0% 100%;
     --popover-foreground: var(--foreground);
@@ -681,6 +683,7 @@
     --surface-code-header: 0 0% 8.2%;
     --surface-sunken: 0 0% 8%; /* one step below the modal */
     --surface-section: 0 0% 11%; /* a hair quieter than the popover */
+    --surface-tile: 0 0% 8%; /* one step above the page */
 
     --popover: 0 0% 12%;
     --popover-foreground: var(--foreground);
