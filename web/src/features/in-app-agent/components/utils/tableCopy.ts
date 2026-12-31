@@ -1,3 +1,4 @@
+import { escapeCsvCell as escapeSharedCsvCell } from "@langfuse/shared";
 import { getSafeLinkUrl } from "@/src/components/ui/safe-url";
 
 export type RenderedTable = {
@@ -132,10 +133,7 @@ function paddedRows(table: RenderedTable) {
 }
 
 function escapeCsvCell(value: string) {
-  if (/[",\n\r]/.test(value)) {
-    return `"${value.replace(/"/g, '""')}"`;
-  }
-  return value;
+  return escapeSharedCsvCell(value);
 }
 
 function escapeMarkdownCell(value: string) {

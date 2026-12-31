@@ -1,15 +1,9 @@
-const escapeCsvValue = (value: any): string => {
-  const stringValue = String(value ?? "");
-  if (
-    stringValue.includes(",") ||
-    stringValue.includes('"') ||
-    stringValue.includes("\n") ||
-    stringValue.includes("\r")
-  ) {
-    return `"${stringValue.replace(/"/g, '""')}"`;
-  }
-  return stringValue;
-};
+import { escapeCsvCell, isPlainCsvNumericValue } from "@langfuse/shared";
+
+const escapeCsvValue = (value: any): string =>
+  escapeCsvCell(String(value ?? ""), {
+    neutralizeFormulas: !isPlainCsvNumericValue(value),
+  });
 
 /**
  * Serializes chart data rows to CSV text. Both the header row and the value

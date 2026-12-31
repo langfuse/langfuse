@@ -1,11 +1,11 @@
 import { Transform, type TransformCallback } from "stream";
+import { escapeCsvCell, isPlainCsvNumericValue } from "../../../utils/csv";
 import { stringifyForCsv } from "../../../utils/stringify";
 
 const DELIMITER = ",";
-const CSV_DOUBLE_QUOTE = /"/g;
 
-function escapeCsvField(field: string): string {
-  return `"${field.replace(CSV_DOUBLE_QUOTE, '""')}"`;
+function escapeCsvField(field: string, neutralizeFormulas = true): string {
+  return escapeCsvCell(field, { quote: "always", neutralizeFormulas });
 }
 
 const YIELD_INTERVAL_MS = 50;
@@ -27,7 +27,10 @@ export function transformStreamToCsv(): Transform {
       if (isFirstChunk) {
         // Extract headers from the first object
         headers = Object.keys(row);
-        this.push(headers.map(escapeCsvField).join(DELIMITER) + "\n");
+        this.push(
+          headers.map((header) => escapeCsvField(header)).join(DELIMITER) +
+            "\n",
+        );
         isFirstChunk = false;
       }
 
@@ -36,7 +39,7 @@ export function transformStreamToCsv(): Transform {
       for (let i = 0; i < headers.length; i++) {
         const field = row[headers[i]] ?? "";
         const str = stringifyForCsv(field, headers[i]);
-        values[i] = escapeCsvField(str);
+        values[i] = escapeCsvField(str, !isPlainCsvNumericValue(field));
       }
 
       this.push(values.join(DELIMITER) + "\n");

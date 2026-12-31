@@ -141,4 +141,36 @@ describe("buildEventsBatchExportFormattedQuery", () => {
       expect(rootSelectItems(result.query)).toContain(tagsSql);
     },
   );
+
+  it("neutralizes formula prefixes in string columns and score headers only for CSV exports", () => {
+    const csvResult = build(["=CMD|'/C calc'!A0"], BatchExportFileFormat.CSV);
+    const jsonResult = build(["=CMD|'/C calc'!A0"], BatchExportFileFormat.JSON);
+    const csvSelect = rootSelectItems(csvResult.query);
+    const jsonSelect = rootSelectItems(jsonResult.query);
+
+    expect(Object.values(csvResult.params)).toContainEqual([
+      "=",
+      "+",
+      "-",
+      "@",
+      "\t",
+      "\r",
+    ]);
+    expect(csvSelect.join("\n")).toMatch(
+      /leftUTF8\(ifNull\(__lf_r\.input, ''\), 1\).*as input/,
+    );
+    expect(csvSelect.join("\n")).toMatch(
+      /leftUTF8\(ifNull\(nullIf\(__lf_r\.trace_name, ''\), ''\), 1\).*as traceName/,
+    );
+    expect(csvSelect.join("\n")).toContain("as `'=CMD|'/C calc'!A0`");
+    expect(csvSelect.find((item) => item.endsWith(" as latencyMs"))).toBe(
+      "__lf_r.latency as latencyMs",
+    );
+    expect(csvSelect.find((item) => item.endsWith(" as usageDetails"))).toBe(
+      "toJSONString(__lf_r.usage_details) as usageDetails",
+    );
+
+    expect(jsonSelect.join("\n")).not.toContain("leftUTF8(");
+    expect(jsonSelect.join("\n")).toContain("as `=CMD|'/C calc'!A0`");
+  });
 });

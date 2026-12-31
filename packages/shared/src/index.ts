@@ -1,5 +1,11 @@
 export * from "./constants";
 export { decodeUnicodeEscapesOnly } from "./utils/unicode";
+export {
+  CSV_FORMULA_TRIGGER_PREFIXES,
+  escapeCsvCell,
+  isPlainCsvNumericValue,
+  neutralizeCsvFormula,
+} from "./utils/csv";
 export { stringify, stringifyForCsv } from "./utils/stringify";
 export { withTimeout } from "./utils/withTimeout";
 export * from "./interfaces/filters";
