@@ -150,6 +150,14 @@ fn provider_usage(
     match scope_name {
         "genkit-tracer" => genkit_usage(attributes, parse_cache)
             .unwrap_or_else(|| generic_usage(attributes, scope_name, parse_cache)),
+        // These wrapper spans repeat the usage of their model-call children.
+        "ai" if matches!(
+            attributes.get("ai.operationId").and_then(Value::as_str),
+            Some("ai.generateText" | "ai.streamText")
+        ) =>
+        {
+            Usage::new()
+        }
         "ai" => ai_sdk_usage(attributes, parse_cache)
             .unwrap_or_else(|| generic_usage(attributes, scope_name, parse_cache)),
         _ => generic_usage(attributes, scope_name, parse_cache),
