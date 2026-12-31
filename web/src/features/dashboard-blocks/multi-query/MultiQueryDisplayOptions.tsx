@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { type MultiQueryTab } from "@langfuse/shared/dashboards";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
@@ -14,6 +15,7 @@ export function MultiQueryDisplayOptions({
   onChange: (tab: MultiQueryTab) => void;
   track: (action: string, count?: number) => void;
 }) {
+  const [binsDraft, setBinsDraft] = useState<string | null>(null);
   const display = (next: Partial<MultiQueryTab["display"]>) =>
     onChange({ ...tab, display: { ...tab.display, ...next } });
   return (
@@ -25,8 +27,14 @@ export function MultiQueryDisplayOptions({
             type="number"
             min={1}
             max={100}
-            value={tab.display.bins ?? 10}
-            onChange={(e) => display({ bins: Number(e.target.value) })}
+            value={binsDraft ?? tab.display.bins ?? 10}
+            onChange={({ currentTarget }) => {
+              setBinsDraft(currentTarget.value);
+              if (currentTarget.value !== "" && currentTarget.validity.valid) {
+                display({ bins: currentTarget.valueAsNumber });
+              }
+            }}
+            onBlur={() => setBinsDraft(null)}
           />
         </EditorFieldRow>
       )}
