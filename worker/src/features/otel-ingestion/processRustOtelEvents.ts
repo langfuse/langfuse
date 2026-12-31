@@ -169,12 +169,7 @@ async function completeOrFinalizeBatch(
   processing: RustOtelBatch,
   mediaResults: OtelMediaResolution[],
   lookups: OtelLookupResult[],
-  {
-    evalConfigs,
-    sampledTraceIds,
-    sessionDispatchSamplingRate,
-    sampledSessionIds,
-  }: EvalRuleResolution,
+  { evalConfigs, sampledTraceIds, sampledSessionIds }: EvalRuleResolution,
   projectId: string,
 ): Promise<FinalizedOtelBatch> {
   const overflowLimitBytes =
@@ -193,10 +188,8 @@ async function completeOrFinalizeBatch(
     : undefined;
   const traceActivityIds =
     sampledTraceIds.length > 0 ? sampledTraceIds : undefined;
-  // Also without a sampled session, so that each event returns its session ID and
-  // over-length ones are counted as skipped spans.
   const sessionActivityIds =
-    sessionDispatchSamplingRate > 0 ? sampledSessionIds : undefined;
+    sampledSessionIds.length > 0 ? sampledSessionIds : undefined;
   const encodedLookups = encodeOtelLookups(lookups);
   const completion = await processing.complete(
     mediaResults,
