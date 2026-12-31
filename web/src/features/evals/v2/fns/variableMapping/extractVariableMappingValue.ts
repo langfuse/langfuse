@@ -1,6 +1,7 @@
 import {
   deepParseJsonIterative,
-  extractValueFromObjectAsString,
+  extractValueFromObject,
+  stringifyValue,
 } from "@langfuse/shared";
 
 export function extractVariableMappingValue(
@@ -22,17 +23,17 @@ export function extractVariableMappingValue(
     }
   }
 
-  const extracted = extractValueFromObjectAsString(
+  const { value, error } = extractValueFromObject(
     sourceObject,
     selectedColumnId,
     jsonSelector,
   );
-  if (jsonSelector && !extracted.error && !extracted.value) {
+  if (jsonSelector && !error && value === undefined) {
     return {
       value: "",
       error: new Error("This JSONPath does not match the selected sample."),
     };
   }
 
-  return extracted;
+  return { value: stringifyValue(value ?? ""), error };
 }
