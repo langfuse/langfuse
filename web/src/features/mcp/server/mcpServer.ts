@@ -50,7 +50,11 @@ import {
 import { context as otelContext } from "@opentelemetry/api";
 import { langfuseSkills } from "@/src/features/mcp/server/skills/resources";
 import { registerWidgetAppResource } from "@/src/features/mcp/server/apps/resources";
-import { createMcpTasksExtension, isTaskResult } from "../core/tasks";
+import {
+  clientDeclaresTasks,
+  createMcpTasksExtension,
+  isTaskResult,
+} from "../core/tasks";
 
 const MCP_SERVER_NAME = "langfuse";
 
@@ -98,7 +102,8 @@ const recordToolsList = (tools: unknown[]) => {
  *
  * @param requestContext - Server context from authenticated request (captured in closures)
  * @param clientCapabilities - Capabilities the request declared, if any;
- *   decides whether MCP App tools and their resources are offered
+ *   decides whether MCP App tools and their resources are offered, and
+ *   whether tools that answer only with tasks are
  * @returns Configured MCP Server instance
  *
  * @example
@@ -119,6 +124,7 @@ export async function createMcpServer(
   const context: ServerContext = {
     ...requestContext,
     tasksExtension,
+    clientDeclaresTasks: clientDeclaresTasks(clientCapabilities),
   };
   const skillCatalog = await langfuseSkills;
   const server = new McpServer(

@@ -775,6 +775,7 @@ export async function executeInAppAgentRun(
           projectId,
           conversationId: conversation.id,
           runId,
+          source: automation ? "automation" : (request.source ?? "app"),
           runStartedAt: run.claimedAt ?? run.createdAt,
           user: {
             id: triggeredByUserId,
@@ -1027,6 +1028,8 @@ function buildTracingConfig(params: {
   projectId: string;
   conversationId: string;
   runId: string;
+  /** Who started the turn: the Langfuse UI, an MCP client or an automation. */
+  source: "app" | "mcp" | "automation";
   runStartedAt: Date;
   user: {
     id: string;
@@ -1050,6 +1053,7 @@ function buildTracingConfig(params: {
       langfuse_project_id: params.projectId,
       conversation_id: params.conversationId,
       run_id: params.runId,
+      run_source: params.source,
       cloud_region: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
       execution_runtime: "worker",
     },

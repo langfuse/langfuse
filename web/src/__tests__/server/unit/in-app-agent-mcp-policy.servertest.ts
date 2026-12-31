@@ -11,11 +11,14 @@ import {
 import { MCP_TOOLS, type McpToolName } from "@/src/features/mcp/server/tools";
 import { skillsFeature } from "@/src/features/mcp/server/skills";
 
-// Offered only to keys bound to no project, so never to the project-bound in-app agent.
-const unboundKeyOnlyToolNames = [
+// Never offered to the in-app agent: listProjects only to keys bound to no
+// project, askHalo only to keys other than Halo's own.
+const notOfferedToInAppAgentToolNames = [
   "listProjects",
+  "askHalo",
 ] as const satisfies readonly McpToolName[];
-type UnboundKeyOnlyToolName = (typeof unboundKeyOnlyToolNames)[number];
+type NotOfferedToInAppAgentToolName =
+  (typeof notOfferedToInAppAgentToolNames)[number];
 
 describe("IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES", () => {
   it("exposes read-only Skills MCP tools to the assistant with skills read access", () => {
@@ -84,13 +87,15 @@ describe("IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES", () => {
 
   it("classifies every Langfuse MCP tool exactly once", () => {
     expectTypeOf<InAppAgentLangfuseMcpToolName>().toEqualTypeOf<
-      Exclude<McpToolName, UnboundKeyOnlyToolName>
+      Exclude<McpToolName, NotOfferedToInAppAgentToolName>
     >();
 
     const registeredToolNames = MCP_TOOLS.map((tool) => tool.definition.name)
       .filter(
         (name) =>
-          !(unboundKeyOnlyToolNames as readonly string[]).includes(name),
+          !(notOfferedToInAppAgentToolNames as readonly string[]).includes(
+            name,
+          ),
       )
       .sort();
     const classifiedToolNames = Object.keys(

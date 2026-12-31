@@ -104,6 +104,11 @@ export enum InAppAgentRunErrorCode {
   OUTPUT_LIMIT = "output_limit",
 }
 
+/** Where a turn was started, when not in the Langfuse UI. Continuations inherit it. */
+export const InAppAgentRunSourceSchema = z.enum(["mcp"]);
+
+export type InAppAgentRunSource = z.infer<typeof InAppAgentRunSourceSchema>;
+
 /**
  * Typed contents of `in_app_agent_runs.request` — the server-side trigger
  * payload a background worker reads at claim. The BullMQ job carries only
@@ -117,6 +122,7 @@ export const InAppAgentRunRequestSchema = z.discriminatedUnion("kind", [
     kind: z.literal("userMessage"),
     /** Sanitized AG-UI context items (current page, resolved view filters). */
     context: z.array(AgUiContextSchema),
+    source: InAppAgentRunSourceSchema.optional(),
   }),
   z.object({
     kind: z.literal("approvalDecision"),
@@ -136,6 +142,7 @@ export const InAppAgentRunRequestSchema = z.discriminatedUnion("kind", [
     toolInputs: InAppAgentToolInputsSchema.optional(),
     /** Inherited sanitized context; defaults for legacy continuation rows. */
     context: z.array(AgUiContextSchema).default([]),
+    source: InAppAgentRunSourceSchema.optional(),
   }),
 ]);
 

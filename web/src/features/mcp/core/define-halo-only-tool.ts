@@ -30,13 +30,12 @@ function haloUser(context: ServerContext) {
     return principal.userId;
 }
 
-/** Interactive Halo keys must not grant more than their creator can do now. */
-export async function requireHaloUser(
+/** Throws unless the user may take every action in the context's project now. */
+export async function requireUserProjectAccess(
   context: AuthorizedServerContext,
+  userId: string,
   actions: readonly ProjectAction[],
 ) {
-  const userId = haloUser(context);
-  if (!userId) throw new ForbiddenError();
   const policies = [await getPoliciesForUser(prisma, userId)];
   for (const action of actions) {
     const decision = authorize(
@@ -47,6 +46,16 @@ export async function requireHaloUser(
     );
     if (!decision.success) throw decision.error;
   }
+}
+
+/** Interactive Halo keys must not grant more than their creator can do now. */
+export async function requireHaloUser(
+  context: AuthorizedServerContext,
+  actions: readonly ProjectAction[],
+) {
+  const userId = haloUser(context);
+  if (!userId) throw new ForbiddenError();
+  await requireUserProjectAccess(context, userId, actions);
   return userId;
 }
 

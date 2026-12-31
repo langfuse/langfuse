@@ -69,6 +69,9 @@ export interface ServerContext {
   /** The tasks extension this request's server serves, when an enabled feature has task kinds. */
   tasksExtension?: TasksExtension;
 
+  /** Whether the request declared the MCP tasks extension, so tools may answer with tasks. */
+  clientDeclaresTasks?: boolean;
+
   /** The toolsets the client selected in the connection URL; absent lists every tool. */
   selectedToolsets?: ReadonlySet<McpToolset>;
 

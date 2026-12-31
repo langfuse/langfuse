@@ -29,6 +29,7 @@ const MCP_TOOLSETS = [
   "media",
   "platform",
   "projects",
+  "halo",
 ] as const;
 
 export type McpToolset = (typeof MCP_TOOLSETS)[number];

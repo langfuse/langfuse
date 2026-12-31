@@ -40,6 +40,14 @@ export async function assertInAppAgentAvailable({
     );
   }
 
+  return getInAppAgentOrganization(prisma, projectId);
+}
+
+/** The project's organization, when it has AI features on. */
+export async function getInAppAgentOrganization(
+  prisma: PrismaClient,
+  projectId: string,
+) {
   const project = await prisma.project.findUnique({
     where: { id: projectId },
     select: {
