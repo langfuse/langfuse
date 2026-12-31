@@ -10,6 +10,7 @@ import { requireGatewayEnabledForRole } from "@/src/features/ai-gateway/server/a
 import { getSfdcService } from "@/src/ee/features/sfdc-sync/server/sfdcService";
 import { writeScimError } from "@/src/features/public-api/server/writeError";
 import { type ScimUsersActor } from "@/src/features/scim/server/scimUsers";
+import { parseScimListPagination } from "@/src/ee/features/scim/server/parseScimListPagination";
 import {
   readScimUser,
   requireCreateRole,
@@ -26,11 +27,9 @@ export async function handleScimUsersCollection(
 
   if (req.method === "GET") {
     try {
-      const { filter, startIndex = 1, count = 100 } = req.query;
-
-      // Parse startIndex and count to integers
-      const parsedStartIndex = parseInt(startIndex as string, 10) || 1;
-      const parsedCount = parseInt(count as string, 10) || 100;
+      const { filter } = req.query;
+      const { startIndex: parsedStartIndex, count: parsedCount } =
+        parseScimListPagination(req.query, 100);
 
       let whereClause = {};
       if (filter && typeof filter === "string") {
