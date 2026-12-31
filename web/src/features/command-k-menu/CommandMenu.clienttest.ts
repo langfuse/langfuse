@@ -4,6 +4,7 @@ import {
   buildPageShortcuts,
   getEntityBaseUrl,
   getIdNavigationItem,
+  getEvaluatorServerSearch,
   getRecentPickAnalytics,
   getSearchAnalytics,
   getVisibleRecents,
@@ -250,6 +251,28 @@ describe("getEntityBaseUrl", () => {
         canRead: () => readable,
       }),
     ).toBeNull();
+  });
+});
+
+describe("getEvaluatorServerSearch", () => {
+  it.each(["", "eval", "evaluator", "EVALUATOR", "evalu", "eval evaluator"])(
+    "returns no server search for keyword-only input %j",
+    (search) => {
+      expect(getEvaluatorServerSearch(search)).toBeUndefined();
+    },
+  );
+
+  it("keeps the name term when the search also contains a keyword", () => {
+    expect(getEvaluatorServerSearch("eval answer_relevance")).toBe(
+      "answer_relevance",
+    );
+    expect(getEvaluatorServerSearch("answer_relevance evaluator")).toBe(
+      "answer_relevance",
+    );
+  });
+
+  it("narrows the server query with the longest term keywords do not match", () => {
+    expect(getEvaluatorServerSearch("eval judge toxicity")).toBe("toxicity");
   });
 });
 
