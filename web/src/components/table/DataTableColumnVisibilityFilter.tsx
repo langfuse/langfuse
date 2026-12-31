@@ -374,6 +374,9 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
   const [openGroups, setOpenGroups] = React.useState<Record<string, boolean>>(
     {},
   );
+  const [collapsedSearchGroups, setCollapsedSearchGroups] = React.useState<
+    Record<string, boolean>
+  >({});
   const [search, setSearch] = React.useState("");
   const searchQuery = search.trim().toLowerCase();
   const isSearching = searchQuery.length > 0;
@@ -461,8 +464,15 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
     [setColumnVisibility, columns],
   );
 
+  const handleSearchChange = (value: string) => {
+    setSearch(value);
+    if (value.trim().toLowerCase() !== searchQuery)
+      setCollapsedSearchGroups({});
+  };
+
   const toggleGroup = (columnId: string) => {
-    setOpenGroups((prev) => ({
+    const setGroups = isSearching ? setCollapsedSearchGroups : setOpenGroups;
+    setGroups((prev) => ({
       ...prev,
       [columnId]: !prev[columnId],
     }));
@@ -525,7 +535,7 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
       disabled={false}
       modal={false}
       onOpenChange={(isOpen) => {
-        if (!isOpen) setSearch("");
+        if (!isOpen) handleSearchChange("");
       }}
       renderContent={() => (
         <DndContext
@@ -549,8 +559,8 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
             <div className="p-1">
               <SearchInput
                 value={search}
-                onChange={setSearch}
-                onSubmit={setSearch}
+                onChange={handleSearchChange}
+                onSubmit={handleSearchChange}
                 placeholder="Search columns"
                 autoFocus
               />
@@ -610,7 +620,9 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
                           groupTotalCount={groupTotalCount}
                           groupVisibleCount={groupVisibleCount}
                           isOpen={
-                            isSearching || !!openGroups[column.accessorKey]
+                            isSearching
+                              ? !collapsedSearchGroups[column.accessorKey]
+                              : !!openGroups[column.accessorKey]
                           }
                           isFiltered={isSearching}
                           onToggle={() => toggleGroup(column.accessorKey)}
