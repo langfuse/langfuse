@@ -82,6 +82,7 @@ const prismaRow = {
   tags: [],
   triggerIds: [],
   alertedAt: null,
+  alertedSeverity: null,
 };
 
 describe("MonitorService.update", () => {

@@ -45,6 +45,7 @@ const validMonitorBase = {
   name: "High error rate",
   tags: [],
   alertedAt: null,
+  alertedSeverity: null,
 };
 
 describe("MonitorWindowSchema", () => {

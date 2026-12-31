@@ -70,6 +70,7 @@ const baseMonitor: Monitor = {
   severity: MonitorSeveritySchema.enum.UNKNOWN,
   severityChangedAt: null,
   alertedAt: null,
+  alertedSeverity: null,
   status: MonitorStatusSchema.enum.ACTIVE,
   nextRunAt: null,
   lastPublishedAt: null,
@@ -812,6 +813,35 @@ describe("applyStateMachine", () => {
     });
     expect(selfLoop.emit).toBe(false);
   });
+
+  it.each<{ path: MonitorSeverity[]; emitted: boolean[] }>([
+    { path: ["ALERT", "NO_DATA", "OK"], emitted: [true, false, true] },
+    {
+      path: ["ALERT", "OK", "NO_DATA", "OK"],
+      emitted: [true, true, false, false],
+    },
+  ])(
+    "$path with noData SHOW_NO_DATA sends one recovery per alert",
+    ({ path, emitted }) => {
+      let monitor: Monitor = {
+        ...baseMonitor,
+        noData: noDataShowNoData,
+        severity: MonitorSeveritySchema.enum.OK,
+      };
+      const emits = path.map((severity, minute) => {
+        const now = new Date(t0.getTime() + minute * 60_000);
+        const { emit, completion } = applyStateMachine({
+          prev: monitor,
+          next: { severity },
+          now,
+          publishedAt: now,
+        });
+        monitor = { ...monitor, ...completion };
+        return emit;
+      });
+      expect(emits).toEqual(emitted);
+    },
+  );
 
   it.each([
     MonitorSeveritySchema.enum.ALERT,

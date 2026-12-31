@@ -37,6 +37,7 @@ const baseMonitor: Monitor = {
   severity: MonitorSeveritySchema.enum.OK,
   severityChangedAt: null,
   alertedAt: null,
+  alertedSeverity: null,
   status: MonitorStatusSchema.enum.ACTIVE,
   nextRunAt: null,
   lastPublishedAt: null,
@@ -54,6 +55,7 @@ const completion = (severity: MonitorSeverity): MonitorCompletion => ({
   severity,
   severityChangedAt: null,
   alertedAt: null,
+  alertedSeverity: null,
 });
 
 /** Case is one buildAlertMessage table row. */

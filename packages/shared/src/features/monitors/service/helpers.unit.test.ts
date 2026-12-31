@@ -540,6 +540,7 @@ describe("monitorFromPrisma", () => {
     severity: MonitorSeveritySchema.enum.UNKNOWN,
     severityChangedAt: null,
     alertedAt: null,
+    alertedSeverity: null,
     status: MonitorStatusSchema.enum.ACTIVE,
     nextRunAt: new Date("2026-05-18T00:01:00.000Z"),
     lastPublishedAt: null,
@@ -609,6 +610,7 @@ describe("updateStatusAndSeverity", () => {
     expect(result.lastCompletedAt).toBeNull();
     expect(result.lastClaimedAt).toBeNull();
     expect(result.alertedAt).toBeNull();
+    expect(result.alertedSeverity).toBeNull();
   });
 
   it("emits UNKNOWN when recovering from ERROR_BAD_QUERY to ACTIVE", () => {

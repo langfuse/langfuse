@@ -35,6 +35,7 @@ const omitOnWrite = {
   severity: true,
   severityChangedAt: true,
   alertedAt: true,
+  alertedSeverity: true,
   nextRunAt: true,
   lastPublishedAt: true,
   lastClaimedAt: true,

@@ -138,6 +138,7 @@ describe("monitorToDefaults", () => {
       severity: MonitorSeveritySchema.enum.UNKNOWN,
       severityChangedAt: null,
       alertedAt: null,
+      alertedSeverity: null,
       createdAt: new Date(),
       updatedAt: new Date(),
       createdBy: null,

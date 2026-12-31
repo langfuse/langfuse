@@ -311,6 +311,7 @@ function processMonitor(args: {
         severity: MonitorSeveritySchema.enum.PAUSED,
         severityChangedAt: now,
         alertedAt: monitor.alertedAt,
+        alertedSeverity: monitor.alertedSeverity,
       },
       [],
     ];
@@ -449,7 +450,7 @@ function buildCompleteQuery(args: {
   const valueRows = Prisma.join(
     args.completions.map(
       (c) =>
-        Prisma.sql`(${c.monitorId}, ${c.lastClaimedAt}::timestamptz, ${c.lastCompletedAt}::timestamptz, ${c.publishedAt}::timestamptz, ${c.status}::"MonitorStatus", ${c.severity}::"MonitorSeverity", ${c.severityChangedAt}::timestamptz, ${c.alertedAt}::timestamptz)`,
+        Prisma.sql`(${c.monitorId}, ${c.lastClaimedAt}::timestamptz, ${c.lastCompletedAt}::timestamptz, ${c.publishedAt}::timestamptz, ${c.status}::"MonitorStatus", ${c.severity}::"MonitorSeverity", ${c.severityChangedAt}::timestamptz, ${c.alertedAt}::timestamptz, ${c.alertedSeverity}::"MonitorSeverity")`,
     ),
     ", ",
   );
@@ -460,7 +461,8 @@ function buildCompleteQuery(args: {
       status = data.status,
       severity = data.severity,
       severity_changed_at = data.severity_changed_at,
-      alerted_at = data.alerted_at
+      alerted_at = data.alerted_at,
+      alerted_severity = data.alerted_severity
     FROM (VALUES ${valueRows}) AS data(
       id,
       last_claimed_at,
@@ -469,7 +471,8 @@ function buildCompleteQuery(args: {
       status,
       severity,
       severity_changed_at,
-      alerted_at
+      alerted_at,
+      alerted_severity
     )
     WHERE m.id = data.id
       AND m.project_id = ${args.projectId}

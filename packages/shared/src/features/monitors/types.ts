@@ -286,6 +286,8 @@ export const MonitorSchema = z.object({
   severity: MonitorSeveritySchema.default("UNKNOWN"),
   severityChangedAt: z.date().nullable(),
   alertedAt: z.date().nullable(),
+  /** alertedSeverity is the severity of the alert sent at alertedAt. */
+  alertedSeverity: MonitorSeveritySchema.nullable(),
 
   // MonitorScheduler State
   status: MonitorStatusSchema.default("ACTIVE"),
