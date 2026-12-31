@@ -3,6 +3,7 @@ import { useShallow } from "zustand/react/shallow";
 import {
   QueryInput,
   useQueryInputController,
+  type PastedText,
   type QueryCompletionPlan,
 } from "@/src/components/design-system/fields/QueryInput/QueryInput";
 import {
@@ -106,14 +107,19 @@ export function SearchComposer({
   valueWarnings,
   freeTextReason,
   locked,
+  transformPaste,
   registry = EVENTS_FIELD_REGISTRY,
   size = "default",
+  searchIcon,
 }: {
   inputId?: string;
   projectId?: string;
   size?: React.ComponentProps<typeof QueryInput>["size"];
+  searchIcon?: boolean;
   /** Filters the host applies itself, shown before the query. See `lockedQuery`. */
   locked?: React.ComponentProps<typeof QueryInput>["locked"];
+  /** Rewrites pasted text before it enters the draft. */
+  transformPaste?: (text: string) => string | Promise<PastedText>;
   observed: ObservedOptions | undefined;
   managedEnvironmentPolicy?: ManagedEnvironmentPolicyConfig;
   erroredColumns?: ReadonlySet<string>;
@@ -391,10 +397,12 @@ export function SearchComposer({
             inputId={inputId}
             label="Search"
             size={size}
+            searchIcon={searchIcon}
             value={draft}
             diagnostics={showDiagnostics ? diagnostics : []}
             tokens={tokens}
             locked={locked}
+            transformPaste={transformPaste}
             placeholder={composerPlaceholder(registry)}
             action={askAiAction({ onActivateAi, aiFeaturesOffOrganizationId })}
             onValueChange={(value) => store.getState().actions.setDraft(value)}

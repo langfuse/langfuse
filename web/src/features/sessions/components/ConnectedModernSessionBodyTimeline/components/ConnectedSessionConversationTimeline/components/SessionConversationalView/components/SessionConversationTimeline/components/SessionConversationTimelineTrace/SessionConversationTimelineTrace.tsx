@@ -10,7 +10,15 @@ import {
 import { Button } from "@/src/components/ui/button";
 import { ActionButtonCountBadge } from "@/src/components/ui/ActionButtonCountBadge";
 import { type EventSessionTrace } from "@/src/features/sessions/sessionDetailPageTypes";
+import { Metric } from "@/src/components/design-system/Metric/Metric";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
+import { BreakdownTooltip } from "@/src/features/traces/components/BreakdownTooltip";
+import {
+  formatMetricCost,
+  formatMetricTokens,
+  hasBreakdown,
+} from "@/src/features/traces/components/ObservationMetadataBadgesTooltip";
+import { calculateAggregatedUsage } from "@/src/features/traces/fns/calculateAggregatedUsage";
 import { cn } from "@/src/utils/tailwind";
 import { SessionTranscriptContent } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationTimeline/components/SessionConversationTimelineTrace/components/SessionTranscriptContent/SessionTranscriptContent";
 import { type SessionTraceTranscriptState } from "@/src/features/sessions/hooks/useSessionTraceTranscripts";
@@ -57,7 +65,10 @@ export function SessionConversationTimelineTrace({
   threadNumber?: number;
   displayNumber?: string;
   threadCount?: number;
-  trace: Pick<EventSessionTrace, "id" | "name">;
+  trace: Pick<EventSessionTrace, "id" | "name"> &
+    Partial<
+      Pick<EventSessionTrace, "totalCost" | "usageDetails" | "costDetails">
+    >;
   turnNumber: number;
   state: PreparedSessionConversationTimelineTraceState;
   /** Without it the header names the item but offers no trace to open. */
@@ -91,6 +102,17 @@ export function SessionConversationTimelineTrace({
     variant !== "single-trace" &&
     visibleThreads.length > 1 &&
     visibleThreadIndex >= 0;
+  const showTurnMetrics = !placeholderHeader && variant !== "single-trace";
+  const usageDetails = trace.usageDetails;
+  const costDetails = trace.costDetails;
+  const totalTokens = usageDetails
+    ? calculateAggregatedUsage(usageDetails).total
+    : 0;
+  const totalCost = trace.totalCost ?? 0;
+  const hasTokens = showTurnMetrics && totalTokens > 0;
+  const hasCost = showTurnMetrics && totalCost > 0;
+  const headerActionSurfaceClassName =
+    variant === "session" ? "bg-card dark:bg-background" : "bg-background";
   return (
     <div
       className={cn(
@@ -172,7 +194,10 @@ export function SessionConversationTimelineTrace({
               <div
                 role="group"
                 aria-label="Trace annotation actions"
-                className="bg-card dark:bg-background pointer-events-none absolute top-1/2 right-0 flex -translate-y-1/2 items-center gap-1 pl-2 opacity-0 group-focus-within/trace-header:pointer-events-auto group-focus-within/trace-header:opacity-100 group-hover/trace-header:pointer-events-auto group-hover/trace-header:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
+                className={cn(
+                  headerActionSurfaceClassName,
+                  "pointer-events-none absolute top-1/2 right-0 flex -translate-y-1/2 items-center gap-1 pl-2 opacity-0 group-focus-within/trace-header:pointer-events-auto group-focus-within/trace-header:opacity-100 group-hover/trace-header:pointer-events-auto group-hover/trace-header:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100",
+                )}
               >
                 {[
                   {
@@ -222,15 +247,53 @@ export function SessionConversationTimelineTrace({
                 )}
               </div>
             )}
+            {!annotationActions && onOpenTrace && (
+              <button
+                type="button"
+                className={cn(
+                  headerActionSurfaceClassName,
+                  "text-muted-foreground hover:text-foreground pointer-events-none absolute top-1/2 right-0 -translate-y-1/2 pl-2 font-mono text-xs opacity-0 group-focus-within/trace-header:pointer-events-auto group-focus-within/trace-header:opacity-100 group-hover/trace-header:pointer-events-auto group-hover/trace-header:opacity-100 hover:underline focus-visible:pointer-events-auto focus-visible:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100",
+                )}
+                onClick={onOpenTrace}
+              >
+                Open trace
+              </button>
+            )}
           </div>
-          {!annotationActions && onOpenTrace && (
-            <button
-              type="button"
-              className="text-muted-foreground hover:text-foreground shrink-0 font-mono text-xs opacity-0 group-focus-within/trace-header:opacity-100 group-hover/trace-header:opacity-100 hover:underline focus-visible:opacity-100"
-              onClick={onOpenTrace}
-            >
-              Open trace
-            </button>
+          {(hasTokens || hasCost) && (
+            <div className="flex shrink-0 items-center gap-3 tabular-nums">
+              {hasTokens &&
+                (usageDetails && hasBreakdown(usageDetails) ? (
+                  <BreakdownTooltip details={usageDetails} isCost={false}>
+                    <Metric
+                      size="sm"
+                      interactive
+                      value={formatMetricTokens(totalTokens)}
+                    />
+                  </BreakdownTooltip>
+                ) : (
+                  <Metric size="sm" value={formatMetricTokens(totalTokens)} />
+                ))}
+              {hasCost && (
+                <span className="flex min-w-[3.5rem] justify-end">
+                  {costDetails && hasBreakdown(costDetails) ? (
+                    <BreakdownTooltip details={costDetails} isCost={true}>
+                      <Metric
+                        size="sm"
+                        interactive
+                        value={formatMetricCost(totalCost)}
+                      />
+                    </BreakdownTooltip>
+                  ) : (
+                    <Metric
+                      size="sm"
+                      value={formatMetricCost(totalCost)}
+                      title={`exact $${totalCost.toFixed(6)}`}
+                    />
+                  )}
+                </span>
+              )}
+            </div>
           )}
           {variant !== "single-trace" && hiddenThreadCount > 0 && (
             <Tooltip

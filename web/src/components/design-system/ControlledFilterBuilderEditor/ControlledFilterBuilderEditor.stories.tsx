@@ -119,3 +119,40 @@ export const MultiValueInForm = meta.story({
     );
   },
 });
+
+export const TypedValues = MultiValueInForm.extend({
+  name: "(Test) Enter only adds typed values",
+  args: {
+    columns: [
+      {
+        id: "session",
+        name: "Session ID",
+        type: "string",
+        internal: "session",
+        multipleValues: true,
+      },
+    ],
+    draft: [
+      {
+        column: "Session ID",
+        type: "stringOptions",
+        operator: "any of",
+        value: ["id-10"],
+      },
+    ],
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const page = within(canvasElement.ownerDocument.body);
+    await userEvent.click(canvas.getByRole("combobox", { name: "Values" }));
+    await userEvent.type(
+      await page.findByPlaceholderText("Add value"),
+      "id-1{Enter}{Enter}",
+    );
+
+    await expect(args.onDraftChange).toHaveBeenLastCalledWith(
+      [expect.objectContaining({ value: ["id-10", "id-1"] })],
+      expect.anything(),
+    );
+  },
+});
