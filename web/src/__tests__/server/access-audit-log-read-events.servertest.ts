@@ -42,6 +42,7 @@ import {
   InternalServerError,
   Role,
 } from "@langfuse/shared";
+import { createOrgMembership } from "@langfuse/shared/memberships";
 import { prisma } from "@langfuse/shared/src/db";
 import {
   OrganizationId,
@@ -63,6 +64,9 @@ import {
   BatchExportQueue,
 } from "@langfuse/shared/src/server";
 import { handleGetScore } from "@/src/features/mcp/server/scores/tools/getScore";
+import { OAUTH_GRANT_KEY_PREFIX } from "@/src/features/oauth/server/utils";
+import { apiScopeActions } from "@/src/features/oauth/scopes";
+import { ContextResolver } from "@/src/features/auth/policy/contextResolver";
 import type { AuthorizedServerContext } from "@/src/features/mcp/types";
 import { mockAuthContext } from "@/src/__tests__/server/mcp-auth-fixtures";
 import getTraceHandler from "@/src/pages/api/public/traces/[traceId]";
@@ -315,6 +319,65 @@ describe("access events on the MCP getScore tool", () => {
           name: "Agent User",
           email: user.email,
         },
+      }),
+    ]);
+  });
+
+  it("records a read through an OAuth connection as the user who connected it", async () => {
+    const fixture = await setupOrg(true);
+    const user = await prisma.user.create({
+      data: { email: `${randomUUID()}@example.com`, name: "OAuth User" },
+    });
+    const membership = await createOrgMembership(prisma, {
+      orgId: fixture.orgId,
+      userId: user.id,
+      role: Role.MEMBER,
+    });
+    const client = await prisma.oAuthClient.create({
+      data: {
+        clientId: `https://client.example/${randomUUID()}/client.json`,
+        registration: "CIMD",
+        name: "Example client",
+      },
+    });
+    const grant = await prisma.oAuthGrant.create({
+      data: {
+        id: randomUUID(),
+        clientId: client.id,
+        orgMembershipId: membership.id,
+        scopes: ["scores:read"],
+        resources: [],
+        payload: {},
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      },
+    });
+    const score = createTraceScore({ project_id: fixture.projectId });
+    await createScoresCh([score]);
+    const resolved = await new ContextResolver().resolve({
+      authorization: "ephemeral",
+      userId: user.id,
+      actions: apiScopeActions(grant.scopes),
+      resources: [ProjectId("*")],
+      oauthGrant: {
+        grantId: grant.id,
+        clientId: client.clientId,
+        orgId: fixture.orgId,
+      },
+    });
+    if (!resolved.success) throw new Error("the OAuth caller did not resolve");
+    const context: AuthorizedServerContext = {
+      ...(await mcpContext(fixture)),
+      apiKeyId: `${OAUTH_GRANT_KEY_PREFIX}${grant.id}`,
+      userId: user.id,
+      auth: resolved.context,
+    };
+
+    await handleGetScore({ scoreId: score.id }, context);
+
+    expect(await accessEvents(fixture.orgId)).toEqual([
+      expect.objectContaining({
+        surface: "mcp",
+        actor: expect.objectContaining({ type: "USER", userId: user.id }),
       }),
     ]);
   });

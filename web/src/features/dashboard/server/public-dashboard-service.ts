@@ -1,6 +1,5 @@
 import {
   DashboardService,
-  type ApiAccessScope,
   type DashboardDomain,
 } from "@langfuse/shared/src/server";
 import {
@@ -8,7 +7,7 @@ import {
   LangfuseConflictError,
   LangfuseNotFoundError,
 } from "@langfuse/shared";
-import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { auditLog, type AuditScope } from "@/src/features/audit-logs/auditLog";
 import {
   DashboardSchema,
   type DashboardPlacementSchema,
@@ -164,7 +163,7 @@ export async function getPublicDashboard(params: {
 export async function createPublicDashboard(params: {
   projectId: string;
   input: DashboardInput;
-  auditScope: Pick<ApiAccessScope, "orgId" | "apiKeyId">;
+  auditScope: AuditScope;
 }) {
   const definition = params.input.definition
     ? { widgets: params.input.definition.widgets.map(toInternalPlacement) }
@@ -186,13 +185,15 @@ export async function createPublicDashboard(params: {
   );
   const result = toApiDashboard(dashboard);
   await auditLog({
-    action: "create",
-    resourceType: "dashboard",
-    resourceId: dashboard.id,
-    projectId: params.projectId,
-    orgId: params.auditScope.orgId,
-    apiKeyId: params.auditScope.apiKeyId,
-    after: result,
+    ctx: params.auditScope.auth,
+    input: {
+      action: "create",
+      resourceType: "dashboard",
+      resourceId: dashboard.id,
+      projectId: params.projectId,
+      orgId: params.auditScope.orgId,
+      after: result,
+    },
   });
   return result;
 }
@@ -201,7 +202,7 @@ export async function updatePublicDashboard(params: {
   projectId: string;
   dashboardId: string;
   input: DashboardPatch;
-  auditScope: Pick<ApiAccessScope, "orgId" | "apiKeyId">;
+  auditScope: AuditScope;
 }) {
   const current = await getProjectDashboardOrThrow(
     params.projectId,
@@ -248,14 +249,16 @@ export async function updatePublicDashboard(params: {
     );
   const result = toApiDashboard(dashboard);
   await auditLog({
-    action: "update",
-    resourceType: "dashboard",
-    resourceId: dashboard.id,
-    projectId: params.projectId,
-    orgId: params.auditScope.orgId,
-    apiKeyId: params.auditScope.apiKeyId,
-    before: toApiDashboard(current),
-    after: result,
+    ctx: params.auditScope.auth,
+    input: {
+      action: "update",
+      resourceType: "dashboard",
+      resourceId: dashboard.id,
+      projectId: params.projectId,
+      orgId: params.auditScope.orgId,
+      before: toApiDashboard(current),
+      after: result,
+    },
   });
   return result;
 }
@@ -263,7 +266,7 @@ export async function updatePublicDashboard(params: {
 export async function deletePublicDashboard(params: {
   projectId: string;
   dashboardId: string;
-  auditScope: Pick<ApiAccessScope, "orgId" | "apiKeyId">;
+  auditScope: AuditScope;
 }) {
   const current = await getProjectDashboardOrThrow(
     params.projectId,
@@ -271,13 +274,15 @@ export async function deletePublicDashboard(params: {
   );
   await DashboardService.deleteDashboard(params.dashboardId, params.projectId);
   await auditLog({
-    action: "delete",
-    resourceType: "dashboard",
-    resourceId: current.id,
-    projectId: params.projectId,
-    orgId: params.auditScope.orgId,
-    apiKeyId: params.auditScope.apiKeyId,
-    before: toApiDashboard(current),
+    ctx: params.auditScope.auth,
+    input: {
+      action: "delete",
+      resourceType: "dashboard",
+      resourceId: current.id,
+      projectId: params.projectId,
+      orgId: params.auditScope.orgId,
+      before: toApiDashboard(current),
+    },
   });
 }
 
@@ -287,7 +292,7 @@ async function writeDashboardDefinition(params: {
   projectId: string;
   current: DashboardDomain;
   widgets: InternalPlacement[];
-  auditScope: Pick<ApiAccessScope, "orgId" | "apiKeyId">;
+  auditScope: AuditScope;
 }) {
   const dashboard = await DashboardService.updateDashboardDefinition(
     params.current.id,
@@ -295,14 +300,16 @@ async function writeDashboardDefinition(params: {
     { widgets: params.widgets },
   );
   await auditLog({
-    action: "update",
-    resourceType: "dashboard",
-    resourceId: dashboard.id,
-    projectId: params.projectId,
-    orgId: params.auditScope.orgId,
-    apiKeyId: params.auditScope.apiKeyId,
-    before: toApiDashboard(params.current),
-    after: toApiDashboard(dashboard),
+    ctx: params.auditScope.auth,
+    input: {
+      action: "update",
+      resourceType: "dashboard",
+      resourceId: dashboard.id,
+      projectId: params.projectId,
+      orgId: params.auditScope.orgId,
+      before: toApiDashboard(params.current),
+      after: toApiDashboard(dashboard),
+    },
   });
   return dashboard;
 }
@@ -311,7 +318,7 @@ export async function addPublicDashboardPlacement(params: {
   projectId: string;
   dashboardId: string;
   placement: PlacementCreate;
-  auditScope: Pick<ApiAccessScope, "orgId" | "apiKeyId">;
+  auditScope: AuditScope;
 }) {
   const current = await getProjectDashboardOrThrow(
     params.projectId,
@@ -358,7 +365,7 @@ export async function updatePublicDashboardPlacement(params: {
   dashboardId: string;
   placementId: string;
   placement: PlacementPatch;
-  auditScope: Pick<ApiAccessScope, "orgId" | "apiKeyId">;
+  auditScope: AuditScope;
 }) {
   const current = await getProjectDashboardOrThrow(
     params.projectId,
@@ -395,7 +402,7 @@ export async function deletePublicDashboardPlacement(params: {
   projectId: string;
   dashboardId: string;
   placementId: string;
-  auditScope: Pick<ApiAccessScope, "orgId" | "apiKeyId">;
+  auditScope: AuditScope;
 }) {
   const current = await getProjectDashboardOrThrow(
     params.projectId,

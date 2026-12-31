@@ -119,6 +119,17 @@ export type AuditLogActor =
       projectId?: string;
     };
 
+/**
+ * AuditScope is where a public API or MCP request changes something, and the
+ * caller the route authorized, whose principal names the actor: an API key, or
+ * the user an OAuth access token acts for.
+ */
+export type AuditScope = {
+  orgId: string;
+  projectId?: string;
+  auth: AuthorizationContext;
+};
+
 export type AuditLog = {
   resourceType: AuditableResource;
   resourceId: string;
@@ -367,7 +378,7 @@ export async function auditLog(
 }
 
 /** toAuditLogActor names the principal ctx authorizes in the org and project of a change */
-function toAuditLogActor(
+export function toAuditLogActor(
   ctx: AuthorizationContext,
   { orgId, projectId }: Pick<AuditLogParams, "orgId" | "projectId">,
 ): AuditLogActor {
@@ -376,7 +387,11 @@ function toAuditLogActor(
     case "admin":
       return { apiKeyId: "ADMIN_API_KEY", orgId, projectId };
     case "apiKey":
-      return { apiKeyId: principal.apiKeyId, orgId, projectId };
+      return {
+        apiKeyId: principal.auditApiKeyId ?? principal.apiKeyId,
+        orgId,
+        projectId,
+      };
     case "user":
       return {
         userId: principal.user.id,
@@ -426,6 +441,17 @@ function formatRoles(
     .map((set) => joinRoles(rolesFor({ policies: [set] }, tenant, resource)))
     .filter((roles) => roles !== undefined);
   return sets.join(" ") || undefined;
+}
+
+/** toCallerActor names the user ctx acts for, with the roles it holds on orgId and projectId, or null when it acts as an API key. */
+export function toCallerActor(
+  ctx: AuthorizationContext,
+  orgId: string,
+  projectId?: string,
+): StagedAuditLogActor | null {
+  const actor = toAuditLogActor(ctx, { orgId, projectId });
+  if (!("userId" in actor)) return null;
+  return userActor({ ...actor.user, id: actor.userId }, actor.access ?? {});
 }
 
 /** toUserActor names the session's user as actor, with the roles they hold on orgId and projectId. */

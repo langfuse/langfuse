@@ -31,9 +31,9 @@ export default withMiddlewares({
     querySchema: PatchScoreConfigQuery,
     bodySchema: PatchScoreConfigBody,
     responseSchema: PatchScoreConfigResponse,
-    fn: async ({ query, body, auth }) => {
+    fn: async ({ query, body, auth, ctx }) => {
       return await updateScoreConfig({
-        context: auth.scope,
+        context: { ...auth.scope, auth: ctx },
         configId: query.configId,
         body,
       });

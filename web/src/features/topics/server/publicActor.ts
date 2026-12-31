@@ -1,4 +1,5 @@
 import { ForbiddenError, type Plan } from "@langfuse/shared";
+import { actingUserId } from "@/src/features/auth/policy/helpers";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import { authorizeProject } from "@/src/features/rbac/authorize";
 
@@ -21,5 +22,12 @@ export function topicsActor({
   if (!ctx || !apiKeyId) throw new ForbiddenError();
   const access = authorizeProject(ctx, "topics:read", projectId);
   if (!access.success) throw access.error;
-  return { projectId, orgId, apiKeyId, plan };
+  return {
+    projectId,
+    orgId,
+    apiKeyId,
+    plan,
+    auth: ctx,
+    userId: actingUserId(ctx),
+  };
 }

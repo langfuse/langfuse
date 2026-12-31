@@ -3,6 +3,7 @@ import { env } from "@/src/env.mjs";
 import { InvalidRequestError, LangfuseNotFoundError } from "@langfuse/shared";
 import { defineTool } from "@/src/features/mcp/core/define-tool";
 import { runMcpTool } from "@/src/features/mcp/core/run-mcp-tool";
+import { type AuthorizedServerContext } from "@/src/features/mcp/types";
 import {
   buildDashboardUrl,
   DashboardService,
@@ -41,9 +42,11 @@ import {
 } from "../widgetContract";
 import { widgetDefinitionSaveSchema } from "@langfuse/shared/dashboards";
 
-const auditScope = (context: { orgId: string; apiKeyId: string }) => ({
+const auditScope = (
+  context: Pick<AuthorizedServerContext, "orgId" | "auth">,
+) => ({
   orgId: context.orgId,
-  apiKeyId: context.apiKeyId,
+  auth: context.auth,
 });
 // On add, id and position are optional: the service generates an id and
 // appends below existing tiles with the UI's default 6x6 size.

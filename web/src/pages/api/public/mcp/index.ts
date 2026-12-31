@@ -131,7 +131,7 @@ export default async function handler(
       return rateLimitCheck.sendRestResponseIfLimited(res);
     }
 
-    const credentialContext = await resolveMcpCredentialContext(req, {
+    const credentialContext = await resolveMcpCredentialContext(req, ctx, {
       projectId,
       apiKeyId: credential.apiKeyId,
       isInAppAgentKey: credential.isInAppAgentKey,
@@ -151,7 +151,6 @@ export default async function handler(
         req.headers,
         req.socket.remoteAddress,
       ),
-      auth: ctx,
     };
 
     logger.debug("MCP request authenticated", {
@@ -272,15 +271,16 @@ function requireOrganization(ctx: AuthorizationContext, orgId: string) {
   throw new ForbiddenError("Access denied: API key has no organization");
 }
 
-/** resolveMcpCredentialContext resolves the audited key identity and in-app agent access of an in-app agent key. */
+/** resolveMcpCredentialContext resolves a credential's key identity, the context its changes are audited under, and an in-app agent key's access. */
 async function resolveMcpCredentialContext(
   req: NextApiRequest,
+  auth: AuthorizationContext,
   scope: Pick<ServerContext, "projectId" | "apiKeyId"> & {
     isInAppAgentKey?: boolean;
   },
-): Promise<Pick<ServerContext, "apiKeyId" | "inAppAgent">> {
+): Promise<Pick<ServerContext, "apiKeyId" | "inAppAgent" | "auth">> {
   const { projectId, apiKeyId, isInAppAgentKey } = scope;
-  if (!isInAppAgentKey) return { apiKeyId };
+  if (!isInAppAgentKey) return { apiKeyId, auth };
   if (!apiKeyId) throw new ForbiddenError("Missing Halo credential identity.");
   if (!projectId) {
     throw new ForbiddenError("Halo credentials must be bound to a project.");
@@ -291,7 +291,11 @@ async function resolveMcpCredentialContext(
     select: { id: true },
   });
   if (interactiveKey) {
-    return { apiKeyId, inAppAgent: getInAppAgentContext(req, isInAppAgentKey) };
+    return {
+      apiKeyId,
+      auth,
+      inAppAgent: getInAppAgentContext(req, isInAppAgentKey),
+    };
   }
 
   const run = await prisma.inAppAgentRun.findFirst({
@@ -315,13 +319,20 @@ async function resolveMcpCredentialContext(
     },
   });
   const occurrence = run?.haloAutomationRun;
-  if (!occurrence) {
+  const { principal } = auth;
+  if (!occurrence || principal.kind !== "apiKey") {
     throw new ForbiddenError("The Halo automation credential is inactive.");
   }
 
+  // Audit records name the durable automation, not the run's temporary key.
+  // The principal keeps its apiKeyId, which the Halo-only tool guard compares.
+  const automationKeyId = `halo-automation:${occurrence.automationId}`;
   return {
-    // Audit records use the durable automation identity, not the temporary key.
-    apiKeyId: `halo-automation:${occurrence.automationId}`,
+    apiKeyId: automationKeyId,
+    auth: {
+      ...auth,
+      principal: { ...principal, auditApiKeyId: automationKeyId },
+    },
     inAppAgent: await getHaloAutomationContext(projectId, occurrence),
   };
 }

@@ -27,11 +27,11 @@ export default withUnstablePublicApiMiddlewares({
     action: "dashboards:CUD",
     bodySchema: PostUnstableDashboardBody,
     responseSchema: PostUnstableDashboardResponse,
-    fn: ({ body, auth }) =>
+    fn: ({ body, auth, ctx }) =>
       createPublicDashboard({
         projectId: auth.scope.projectId,
         input: body,
-        auditScope: auth.scope,
+        auditScope: { ...auth.scope, auth: ctx },
       }),
   }),
 });

@@ -1,3 +1,4 @@
+import { toAuditLogActor } from "@/src/features/audit-logs/auditLog";
 import { withMiddlewares } from "@/src/features/public-api/server/withMiddlewares";
 import { createAuthedProjectAPIRoute } from "@/src/features/public-api/server/createAuthedProjectAPIRoute";
 import { assertAccess } from "@/src/features/rbac/utils/checkAccess";
@@ -65,11 +66,10 @@ export default withMiddlewares({
       const result = await service.upsert({
         owner,
         input: body,
-        actor: {
-          projectId: auth.scope.projectId,
+        actor: toAuditLogActor(ctx, {
           orgId: auth.scope.orgId,
-          apiKeyId: auth.scope.apiKeyId,
-        },
+          projectId: auth.scope.projectId,
+        }),
       });
 
       res.status(result.created ? 201 : 200);

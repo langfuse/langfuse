@@ -22,7 +22,7 @@ export const [deleteModelTool, handleDeleteModel] = defineTool({
         const result = await deleteModelForApi({
           projectId: context.projectId,
           orgId: context.orgId,
-          apiKeyId: context.apiKeyId,
+          auth: context.auth,
           modelId: input.modelId,
         });
 

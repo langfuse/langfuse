@@ -128,8 +128,8 @@ function summaryResult(row: BatchRow): TopicExecution {
   };
 }
 
-/** Only interactive Halo supplies a verified user in addition to its temporary key. */
-export type TopicRequestActor = { apiKeyId: string; haloUserId?: string };
+/** TopicRequestActor is the key a Topics request comes with, and the user it acts for: a Halo run's user or an OAuth token's user. */
+export type TopicRequestActor = { apiKeyId: string; userId?: string };
 
 /** Postgres owns compact execution settings and progress, never per-trace payloads. */
 export async function createTopicExecution(
@@ -156,8 +156,9 @@ export async function createTopicExecution(
       ? executionIdForRequest(input.projectId, input.requestId)
       : hash([
           input.projectId,
-          actor.haloUserId ? "halo" : "api-key",
-          actor.haloUserId ?? actor.apiKeyId,
+          // "halo" labels every user namespace and is part of stored execution ids.
+          actor.userId ? "halo" : "api-key",
+          actor.userId ?? actor.apiKeyId,
           input.requestId,
         ]).slice(0, 32);
   const requestHash = originalRequestHash ?? hash(input);
@@ -230,7 +231,7 @@ export async function createTopicExecution(
         userId:
           typeof actor === "string"
             ? actor
-            : (actor.haloUserId ?? `api-key:${actor.apiKeyId}`),
+            : (actor.userId ?? `api-key:${actor.apiKeyId}`),
         actionType: TOPICS_ACTION,
         tableName: "traces",
         status: BatchActionStatus.Queued,

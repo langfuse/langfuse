@@ -1,7 +1,8 @@
 import { v4 } from "uuid";
 import type { z } from "zod";
 
-import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { auditLog, type AuditScope } from "@/src/features/audit-logs/auditLog";
+import { actingUserId } from "@/src/features/auth/policy/helpers";
 import { validateCommentReferenceObject } from "@/src/features/comments/validateCommentReferenceObject";
 import type {
   GetCommentV1Query,
@@ -11,11 +12,7 @@ import type {
 import { InvalidRequestError, LangfuseNotFoundError } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 
-type CommentAuditScope = {
-  projectId: string;
-  orgId: string;
-  apiKeyId: string;
-};
+type CommentAuditScope = { projectId: string } & AuditScope;
 
 type CreateCommentInput = {
   input: z.infer<typeof PostCommentsV1Body>;
@@ -95,16 +92,38 @@ const throwIfAuthorNotInOrganization = async ({
   }
 };
 
+/**
+ * commentAuthor is who a comment is written by. A caller acting for a user,
+ * such as an OAuth token, writes as that user and cannot name anyone else; an
+ * API key may name any member of its organization.
+ */
+const commentAuthor = async (
+  auditScope: CommentAuditScope,
+  authorUserId: string | null | undefined,
+) => {
+  const callerUserId = actingUserId(auditScope.auth);
+  if (callerUserId) {
+    if (authorUserId != null && authorUserId !== callerUserId) {
+      throw new InvalidRequestError(
+        "authorUserId must be the user the access token acts for.",
+      );
+    }
+    return callerUserId;
+  }
+  if (authorUserId != null) {
+    await throwIfAuthorNotInOrganization({
+      authorUserId,
+      orgId: auditScope.orgId,
+    });
+  }
+  return authorUserId;
+};
+
 export const createCommentForApi = async ({
   input,
   auditScope,
 }: CreateCommentInput) => {
-  if (input.authorUserId != null) {
-    await throwIfAuthorNotInOrganization({
-      authorUserId: input.authorUserId,
-      orgId: auditScope.orgId,
-    });
-  }
+  const authorUserId = await commentAuthor(auditScope, input.authorUserId);
 
   const result = await validateCommentReferenceObject({
     ctx: { prisma, auth: { scope: { projectId: auditScope.projectId } } },
@@ -124,20 +143,22 @@ export const createCommentForApi = async ({
       content: input.content,
       objectId: input.objectId,
       objectType: input.objectType,
-      authorUserId: input.authorUserId,
+      authorUserId,
       id: v4(),
       projectId: auditScope.projectId,
     },
   });
 
   await auditLog({
-    action: "create",
-    resourceType: "comment",
-    resourceId: comment.id,
-    projectId: auditScope.projectId,
-    orgId: auditScope.orgId,
-    apiKeyId: auditScope.apiKeyId,
-    after: comment,
+    ctx: auditScope.auth,
+    input: {
+      action: "create",
+      resourceType: "comment",
+      resourceId: comment.id,
+      projectId: auditScope.projectId,
+      orgId: auditScope.orgId,
+      after: comment,
+    },
   });
 
   return { id: comment.id };

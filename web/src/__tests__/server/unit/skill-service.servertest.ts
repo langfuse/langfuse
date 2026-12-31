@@ -8,6 +8,7 @@ import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import { SkillService } from "@/src/features/skills/server/skill-service";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+import type * as AuditLog from "@/src/features/audit-logs/auditLog";
 
 const queueAdd = vi.hoisted(() => vi.fn());
 vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
@@ -24,7 +25,8 @@ const env = vi.hoisted(() => ({
 }));
 vi.mock("@/src/env.mjs", () => ({ env }));
 
-vi.mock("@/src/features/audit-logs/auditLog", () => ({
+vi.mock("@/src/features/audit-logs/auditLog", async (importOriginal) => ({
+  ...(await importOriginal<typeof AuditLog>()),
   auditLog: vi.fn(),
 }));
 

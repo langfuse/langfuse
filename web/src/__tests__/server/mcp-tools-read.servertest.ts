@@ -35,6 +35,7 @@ vi.mock(
   }),
 );
 
+import { mockAuthContext } from "@/src/__tests__/server/mcp-auth-fixtures";
 import {
   Client,
   InMemoryTransport,
@@ -420,6 +421,12 @@ describe("MCP Read Tools", () => {
         projectId: setup.projectId,
         orgId: setup.orgId,
         apiKeyId: setup.apiKeyId,
+        ctx: mockAuthContext({
+          orgId: setup.orgId,
+          projectId: setup.projectId,
+          actions: [],
+          apiKeyId: setup.apiKeyId,
+        }),
       };
       const version = await service.createVersion({
         projectId: setup.projectId,

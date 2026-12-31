@@ -52,7 +52,7 @@ export async function runFacetTest(
   context: AuthorizedServerContext,
   input: z.infer<typeof testFacetInput>,
 ) {
-  const { projectId, orgId, apiKeyId } = context;
+  const { projectId, orgId } = context;
   const { traceId, startTime } = input;
   const automaticProcessing = await assertTopicsConfigured(projectId, true);
   if (
@@ -81,14 +81,16 @@ export async function runFacetTest(
       ? { facetId: definition.id, version: definition.version }
       : {};
   await auditLog({
-    projectId,
-    orgId,
-    apiKeyId,
-    resourceType: "trace",
-    resourceId: traceId,
-    action: "testTopicFacet",
-    after: { ...ref, status: result.status },
-    request: context.auditRequest,
+    ctx: context.auth,
+    input: {
+      projectId,
+      orgId,
+      resourceType: "trace",
+      resourceId: traceId,
+      action: "testTopicFacet",
+      after: { ...ref, status: result.status },
+      request: context.auditRequest,
+    },
   });
   await recordMcpAccess(context, {
     route: "testTopicFacet",

@@ -20,11 +20,11 @@ export const evaluatorApiHandler = withStablePublicApiMiddlewares({
     action: "evaluator:read",
     querySchema: EvaluatorIdQuery,
     responseSchema: Evaluator,
-    fn: ({ query, auth }) =>
+    fn: ({ query, auth, ctx }) =>
       getEvaluatorForPublicApi({
         projectId: auth.scope.projectId,
         evaluatorId: query.evaluatorId,
-        auditScope: auth.scope,
+        auditScope: { ...auth.scope, auth: ctx },
       }),
   }),
   PATCH: createStablePublicApiRoute({
@@ -33,12 +33,12 @@ export const evaluatorApiHandler = withStablePublicApiMiddlewares({
     querySchema: EvaluatorIdQuery,
     bodySchema: UpdateEvaluatorBody,
     responseSchema: Evaluator,
-    fn: ({ query, body, auth }) =>
+    fn: ({ query, body, auth, ctx }) =>
       updateEvaluatorForPublicApi({
         projectId: auth.scope.projectId,
         evaluatorId: query.evaluatorId,
         input: body,
-        auditScope: auth.scope,
+        auditScope: { ...auth.scope, auth: ctx },
       }),
   }),
   DELETE: createStablePublicApiRoute({
@@ -46,11 +46,11 @@ export const evaluatorApiHandler = withStablePublicApiMiddlewares({
     action: "evaluator:CUD",
     querySchema: EvaluatorIdQuery,
     responseSchema: DeleteEvaluatorResponse,
-    fn: ({ query, auth }) =>
+    fn: ({ query, auth, ctx }) =>
       deleteEvaluatorForPublicApi({
         projectId: auth.scope.projectId,
         evaluatorId: query.evaluatorId,
-        auditScope: auth.scope,
+        auditScope: { ...auth.scope, auth: ctx },
       }),
   }),
 });

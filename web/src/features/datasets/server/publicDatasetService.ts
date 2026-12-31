@@ -2,7 +2,7 @@ import type { NextApiResponse } from "next";
 import { createHash } from "node:crypto";
 import { v4 } from "uuid";
 import { omit } from "lodash";
-import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { auditLog, type AuditScope } from "@/src/features/audit-logs/auditLog";
 import { addDatasetRunItemsToEvalQueue } from "@/src/features/evals/server/addDatasetRunItemsToEvalQueue";
 import {
   createOrFetchDatasetRun,
@@ -63,11 +63,7 @@ import { upsertDataset } from "./actions/createDataset";
 
 import type { z } from "zod";
 
-type DatasetAuditScope = {
-  projectId: string;
-  orgId: string;
-  apiKeyId: string;
-};
+type DatasetAuditScope = { projectId: string } & AuditScope;
 
 type ListDatasetsInput = z.infer<typeof GetDatasetsV2Query> & {
   projectId: string;
@@ -115,7 +111,7 @@ type CreateDatasetItemInput = {
 type CreateDatasetRunItemInput = {
   body: z.infer<typeof PostDatasetRunItemsV1Body>;
   auth: AuthHeaderValidVerificationResultIngestion;
-  auditScope?: Pick<DatasetAuditScope, "orgId" | "apiKeyId">;
+  auditScope?: Pick<DatasetAuditScope, "orgId" | "auth">;
   res?: NextApiResponse;
 };
 
@@ -286,14 +282,16 @@ export const createDatasetForApi = async ({
 
   if (auditScope) {
     await auditLog({
-      action: existingDataset ? "update" : "create",
-      resourceType: "dataset",
-      resourceId: dataset.id,
-      projectId,
-      orgId: auditScope.orgId,
-      apiKeyId: auditScope.apiKeyId,
-      before: existingDataset ?? undefined,
-      after: dataset,
+      ctx: auditScope.auth,
+      input: {
+        action: existingDataset ? "update" : "create",
+        resourceType: "dataset",
+        resourceId: dataset.id,
+        projectId,
+        orgId: auditScope.orgId,
+        before: existingDataset ?? undefined,
+        after: dataset,
+      },
     });
   }
 
@@ -666,16 +664,18 @@ export const createDatasetItemForApi = async ({
 
     if (auditScope) {
       await auditLog({
-        action: existingDatasetItem ? "update" : "create",
-        resourceType: "datasetItem",
-        resourceId: datasetItem.id,
-        projectId,
-        orgId: auditScope.orgId,
-        apiKeyId: auditScope.apiKeyId,
-        before: existingDatasetItem
-          ? omit(existingDatasetItem, ["input", "expectedOutput", "metadata"])
-          : undefined,
-        after: omit(datasetItem, ["input", "expectedOutput", "metadata"]),
+        ctx: auditScope.auth,
+        input: {
+          action: existingDatasetItem ? "update" : "create",
+          resourceType: "datasetItem",
+          resourceId: datasetItem.id,
+          projectId,
+          orgId: auditScope.orgId,
+          before: existingDatasetItem
+            ? omit(existingDatasetItem, ["input", "expectedOutput", "metadata"])
+            : undefined,
+          after: omit(datasetItem, ["input", "expectedOutput", "metadata"]),
+        },
       });
     }
 
@@ -728,7 +728,7 @@ export const createDatasetItemForApi = async ({
 export const deleteDatasetItemForApi = async ({
   projectId,
   orgId,
-  apiKeyId,
+  auth,
   datasetItemId,
 }: DeleteDatasetItemInput) => {
   const result = await deleteDatasetItem({
@@ -737,13 +737,15 @@ export const deleteDatasetItemForApi = async ({
   });
 
   await auditLog({
-    action: "delete",
-    resourceType: "datasetItem",
-    resourceId: datasetItemId,
-    projectId,
-    orgId,
-    apiKeyId,
-    before: omit(result.deletedItem, ["input", "expectedOutput", "metadata"]),
+    ctx: auth,
+    input: {
+      action: "delete",
+      resourceType: "datasetItem",
+      resourceId: datasetItemId,
+      projectId,
+      orgId,
+      before: omit(result.deletedItem, ["input", "expectedOutput", "metadata"]),
+    },
   });
 
   return {
@@ -960,13 +962,15 @@ export const createDatasetRunItemForApi = async ({
 
   if (auditScope) {
     await auditLog({
-      action: "create",
-      resourceType: "datasetRunItem",
-      resourceId: datasetRunItem.id,
-      projectId,
-      orgId: auditScope.orgId,
-      apiKeyId: auditScope.apiKeyId,
-      after: datasetRunItem,
+      ctx: auditScope.auth,
+      input: {
+        action: "create",
+        resourceType: "datasetRunItem",
+        resourceId: datasetRunItem.id,
+        projectId,
+        orgId: auditScope.orgId,
+        after: datasetRunItem,
+      },
     });
   }
 
@@ -1251,7 +1255,7 @@ export const getDatasetRunByIdForApi = async ({
 export const deleteDatasetRunForApi = async ({
   projectId,
   orgId,
-  apiKeyId,
+  auth,
   name,
   runName,
 }: DeleteDatasetRunInput) => {
@@ -1276,13 +1280,15 @@ export const deleteDatasetRunForApi = async ({
   });
 
   await auditLog({
-    action: "delete",
-    resourceType: "datasetRun",
-    resourceId: datasetRun.id,
-    projectId,
-    orgId,
-    apiKeyId,
-    before: datasetRun,
+    ctx: auth,
+    input: {
+      action: "delete",
+      resourceType: "datasetRun",
+      resourceId: datasetRun.id,
+      projectId,
+      orgId,
+      before: datasetRun,
+    },
   });
 
   // Trigger async delete of dataset run items
@@ -1301,7 +1307,7 @@ export const deleteDatasetRunForApi = async ({
 export const deleteDatasetRunByIdForApi = async ({
   projectId,
   orgId,
-  apiKeyId,
+  auth,
   datasetId,
   datasetRunId,
 }: DeleteDatasetRunByIdInput) => {
@@ -1322,13 +1328,15 @@ export const deleteDatasetRunByIdForApi = async ({
   });
 
   await auditLog({
-    action: "delete",
-    resourceType: "datasetRun",
-    resourceId: datasetRun.id,
-    projectId,
-    orgId,
-    apiKeyId,
-    before: datasetRun,
+    ctx: auth,
+    input: {
+      action: "delete",
+      resourceType: "datasetRun",
+      resourceId: datasetRun.id,
+      projectId,
+      orgId,
+      before: datasetRun,
+    },
   });
 
   await addToDeleteDatasetQueue({

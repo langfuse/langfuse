@@ -34,13 +34,13 @@ export default withMiddlewares({
     bodySchema: UpdateAnnotationQueueItemBody,
     responseSchema: UpdateAnnotationQueueItemResponse,
     rateLimitResource: "annotation-queues",
-    fn: async ({ query, body, auth }) =>
+    fn: async ({ query, body, auth, ctx }) =>
       await updateAnnotationQueueItemForApi({
         projectId: auth.scope.projectId,
         queueId: query.queueId,
         itemId: query.itemId,
         input: body,
-        auditScope: auth.scope,
+        auditScope: { ...auth.scope, auth: ctx },
       }),
   }),
   DELETE: createAuthedProjectAPIRoute({
@@ -49,12 +49,12 @@ export default withMiddlewares({
     querySchema: DeleteAnnotationQueueItemQuery,
     responseSchema: DeleteAnnotationQueueItemResponse,
     rateLimitResource: "annotation-queues",
-    fn: async ({ query, auth }) =>
+    fn: async ({ query, auth, ctx }) =>
       await deleteAnnotationQueueItemForApi({
         projectId: auth.scope.projectId,
         queueId: query.queueId,
         itemId: query.itemId,
-        auditScope: auth.scope,
+        auditScope: { ...auth.scope, auth: ctx },
       }),
   }),
 });

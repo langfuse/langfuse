@@ -38,7 +38,11 @@ import {
 import { env } from "@/src/env.mjs";
 import type { ProjectAuthedContext } from "@/src/server/api/trpc";
 import type { AuthorizationContext } from "@/src/features/auth/policy/types";
-import { auditLog } from "@/src/features/audit-logs/auditLog";
+import {
+  auditLog,
+  type AuditLogActor,
+  toAuditLogActor,
+} from "@/src/features/audit-logs/auditLog";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { checkHasProtectedLabels } from "@/src/features/prompts/server/utils/checkHasProtectedLabels";
 import {
@@ -56,7 +60,12 @@ type SkillChange = { skill: SkillVersionResponse; action: TriggerEventAction };
 
 type SkillActor =
   | Pick<ProjectAuthedContext, "session">
-  | (ApiKeyProjectContext & { ctx?: AuthorizationContext });
+  | (ApiKeyProjectContext & { ctx: AuthorizationContext });
+
+/** skillAuditActor records a skill change as the session's user, or as whom an API caller's principal names. */
+function skillAuditActor(actor: SkillActor): AuditLogActor {
+  return "session" in actor ? actor : toAuditLogActor(actor.ctx, actor);
+}
 
 const skillFilesInclude = {
   files: {
@@ -257,7 +266,7 @@ export class SkillService {
       });
       await auditLog(
         {
-          ...params.actor,
+          ...skillAuditActor(params.actor),
           resourceType: "skill",
           action: "create",
           resourceId: skill.id,
@@ -584,7 +593,7 @@ export class SkillService {
         });
         await auditLog(
           {
-            ...params.actor,
+            ...skillAuditActor(params.actor),
             resourceType: "skill",
             action: "setLabel",
             resourceId: version.id,
@@ -646,7 +655,7 @@ export class SkillService {
       }
       await auditLog(
         {
-          ...params.actor,
+          ...skillAuditActor(params.actor),
           resourceType: "skill",
           action: "setTag",
           resourceId: params.name,
@@ -685,7 +694,7 @@ export class SkillService {
       });
       await auditLog(
         {
-          ...params.actor,
+          ...skillAuditActor(params.actor),
           resourceType: "skill",
           action: "delete",
           resourceId: params.name,
@@ -741,7 +750,7 @@ export class SkillService {
       });
       await auditLog(
         {
-          ...params.actor,
+          ...skillAuditActor(params.actor),
           resourceType: "skill",
           action: "delete",
           resourceId: target.id,
@@ -780,7 +789,7 @@ export class SkillService {
           });
           await auditLog(
             {
-              ...params.actor,
+              ...skillAuditActor(params.actor),
               resourceType: "skill",
               action: "setLabel",
               resourceId: latest.id,
@@ -942,7 +951,7 @@ export class SkillService {
     });
     await auditLog(
       {
-        ...params.actor,
+        ...skillAuditActor(params.actor),
         resourceType: "skill",
         action: "setLabel",
         resourceId: params.latest.id,

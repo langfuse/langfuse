@@ -16,11 +16,11 @@ export default withMiddlewares({
     bodySchema: PostDatasetsV2Body,
     responseSchema: PostDatasetsV2Response,
     rateLimitResource: "datasets",
-    fn: async ({ body, auth }) => {
+    fn: async ({ body, auth, ctx }) => {
       const dataset = await createDatasetForApi({
         input: body,
         projectId: auth.scope.projectId,
-        auditScope: auth.scope,
+        auditScope: { ...auth.scope, auth: ctx },
       });
 
       return dataset;
