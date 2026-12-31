@@ -625,6 +625,76 @@ describe("transcript fixtures", () => {
     expect(unanchoredTail?.threads).toHaveLength(2);
   });
 
+  it("strips claimed tool results from mixed messages when matching threads", () => {
+    const step = (id: string, input: unknown[], output: unknown[]) => ({
+      ...generation(id, [], []),
+      input: JSON.stringify(input),
+      output: JSON.stringify(output),
+    });
+    const msg = (role: string, content: unknown) => ({ role, content });
+    const inspect = (steps: ReturnType<typeof step>[]) => {
+      const t = assembleTranscript(steps);
+      const first = t?.threads[0];
+      return {
+        threads: t?.threads.length,
+        history: first?.conversationHistory.length,
+        observations: first?.currentTurn.observations.map(({ id }) => id),
+        roles: first?.currentTurn.messages.map(({ role }) => role),
+      };
+    };
+    const ask = msg("user", "Check status");
+    const call = msg("assistant", [
+      { type: "tool_use", id: "c1", name: "lookup", input: {} },
+    ]);
+    const mixedUser = msg("user", [
+      { type: "tool_result", tool_use_id: "c1", content: "green" },
+      { type: "text", text: "Now summarize" },
+    ]);
+    const reply = msg("assistant", "All green.");
+    const thanks = msg("user", "Thanks");
+
+    expect(
+      inspect([
+        step("1", [ask], [call]),
+        step("2", [ask, call, mixedUser], [reply]),
+        step("3", [ask, call, mixedUser, reply, thanks], []),
+      ]),
+    ).toEqual({
+      threads: 1,
+      history: 0,
+      observations: ["1", "2", "3"],
+      roles: ["user", "assistant", "tool", "user", "assistant", "user"],
+    });
+
+    const inlineAssistant = msg("assistant", [
+      { type: "server_tool_use", id: "s1", name: "web_search", input: {} },
+      {
+        type: "web_search_tool_result",
+        tool_use_id: "s1",
+        content: [{ type: "text", text: "docs" }],
+      },
+      { type: "text", text: "Found docs." },
+    ]);
+    expect(
+      inspect([
+        step("1", [ask], [inlineAssistant]),
+        step("2", [ask, inlineAssistant, thanks], [reply]),
+      ]),
+    ).toEqual({
+      threads: 1,
+      history: 0,
+      observations: ["1", "2"],
+      roles: ["user", "assistant", "tool", "user", "assistant"],
+    });
+
+    expect(
+      assembleTranscript([
+        step("1", [msg("user", "Now summarize")], []),
+        step("2", [mixedUser], []),
+      ])?.threads,
+    ).toHaveLength(2);
+  });
+
   it.each(transcriptFixtures)("$name", (fixture) => {
     const observations = fixture.observations.map((observation) =>
       convertObservation(createObservation(observation)),

@@ -40,10 +40,11 @@ export const createThread = (): ThreadState => ({
  */
 function findThreadWithReplacedMedia(
   threads: ThreadState[],
-  incomingKeys: Set<string | undefined>,
+  keysFor: (thread: ThreadState) => Set<string | undefined>,
 ) {
-  return threads.findLast(({ messages }) => {
-    const defining = messages.filter(contributesToContinuity);
+  return threads.findLast((thread) => {
+    const defining = thread.messages.filter(contributesToContinuity);
+    const incomingKeys = keysFor(thread);
     const lastMissingMedia = defining.findLastIndex(
       (message) => hasMedia(message) && !incomingKeys.has(message.identityKey),
     );
@@ -63,20 +64,40 @@ function findThreadWithReplacedMedia(
  * Find the newest thread whose continuity-defining messages all appear in the
  * input, falling back to replaced-media matching when no exact match exists.
  */
-export function findThread(threads: ThreadState[], input: PreparedMessage[]) {
+export function findThread(
+  threads: ThreadState[],
+  input: PreparedMessage[],
+  toolCalls: ToolCallRegistry,
+) {
   if (threads.length === 0) return undefined;
 
-  const incomingKeys = new Set(
+  const rawKeys = new Set(
     input.filter(contributesToContinuity).map((message) => message.identityKey),
   );
-  const exact = threads.findLast(({ messages }) => {
-    const defining = messages.filter(contributesToContinuity);
-    return (
-      defining.length > 0 &&
-      defining.every((message) => incomingKeys.has(message.identityKey))
-    );
+  // Claimed tool results are stripped when appending to a thread, so include
+  // both raw and stripped identity keys for each candidate thread.
+  const keysFor = (thread: ThreadState) => {
+    const claimed = toolCalls.claimInputResults(thread, input);
+    if (claimed.size === 0) return rawKeys;
+
+    const keys = new Set(rawKeys);
+    for (const message of input) {
+      const parts = message.parts.filter((part) => !claimed.has(part));
+      if (parts.length === 0 || parts.length === message.parts.length) continue;
+
+      const stripped = prepareMessage({ ...message, parts });
+      if (contributesToContinuity(stripped)) keys.add(stripped.identityKey);
+    }
+    return keys;
+  };
+  const exact = threads.findLast((thread) => {
+    const defining = thread.messages.filter(contributesToContinuity);
+    if (defining.length === 0) return false;
+
+    const incomingKeys = keysFor(thread);
+    return defining.every((message) => incomingKeys.has(message.identityKey));
   });
-  return exact ?? findThreadWithReplacedMedia(threads, incomingKeys);
+  return exact ?? findThreadWithReplacedMedia(threads, keysFor);
 }
 
 /**
