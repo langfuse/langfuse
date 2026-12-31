@@ -2,7 +2,7 @@ import { claimed, unmatched } from "../..";
 import {
   asRecord,
   compact,
-  nullableString,
+  nullableToolCallId,
   optionalString,
   parseArray,
   parseIfString,
@@ -153,7 +153,7 @@ const normalizeLangchainServerToolResult: PartHandler = (value) => {
   return claimed(
     compact<ToolResultPart>({
       type: "tool-result",
-      toolCallId: nullableString(value.tool_call_id),
+      toolCallId: nullableToolCallId(value.tool_call_id),
       output:
         typeof raw === "string"
           ? { type: "text", value: raw }

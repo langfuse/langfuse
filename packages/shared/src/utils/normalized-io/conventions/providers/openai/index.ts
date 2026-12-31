@@ -4,7 +4,7 @@ import { claimed, unmatched } from "../..";
 import {
   asRecord,
   compact,
-  nullableString,
+  nullableToolCallId,
   omitKeys,
   optionalString,
   parseArray,
@@ -102,7 +102,7 @@ function normalizeBuiltInToolItem(
   const status = optionalString(value.status);
   return compact<ToolCallPart>({
     type: "tool-call",
-    toolCallId: nullableString(value.call_id ?? value.id),
+    toolCallId: nullableToolCallId(value.call_id ?? value.id),
     toolName: type.replace(/_call$/, ""),
     input: toJsonValue(omitKeys(value, ["id", "call_id", "type", "status"])),
     toolType: type,
@@ -258,7 +258,7 @@ const normalizeOpenAiToolResult: PartHandler = (value) => {
   return claimed(
     compact<ToolResultPart>({
       type: "tool-result",
-      toolCallId: nullableString(value.call_id ?? value.id),
+      toolCallId: nullableToolCallId(value.call_id ?? value.id),
       output:
         typeof raw === "string"
           ? { type: "text", value: raw }
@@ -609,7 +609,7 @@ const tryUnwrapLegacyFunctionMessage = (
       parts: [
         compact({
           type: "tool-result",
-          toolCallId: nullableString(value.tool_call_id),
+          toolCallId: nullableToolCallId(value.tool_call_id),
           // A `name` on a tool message is the tool's name, never a
           // participant name.
           toolName: optionalString(value.name),
@@ -638,7 +638,7 @@ const tryUnwrapLegacyFunctionMessage = (
     parts: [
       compact<ToolResultPart>({
         type: "tool-result",
-        toolCallId: nullableString(value.tool_call_id),
+        toolCallId: nullableToolCallId(value.tool_call_id),
         toolName: optionalString(value.name),
         output,
       }),

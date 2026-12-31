@@ -49,8 +49,18 @@ export function optionalString(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
-export function nullableString(value: unknown): string | null {
-  return typeof value === "string" && value.length > 0 ? value : null;
+/**
+ * Normalizes a tool-call identifier into a non-empty string, accepting finite
+ * numeric IDs alongside strings. Returns `null` when absent or empty.
+ */
+export function nullableToolCallId(value: unknown): string | null {
+  if (typeof value === "string") {
+    return value.length > 0 ? value : null;
+  }
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return String(value);
+  }
+  return null;
 }
 
 /** Parse one JSON-string boundary. Nested values are parsed only by their owner. */
