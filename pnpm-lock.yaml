@@ -1269,9 +1269,6 @@ importers:
       decimal.js:
         specifier: ^10.4.3
         version: 10.6.0
-      dockerode:
-        specifier: ^5.0.1
-        version: 5.0.1(supports-color@8.1.1)
       dotenv:
         specifier: ^16.4.5
         version: 16.6.1
@@ -1342,6 +1339,9 @@ importers:
       csv-parse:
         specifier: ^7.0.2
         version: 7.0.2
+      dockerode:
+        specifier: ^5.0.1
+        version: 5.0.1(supports-color@8.1.1)
       fast-check:
         specifier: 3.23.2
         version: 3.23.2
