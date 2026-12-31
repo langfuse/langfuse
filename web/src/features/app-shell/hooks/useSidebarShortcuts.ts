@@ -18,6 +18,7 @@ export function useSidebarShortcuts(layout: SidebarLayout) {
       const key = event.key.toLowerCase();
       if (key === SIDEBAR_TOGGLE_SHORTCUT_KEY) {
         event.preventDefault();
+        if (event.repeat) return;
         const { isExpanded, activeMenu } = store.getState();
         if (
           layout === "desktop" &&
