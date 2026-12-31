@@ -668,6 +668,24 @@ describe("traces trpc", () => {
       expect(traceRes?.name).toEqual(trace.name);
       expect(traceRes?.timestamp).toEqual(new Date(trace.timestamp));
     });
+
+    it("answers the same for private and missing traces without authentication", async () => {
+      const unAuthedCaller = appRouter.createCaller({
+        ...createInnerTRPCContext({ session: null, headers: {} }),
+        prisma,
+      });
+      const privateTrace = createTrace({
+        project_id: projectId,
+        public: false,
+      });
+      await createTracesCh([privateTrace]);
+
+      for (const traceId of [privateTrace.id, randomUUID()]) {
+        await expect(
+          unAuthedCaller.traces.byId({ projectId, traceId }),
+        ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+      }
+    });
   });
 
   describe("traces.filterOptions", () => {

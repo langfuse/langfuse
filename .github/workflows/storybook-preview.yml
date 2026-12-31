@@ -72,6 +72,10 @@ jobs:
       - name: Build Storybook
         run: pnpm --filter web run build-storybook
 
+      # Separate from the deploy step so package install code never sees its secrets.
+      - name: Install Vercel CLI
+        run: pnpm install -g vercel@65.11.0
+
       - name: Deploy preview to Vercel
         id: publish
         env:
@@ -82,8 +86,6 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.STORYBOOK_VERCEL_TOKEN }}
         run: |
           set -euo pipefail
-
-          pnpm install -g vercel@65.11.0
 
           set +e
             deploy_output=$(vercel deploy web/storybook-static --archive=tgz --yes --token="${VERCEL_TOKEN}" 2>&1)

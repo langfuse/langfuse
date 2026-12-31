@@ -19,7 +19,7 @@
     "format:check": "oxfmt --check ."
   },
   "dependencies": {
-    "zod": "^4.6.6"
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "@repo/typescript-config": "workspace:*",

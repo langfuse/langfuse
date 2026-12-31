@@ -8,6 +8,7 @@ import {
 import { hasEntitlementBasedOnPlan } from "@langfuse/shared";
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
+import { RateLimitService } from "@/src/features/public-api/server/RateLimitService";
 import { writeProjectError } from "@/src/features/public-api/server/writeError";
 
 export default async function handler(
@@ -48,6 +49,14 @@ export default async function handler(
     return res.status(403).json({
       error: "This feature is not available on your current plan.",
     });
+  }
+
+  const rateLimitCheck = await RateLimitService.getInstance().rateLimitRequest(
+    authCheck.scope,
+    "public-api",
+  );
+  if (rateLimitCheck.isRateLimited()) {
+    return rateLimitCheck.sendRestResponseIfLimited(res);
   }
 
   // Check if project exists and belongs to the organization

@@ -22,17 +22,26 @@ export class BackgroundMigrationManager {
       return;
     }
 
-    await prisma.backgroundMigration.updateMany({
-      where: {
-        id: BackgroundMigrationManager.activeMigration.id,
-        workerId: BackgroundMigrationManager.workerId,
-        finishedAt: null,
-        failedAt: null,
-      },
-      data: {
-        lockedAt: new Date(),
-      },
-    });
+    try {
+      await prisma.backgroundMigration.updateMany({
+        where: {
+          id: BackgroundMigrationManager.activeMigration.id,
+          workerId: BackgroundMigrationManager.workerId,
+          finishedAt: null,
+          failedAt: null,
+        },
+        data: {
+          lockedAt: new Date(),
+        },
+      });
+    } catch (err) {
+      // The timer below has no awaiting caller, so a rejection here would be
+      // unhandled and exit the worker. The next beat renews the lock instead.
+      logger.error(
+        "[Background Migration] Heartbeat failed, retrying in 15s",
+        err,
+      );
+    }
 
     // Schedule next heartbeat in 15s
     setTimeout(BackgroundMigrationManager.heartBeat, 15 * 1000);

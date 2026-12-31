@@ -9,6 +9,7 @@ import {
 import { expect, describe, it } from "vitest";
 import { v4 as uuidv4 } from "uuid";
 import { handleBatchActionJob } from "../features/batchAction/handleBatchActionJob";
+import { batchActionQueueProcessor } from "../queues/batchActionQueue";
 import {
   getDatabaseReadStreamPaginated,
   getTraceIdentifierStream,
@@ -1238,6 +1239,52 @@ maybeDescribe("events table batch actions", () => {
     expect(unchangedBatchAction.status).toBe(BatchActionStatus.Queued);
     expect(unchangedBatchAction.totalCount).toBeNull();
     expect(unchangedBatchAction.processedCount).toBeNull();
+  });
+
+  it("should mark an add-to-dataset batch action as failed only once retries run out", async () => {
+    const { projectId } = await createOrgProjectAndApiKey();
+    const batchAction = await prisma.batchAction.create({
+      data: {
+        projectId,
+        userId: "test-user",
+        actionType: "observation-add-to-dataset",
+        tableName: BatchTableNames.Events,
+        status: BatchActionStatus.Queued,
+        query: { filter: [], orderBy: null },
+      },
+    });
+    const data = {
+      id: uuidv4(),
+      timestamp: new Date(),
+      name: QueueJobs.BatchActionProcessingJob as const,
+      payload: {
+        batchActionId: batchAction.id,
+        projectId,
+        actionId: "observation-add-to-dataset" as const,
+        tableName: BatchTableNames.Events,
+        cutoffCreatedAt: new Date(),
+        query: { filter: [], orderBy: null },
+        // The mapping is missing, so every attempt fails.
+        config: { datasetId: uuidv4(), datasetName: "dataset" },
+        type: BatchActionType.Create,
+      },
+    };
+    const runAttempt = (attemptsMade: number) =>
+      batchActionQueueProcessor({
+        data,
+        attemptsMade,
+        opts: { attempts: 2 },
+      } as Parameters<typeof batchActionQueueProcessor>[0]);
+    const getBatchAction = () =>
+      prisma.batchAction.findUniqueOrThrow({ where: { id: batchAction.id } });
+
+    await expect(runAttempt(0)).rejects.toThrow();
+    expect((await getBatchAction()).status).toBe(BatchActionStatus.Queued);
+
+    await expect(runAttempt(1)).rejects.toThrow();
+    const failed = await getBatchAction();
+    expect(failed.status).toBe(BatchActionStatus.Failed);
+    expect(failed.finishedAt).not.toBeNull();
   });
 
   it("should apply jsonSelector mapping when adding events to dataset", async () => {
