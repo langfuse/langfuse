@@ -108,9 +108,18 @@ function extractUsageCounts(val: Record<string, unknown>) {
   }
 
   splitAnthropicCacheCreation(val.cache_creation, result);
+  flattenAnthropicServerToolUse(val.server_tool_use, result);
 
   return result;
 }
+
+/**
+ * Usage keys that count tool calls rather than tokens. They are priced per
+ * call and left out of the computed `total` token count.
+ */
+export const NON_TOKEN_USAGE_KEYS: ReadonlySet<string> = new Set([
+  "web_search_requests",
+]);
 
 const isNonNegativeInt = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= 0;
@@ -148,6 +157,25 @@ function splitAnthropicCacheCreation(
     result["cache_creation_input_tokens"] = remainder;
   } else {
     delete result["cache_creation_input_tokens"];
+  }
+}
+
+/**
+ * Native Anthropic usage nests server tool calls under `server_tool_use`.
+ * Web searches are billed per call, so their count is kept as the top-level
+ * `web_search_requests` key that model prices refer to.
+ */
+function flattenAnthropicServerToolUse(
+  serverToolUse: unknown,
+  result: Record<string, number>,
+) {
+  if (typeof serverToolUse !== "object" || serverToolUse === null) return;
+
+  const webSearches = (serverToolUse as Record<string, unknown>)[
+    "web_search_requests"
+  ];
+  if (isNonNegativeInt(webSearches)) {
+    result["web_search_requests"] = webSearches;
   }
 }
 

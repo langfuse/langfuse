@@ -433,7 +433,8 @@ directly as the provider's per-million-token price. Keep the `e-6` exponent even
 for sub-dollar and sub-cent prices; never normalize to `1e-7`, `5e-8`, `1.5e-5`,
 or plain decimals like `0.000001`. `0` is fine for free usage types. The only
 exception is non-token usage (Gemini `grounding_queries` / `web_search_queries`
-per-query prices, written as `14e-3` for $14 per 1K queries). The validator
+per-query prices, written as `14e-3` for $14 per 1K queries, and Anthropic
+`web_search_requests`, written as `10e-3` for $10 per 1K searches). The validator
 enforces this on changed and selected entries; older entries may still use other
 notation and are rewritten only when that entry changes for another reason.
 

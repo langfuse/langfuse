@@ -10052,6 +10052,80 @@ describe("OTel Resource Span Mapping", () => {
       ).toBeUndefined(); // no double accounting
     });
 
+    it("should extract the web search count from Anthropic provider metadata", async () => {
+      const events = await convertOtelSpanToIngestionEvent(
+        {
+          resource: { attributes: [] },
+          scopeSpans: [
+            {
+              scope: { name: "ai", version: "5.0.0" },
+              spans: [
+                {
+                  traceId: Buffer.from(
+                    "abcdef1234567890abcdef12345678aa",
+                    "hex",
+                  ),
+                  spanId: Buffer.from("1234567890abcdaa", "hex"),
+                  name: "ai.generateText.doGenerate",
+                  kind: 1,
+                  startTimeUnixNano: {
+                    low: 1000000,
+                    high: 406528574,
+                    unsigned: true,
+                  },
+                  endTimeUnixNano: {
+                    low: 2000000,
+                    high: 406528574,
+                    unsigned: true,
+                  },
+                  attributes: [
+                    {
+                      key: "gen_ai.usage.input_tokens",
+                      value: {
+                        intValue: { low: 20820, high: 0, unsigned: false },
+                      },
+                    },
+                    {
+                      key: "gen_ai.usage.output_tokens",
+                      value: {
+                        intValue: { low: 310, high: 0, unsigned: false },
+                      },
+                    },
+                    {
+                      key: "ai.response.providerMetadata",
+                      value: {
+                        stringValue: JSON.stringify({
+                          anthropic: {
+                            usage: {
+                              input_tokens: 20820,
+                              cache_creation_input_tokens: 0,
+                              cache_read_input_tokens: 0,
+                              output_tokens: 310,
+                              server_tool_use: {
+                                web_search_requests: 1,
+                                web_fetch_requests: 0,
+                              },
+                            },
+                          },
+                        }),
+                      },
+                    },
+                  ],
+                  status: {},
+                },
+              ],
+            },
+          ],
+        },
+        new Set(),
+      );
+
+      const observationEvent = events.find(
+        (e) => e.type === "generation-create" || e.type === "span-create",
+      );
+      expect(observationEvent?.body.usageDetails.web_search_requests).toBe(1);
+    });
+
     it("should extract both 5m and 1h cache creation tokens from Anthropic provider metadata", async () => {
       const traceId = "abcdef1234567890abcdef1234567891";
       const spanId = "1234567890abcde0";

@@ -272,6 +272,16 @@ fn ai_sdk_usage(attributes: &JsonObject, parse_cache: &mut JsonParseCache) -> Op
         }
         copy_missing_usage_fields(&mut usage, anthropic, ANTHROPIC_USAGE_FIELDS);
         copy_missing_usage_fields(&mut usage, cache_creation, ANTHROPIC_CACHE_FIELDS);
+        // Web searches are billed per call and nested under `server_tool_use`.
+        if !usage.contains_key("web_search_requests") {
+            if let Some(searches) = anthropic
+                .and_then(|value| value.path(["server_tool_use", "web_search_requests"]))
+                .and_then(Value::as_f64)
+                .filter(|searches| searches.fract() == 0.0 && *searches >= 0.0)
+            {
+                usage.insert("web_search_requests".to_owned(), searches);
+            }
+        }
         if cache_creation.is_some() {
             subtract_usage(
                 &mut usage,
@@ -1289,6 +1299,25 @@ mod tests {
             assert_eq!(usage.get("input_cached_tokens"), Some(&json!(23333)));
             assert_eq!(usage.get("input_cache_creation"), Some(&json!(40)));
         }
+    }
+
+    #[test]
+    fn ai_usage_reads_anthropic_web_search_count() {
+        let attributes = json!({
+            "gen_ai.usage.input_tokens": 20820,
+            "gen_ai.usage.output_tokens": 310,
+            "ai.response.providerMetadata": {"anthropic": {"usage": {
+                "input_tokens": 20820,
+                "output_tokens": 310,
+                "server_tool_use": {"web_search_requests": 1, "web_fetch_requests": 0},
+            }}},
+        });
+        let usage = extract_usage_details(
+            attributes.as_object().unwrap(),
+            "ai",
+            &mut JsonParseCache::default(),
+        );
+        assert_eq!(usage.get("web_search_requests"), Some(&json!(1)));
     }
 
     #[test]

@@ -150,11 +150,17 @@ fn normalize_usage(values: &IndexMap<String, Value>) -> IndexMap<String, Value> 
         .collect()
 }
 
+/// Usage keys that count tool calls rather than tokens: priced per call and left out
+/// of the token total. `NON_TOKEN_USAGE_KEYS` in the TypeScript.
+const NON_TOKEN_USAGE_KEYS: [&str; 1] = ["web_search_requests"];
+
 fn add_usage_total(mut usage: IndexMap<String, Value>) -> IndexMap<String, Value> {
     if let Some(provided_total) = usage.get("total").and_then(number) {
         let bucket_sum = usage
             .iter()
-            .filter(|(key, _)| key.as_str() != "total")
+            .filter(|(key, _)| {
+                key.as_str() != "total" && !NON_TOKEN_USAGE_KEYS.contains(&key.as_str())
+            })
             .filter_map(|(_, value)| number(value))
             .sum::<f64>();
         // Signal possible double-counting, e.g. input already includes cached tokens.
@@ -163,7 +169,11 @@ fn add_usage_total(mut usage: IndexMap<String, Value>) -> IndexMap<String, Value
             metrics::counter!("langfuse.ingestion.usage_details.total_mismatch", "write_path" => "events").increment(1);
         }
     } else if !usage.is_empty() {
-        let total = usage.values().filter_map(number).sum::<f64>();
+        let total = usage
+            .iter()
+            .filter(|(key, _)| !NON_TOKEN_USAGE_KEYS.contains(&key.as_str()))
+            .filter_map(|(_, value)| number(value))
+            .sum::<f64>();
         if let Some(total) = check_usage_upper_bound(total) {
             usage.insert("total".to_owned(), number_value(total));
         }
@@ -546,6 +556,16 @@ mod tests {
                 &mut cache,
             ));
         }
+    }
+
+    #[test]
+    fn usage_total_leaves_out_tool_call_counts() {
+        let usage = add_usage_total(IndexMap::from([
+            ("input".into(), json!(20000)),
+            ("output".into(), json!(2000)),
+            ("web_search_requests".into(), json!(50)),
+        ]));
+        assert_eq!(usage["total"], json!(22000));
     }
 
     #[test]

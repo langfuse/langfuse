@@ -62,6 +62,11 @@ Use this mature Claude set when prompt caching is supported:
 | One-hour cache write    | `input_cache_creation_1h`                                            |
 | Cache read              | `cache_read_input_tokens`, `input_cache_read`, `input_cached_tokens` |
 | Thinking                | `output_reasoning_tokens`, `output_reasoning`, `reasoning_tokens`    |
+| Web search              | `web_search_requests` (per search, `10e-3`)                          |
+
+Ingestion flattens Anthropic's `server_tool_use.web_search_requests` into the
+top-level `web_search_requests` key and leaves it out of `total`. Price it on
+every tier of each model that supports the web search tool.
 
 Ingestion subtracts reported thinking tokens from `output`, and Anthropic bills
 them as output, so price the thinking keys at the tier's output rate.

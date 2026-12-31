@@ -59,6 +59,7 @@ const NON_TOKEN_PRICE_KEYS = new Set([
   "groundingQueries",
   "web_search_queries",
   "webSearchQueries",
+  "web_search_requests",
 ]);
 const TOKEN_PRICE_LITERAL = /^(0|[0-9]+(\.[0-9]+)?e-6)$/;
 
