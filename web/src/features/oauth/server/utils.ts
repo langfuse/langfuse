@@ -3,7 +3,7 @@ import { hash } from "crypto";
 import { publicKeyPrefix, secretKeyPrefix } from "@langfuse/shared";
 
 import { env } from "@/src/env.mjs";
-import { parseAuthorizationHeader } from "@/src/features/apiKey/helpers/parseAuthorizationHeader";
+import { parseAuthorizationHeader } from "@/src/features/apiKeys/fns/parseAuthorizationHeader";
 import { getProductBaseUrl } from "@/src/utils/base-url";
 
 export const OAUTH_MOUNT_PATH = "/api/oauth";

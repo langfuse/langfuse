@@ -81,6 +81,7 @@ function EventsSearchBarRowContent({
   valueWarnings,
   freeTextReason,
   locked,
+  transformPaste,
   onApplyFilters,
   onRequestColumns,
   onRetryColumn,
@@ -91,6 +92,7 @@ function EventsSearchBarRowContent({
   registry = EVENTS_FIELD_REGISTRY,
   size = "default",
   spacing = "table",
+  searchIcon,
 }: {
   aiFeaturesEnabled: boolean;
   /** The project's organization; undefined until the session knows it. */
@@ -127,6 +129,9 @@ function EventsSearchBarRowContent({
   freeTextReason?: string | null;
   /** Filters the host applies itself, shown before the query. See `lockedQuery`. */
   locked?: React.ComponentProps<typeof ComposerWithPreview>["locked"];
+  transformPaste?: React.ComponentProps<
+    typeof ComposerWithPreview
+  >["transformPaste"];
   /**
    * Applies AI-generated filters (apply-immediately); the bar re-derives them.
    * Preserves filters the grammar can't represent (no-silent-drop contract) —
@@ -154,6 +159,7 @@ function EventsSearchBarRowContent({
   registry?: FieldRegistry;
   /** `large` on full-page lists; embedded toolbars keep the default. */
   size?: React.ComponentProps<typeof QueryInput>["size"];
+  searchIcon?: boolean;
 }) {
   const [aiOpen, setAiOpen] = React.useState(false);
   // Mirror the legacy wand gate: org-level AI features. The server
@@ -225,6 +231,7 @@ function EventsSearchBarRowContent({
                 valueWarnings={valueWarnings}
                 freeTextReason={freeTextReason}
                 locked={locked}
+                transformPaste={transformPaste}
                 onActivateAi={aiAvailable ? activateAi : undefined}
                 aiFeaturesOffOrganizationId={aiFeaturesOffOrganizationId}
                 onRequestColumns={onRequestColumns}
@@ -233,6 +240,7 @@ function EventsSearchBarRowContent({
                 onQueryPresetPick={onQueryPresetPick}
                 registry={registry}
                 size={size}
+                searchIcon={searchIcon}
               />
             </div>
             {hiddenFilters.length > 0 && (
