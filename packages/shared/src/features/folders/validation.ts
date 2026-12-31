@@ -6,8 +6,10 @@ import { type ZodString } from "zod";
  */
 export const withFolderPathValidation = (schema: ZodString) =>
   schema
-    .regex(/^[^/]/, "Name cannot start with a slash")
+    // Trim first so surrounding whitespace cannot hide a leading or trailing slash
+    .trim()
+    .min(1, "Name cannot be empty")
+    // These let an empty name through, so it only gets the error above
+    .regex(/^(?!\/)/, "Name cannot start with a slash")
     .regex(/^(?!.*\/\/)/, "Name cannot contain consecutive slashes")
-    .regex(/^.*[^/]$/, "Name cannot end with a slash")
-    .transform((s) => s.trim())
-    .refine((s) => s.length > 0, "Name cannot be empty");
+    .regex(/^(.*[^/])?$/, "Name cannot end with a slash");
