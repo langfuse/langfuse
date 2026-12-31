@@ -123,10 +123,10 @@ function SessionContent() {
   );
 }
 
-function Harness() {
+function Harness({ enabled = true }: { enabled?: boolean }) {
   return (
     <TraceReviewPanelProvider projectId="project">
-      <SessionReviewWorkspace projectId="project">
+      <SessionReviewWorkspace projectId="project" enabled={enabled}>
         <SessionReviewLeading>
           <div>Session metrics</div>
         </SessionReviewLeading>
@@ -182,6 +182,29 @@ afterEach(() => {
 });
 
 describe("session review workspace", () => {
+  it("lays a wide workspace out beside the review panel after it becomes enabled", async () => {
+    const view = render(<Harness enabled={false} />);
+    expect(
+      view.container.querySelector("[data-review-orientation]"),
+    ).toBeNull();
+
+    view.rerender(<Harness enabled />);
+
+    await waitFor(() => {
+      expect(
+        view.container.querySelector("[data-review-orientation]"),
+      ).toHaveAttribute("data-review-orientation", "horizontal");
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Annotate session" }));
+    expect(view.container.querySelector("[data-peek-layout]")).toHaveAttribute(
+      "data-peek-layout",
+      "review",
+    );
+    expect(
+      view.container.querySelector("[data-review-orientation]"),
+    ).toHaveAttribute("data-review-orientation", "horizontal");
+  });
+
   it("keeps session metrics above both panels and opens a narrow review column", async () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole("button", { name: "Annotate session" }));
