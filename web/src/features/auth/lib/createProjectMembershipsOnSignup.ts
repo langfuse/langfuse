@@ -201,6 +201,7 @@ export async function createProjectMembershipsOnSignup(
     if (
       isCloudDeployment &&
       !joinedRealOrganizationViaInvitation &&
+      !options?.businessPolicyRestricted &&
       canCreateOrganizations(user.email) &&
       (options?.userWasJustCreated || isNewUser)
     ) {

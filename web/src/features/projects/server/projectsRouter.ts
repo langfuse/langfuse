@@ -22,6 +22,7 @@ import {
 import { StringNoHTMLNonEmpty } from "@langfuse/shared";
 import { emitChbProjectEvent } from "@/src/ee/features/billing/server/chb/chbProjectEvents";
 import { createDefaultScoreConfigs } from "@/src/features/projects/server/defaultScoreConfigs";
+import { throwIfBusinessPolicyRestricted } from "@/src/features/organizations/server/businessPolicyRestriction";
 
 export const projectsRouter = createTRPCRouter({
   create: protectedOrganizationProcedure
@@ -37,6 +38,7 @@ export const projectsRouter = createTRPCRouter({
         organizationId: input.orgId,
         scope: "projects:create",
       });
+      throwIfBusinessPolicyRestricted(ctx.headers);
 
       const existingProject = await ctx.prisma.project.findFirst({
         where: {

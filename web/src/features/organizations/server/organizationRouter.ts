@@ -25,6 +25,7 @@ import { getOrganizationFeaturePreviewDefaults } from "@/src/features/feature-fl
 import { setOrganizationFeatureFlagDefault } from "@/src/features/feature-flags/server/organizationFeatureFlags";
 import { parseFlags } from "@/src/features/feature-flags/utils";
 import { env } from "@/src/env.mjs";
+import { throwIfBusinessPolicyRestricted } from "@/src/features/organizations/server/businessPolicyRestriction";
 
 export const organizationsRouter = createTRPCRouter({
   lastTraceByProject: protectedOrganizationProcedure
@@ -159,6 +160,7 @@ export const organizationsRouter = createTRPCRouter({
           code: "FORBIDDEN",
           message: "You do not have permission to create organizations",
         });
+      throwIfBusinessPolicyRestricted(ctx.headers);
 
       const organization = await ctx.prisma.$transaction(async (tx) => {
         const organizationCountBeforeCreate =

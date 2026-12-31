@@ -11,6 +11,10 @@ import {
 } from "@/src/features/public-api/server/enforceAuth";
 import { writeProjectError } from "@/src/features/public-api/server/writeError";
 import { checkAccess, hasAccess } from "@/src/features/rbac/utils/checkAccess";
+import {
+  BUSINESS_POLICY_RESTRICTED_MESSAGE,
+  isBusinessPolicyRestricted,
+} from "@/src/features/organizations/server/businessPolicyRestriction";
 
 export default async function handler(
   req: NextApiRequest,
@@ -97,6 +101,12 @@ export default async function handler(
       return res.status(403).json({
         error: "This feature is not available on your current plan.",
       });
+    }
+
+    if (isBusinessPolicyRestricted(req.headers)) {
+      return res
+        .status(403)
+        .json({ message: BUSINESS_POLICY_RESTRICTED_MESSAGE });
     }
 
     return handleCreateProject(req, res, authCheck.scope);
