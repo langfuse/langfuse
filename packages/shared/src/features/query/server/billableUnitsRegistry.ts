@@ -17,7 +17,10 @@ import type {
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import { FTS_MATCH_OPERATOR } from "../../../interfaces/filters";
 import type { PredicateCondition } from "../../../query-ast/predicate";
-import { BILLABLE_UNITS_FILTER_COLUMNS } from "../dataModel";
+import {
+  BILLABLE_UNITS_FILTER_COLUMNS,
+  type billableUnitsView,
+} from "../dataModel";
 import { QueryCompileError } from "../../../server/query-ast/errors";
 import {
   endsWith,
@@ -49,7 +52,10 @@ type Read<T> = (eb: BillableUnitsBuilder) => AliasableExpression<T>;
 export const BILLABLE_UNITS_DIMENSIONS = {
   unitType: { expression: (eb) => eb.ref("b.event_type") },
   environment: { expression: (eb) => eb.ref("b.environment") },
-} satisfies Record<string, { expression: Read<string> }>;
+} satisfies Record<
+  keyof typeof billableUnitsView.dimensions,
+  { expression: Read<string> }
+>;
 
 /**
  * Measures of the view, keyed by name, as the row value the query
@@ -62,7 +68,10 @@ export const BILLABLE_UNITS_MEASURES = {
   count: {
     expression: (eb) => tuple(eb.ref("b.event_type"), eb.ref("b.event_id")),
   },
-} satisfies Record<string, { expression: Read<unknown> }>;
+} satisfies Record<
+  keyof typeof billableUnitsView.measures,
+  { expression: Read<unknown> }
+>;
 
 /** The registry maps keyed by any string; a name outside them is `undefined`. */
 const DIMENSIONS_BY_NAME: Readonly<

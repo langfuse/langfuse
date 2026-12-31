@@ -3,13 +3,11 @@
  * query-AST expressions: every dimension, measure, pair-expanded value list and
  * the scores join condition, keyed by the view's names, and how a dashboard
  * filter compares each dimension. Server-only; names, labels and the other
- * view metadata stay in `dataModel.ts`, which the client imports. Each entry
- * renders the same SQL as the view's `sql` string
- * (`eventsObservationsRegistry.golden.test.ts`), up to the relation alias.
+ * view metadata stay in `dataModel.ts`, which the client imports. The
+ * registry has exactly the declaration's keys, which the compiler checks.
  *
  * Entries read the view's base relation as `e`, so they share the `e`-scoped
- * expressions of `repositories/events-selects.ts`; the legacy strings call it
- * `events_observations`. Entries pick no table: the query that uses them
+ * expressions of `repositories/events-selects.ts`. Entries pick no table: the query that uses them
  * reads `events_truncated`, and routing picks `events_core` or
  * `events_full` from its filters.
  */
@@ -79,6 +77,7 @@ import {
   type ScalarDimensionEntry,
 } from "./registryEntry";
 import type { FilterColumn } from "./viewQuerySteps";
+import type { eventsObservationsView } from "../dataModel";
 
 /** The relations a v2 observations query reads: events as `e`, and `scores`. */
 export type ObservationsDb = {
@@ -537,7 +536,10 @@ export const EVENTS_OBSERVATIONS_DIMENSIONS = {
     eb.ref("e.experiment_dataset_id"),
   ),
   experimentId: nullIfEmptyDimension((eb) => eb.ref("e.experiment_id")),
-} satisfies Record<string, DimensionEntry>;
+} satisfies Record<
+  keyof typeof eventsObservationsView.dimensions,
+  DimensionEntry
+>;
 
 /** {@link EVENTS_OBSERVATIONS_DIMENSIONS} keyed by any string. */
 const DIMENSIONS_BY_NAME: Readonly<Record<string, DimensionEntry>> =
@@ -764,7 +766,7 @@ export const EVENTS_OBSERVATIONS_MEASURES = {
     requiresDimension: "usageType",
     expression: () => sql.ref<number>("usage_value"),
   },
-} satisfies Record<string, MeasureEntry>;
+} satisfies Record<keyof typeof eventsObservationsView.measures, MeasureEntry>;
 
 /** {@link EVENTS_OBSERVATIONS_MEASURES} keyed by any string. */
 const MEASURES_BY_NAME: Readonly<Record<string, MeasureEntry>> =

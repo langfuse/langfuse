@@ -589,6 +589,29 @@ describe("legacy traces compatibility when routed through v2", () => {
       expect(validateQuery(query, "v2")).toEqual({ valid: true });
     },
   );
+
+  // validateEntityDimension: a dimension aggregated per trace is no scalar.
+  it.each([
+    ["name", false],
+    ["id", true],
+  ] as const)(
+    "validates entityDimension %s on v2 traces as valid=%s",
+    (field, valid) => {
+      const query: QueryType = {
+        view: "traces",
+        dimensions: [],
+        metrics: [{ measure: "count", aggregation: "count" }],
+        filters: [],
+        timeDimension: null,
+        entityDimension: { field },
+        fromTimestamp: "2025-01-01T00:00:00.000Z",
+        toTimestamp: "2025-01-02T00:00:00.000Z",
+        orderBy: null,
+      };
+
+      expect(validateQuery(query, "v2").valid).toBe(valid);
+    },
+  );
 });
 
 describe("queryBuilder DateTime64 parameter encoding", () => {

@@ -1,7 +1,7 @@
 /**
  * The SQL-text path of the dashboard query builder ({@link buildSqlText}).
  *
- * - Input: every v1 view not in `AST_VIEWS`; v2 views throw.
+ * - Input: the v1 declarations in `SQL_TEXT_VIEWS`.
  * - Source: the `sql` strings and `@@AGGn@@` templates of `dataModel.ts`,
  *   filters lowered through `FilterList`.
  * - Output: joins, WHERE, the inner, outer and single-level selects, WITH
@@ -24,13 +24,13 @@ import { bindUtcDateTimeParam } from "../../../server/clickhouse/client";
 import { createFilterFromFilterState } from "../../../server/queries/clickhouse-sql/factory";
 import {
   type QueryType,
-  type ViewDeclarationType,
+  type SqlTextDimension,
+  type SqlTextViewDeclaration,
   type granularities,
   type ViewVersion,
   query as queryModel,
 } from "../types";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
-import { QueryCompileError } from "../../../server/query-ast/errors";
 import { NULL_IF_EMPTY_RE } from "./nullIfEmptyFilter";
 import {
   type AppliedDimensionType,
@@ -51,39 +51,50 @@ import {
   validateAndProcessOrderBy,
 } from "./viewQuerySteps";
 
+/** A query dimension of a SQL-text view: its `sql` is set. */
+type SqlTextAppliedDimension = AppliedDimensionType<SqlTextDimension>;
+/** A query metric of a SQL-text view: its `sql` is set. */
+type SqlTextAppliedMetric = AppliedMetricType<
+  SqlTextViewDeclaration["measures"][string]
+>;
+/** The time or entity bucket of a SQL-text view query. */
+type SqlTextAppliedBucket = AppliedBucketingDimension<SqlTextDimension>;
+
+/** `metric`'s aggregation of `operand`, the SQL text it aggregates. */
 function translateAggregation(
-  metric: AppliedMetricType,
+  metric: SqlTextAppliedMetric,
+  operand: string,
   bins: number | undefined,
 ): string {
   const aggregation = metric.queryAggregation ?? metric.aggregation;
 
   switch (aggregation) {
     case "sum":
-      return `sum(${metric.alias || metric.sql})`;
+      return `sum(${operand})`;
     case "avg":
-      return `avg(${metric.alias || metric.sql})`;
+      return `avg(${operand})`;
     case "count":
-      return `count(${metric.alias || metric.sql})`;
+      return `count(${operand})`;
     case "max":
-      return `max(${metric.alias || metric.sql})`;
+      return `max(${operand})`;
     case "min":
-      return `min(${metric.alias || metric.sql})`;
+      return `min(${operand})`;
     case "p50":
-      return `quantile(0.5)(${metric.alias || metric.sql})`;
+      return `quantile(0.5)(${operand})`;
     case "p75":
-      return `quantile(0.75)(${metric.alias || metric.sql})`;
+      return `quantile(0.75)(${operand})`;
     case "p90":
-      return `quantile(0.9)(${metric.alias || metric.sql})`;
+      return `quantile(0.9)(${operand})`;
     case "p95":
-      return `quantile(0.95)(${metric.alias || metric.sql})`;
+      return `quantile(0.95)(${operand})`;
     case "p99":
-      return `quantile(0.99)(${metric.alias || metric.sql})`;
+      return `quantile(0.99)(${operand})`;
     case "histogram": {
       // Get histogram bins from chart config, fallback to 10
-      return `histogram(${bins ?? 10})(toFloat64(${metric.alias || metric.sql}))`;
+      return `histogram(${bins ?? 10})(toFloat64(${operand}))`;
     }
     case "uniq":
-      return `uniq(${metric.alias || metric.sql})`;
+      return `uniq(${operand})`;
     default: {
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const exhaustiveCheck: never = aggregation;
@@ -94,7 +105,7 @@ function translateAggregation(
   }
 }
 
-function baseTableName(view: ViewDeclarationType): string {
+function baseTableName(view: SqlTextViewDeclaration): string {
   // Extract actual table name from baseCte (e.g., "events_core events_traces" -> "events_core")
   return view.baseCte.split(" ")[0];
 }
@@ -107,7 +118,7 @@ function baseTableName(view: ViewDeclarationType): string {
  */
 function mapFilters(
   filters: z.infer<typeof queryModel>["filters"],
-  view: ViewDeclarationType,
+  view: SqlTextViewDeclaration,
 ): Filter[] {
   // The SQL-text path has no numeric metadata lowering, so numeric metadata
   // filters are rejected here; the AST views lower them.
@@ -206,7 +217,7 @@ function mapFilters(
 
 function addStandardFilters(
   filterList: FilterList,
-  view: ViewDeclarationType,
+  view: SqlTextViewDeclaration,
   projectId: string,
   fromTimestamp: string,
   toTimestamp: string,
@@ -311,7 +322,7 @@ function substituteAggTemplates(
 
 function buildJoins(
   relationTables: Set<string>,
-  view: ViewDeclarationType,
+  view: SqlTextViewDeclaration,
   filterList: FilterList,
   query: QueryType,
   skipObservationsFinal: boolean,
@@ -380,11 +391,11 @@ function buildJoins(
 }
 
 function buildArrayJoinClause(
-  appliedDimensions: AppliedDimensionType[],
+  appliedDimensions: SqlTextAppliedDimension[],
 ): string {
   const d = pairExpandDimension(appliedDimensions);
   if (!d) return "";
-  return `ARRAY JOIN\n  ${d.sql} AS ${d.alias ?? d.sql},\n  ${d.pairExpand!.valuesSql} AS ${d.pairExpand!.valueAlias}`;
+  return `ARRAY JOIN\n  ${d.sql} AS ${d.alias},\n  ${d.pairExpand!.valuesSql} AS ${d.pairExpand!.valueAlias}`;
 }
 
 /**
@@ -392,8 +403,8 @@ function buildArrayJoinClause(
  * Selecting `costType AS costType` in the same query makes ClickHouse throw
  * "Duplicate alias in ARRAY JOIN".
  */
-function pairExpandKeyColumn(dimension: AppliedDimensionType): string {
-  return dimension.alias ?? dimension.sql;
+function pairExpandKeyColumn(dimension: SqlTextAppliedDimension): string {
+  return dimension.alias;
 }
 
 function buildWhereClause(
@@ -462,7 +473,7 @@ function getTimeDimensionSql(
 }
 
 function buildTimeDimensionSql(
-  view: ViewDeclarationType,
+  view: SqlTextViewDeclaration,
   appliedBucketingDimension: Extract<
     AppliedBucketingDimension,
     { type: "time" }
@@ -484,8 +495,8 @@ function buildTimeDimensionSql(
 }
 
 function buildBucketDimensionSql(
-  view: ViewDeclarationType,
-  appliedBucketingDimension: AppliedBucketingDimension,
+  view: SqlTextViewDeclaration,
+  appliedBucketingDimension: SqlTextAppliedBucket,
   wrapInAgg?: string,
 ): string {
   switch (appliedBucketingDimension.type) {
@@ -512,9 +523,9 @@ function buildBucketDimensionSql(
  * of an exploded one, each followed by a comma.
  */
 function buildInnerDimensionsPart(
-  appliedDimensions: AppliedDimensionType[],
-  view: ViewDeclarationType,
-  appliedBucketingDimension: AppliedBucketingDimension,
+  appliedDimensions: SqlTextAppliedDimension[],
+  view: SqlTextViewDeclaration,
+  appliedBucketingDimension: SqlTextAppliedBucket,
 ) {
   let dimensions = "";
 
@@ -535,10 +546,10 @@ function buildInnerDimensionsPart(
         }
         // Explode array dimensions using arrayJoin
         if (dimension.explodeArray) {
-          return `arrayJoin(${dimension.sql}) as ${dimension.alias ?? dimension.sql}`;
+          return `arrayJoin(${dimension.sql}) as ${dimension.alias}`;
         }
         // Default: wrap in any()
-        return `any(${dimension.sql}) as ${dimension.alias ?? dimension.sql}`;
+        return `any(${dimension.sql}) as ${dimension.alias}`;
       })
       .join(",\n")},`;
   }
@@ -556,7 +567,7 @@ function buildInnerDimensionsPart(
   return dimensions;
 }
 
-function buildInnerMetricsPart(appliedMetrics: AppliedMetricType[]) {
+function buildInnerMetricsPart(appliedMetrics: SqlTextAppliedMetric[]) {
   if (appliedMetrics.length === 0) {
     return "count(*) as count";
   }
@@ -580,17 +591,17 @@ function buildInnerMetricsPart(appliedMetrics: AppliedMetricType[]) {
         sql = `any(${sql})`;
       }
 
-      return `${sql} as ${metric.alias || metric.sql}`;
+      return `${sql} as ${metric.alias}`;
     })
     .join(",\n");
 }
 
 function buildInnerSelect(
-  view: ViewDeclarationType,
+  view: SqlTextViewDeclaration,
   innerDimensionsPart: string,
   innerMetricsPart: string,
   fromClause: string,
-  appliedDimensions: AppliedDimensionType[],
+  appliedDimensions: SqlTextAppliedDimension[],
 ) {
   const actualTableName = baseTableName(view);
   // Use actual SQL from view definition for id column (handles events.span_id -> id mapping)
@@ -602,7 +613,7 @@ function buildInnerSelect(
   const groupByParts = [projectIdSql, idSql];
   for (const dim of appliedDimensions) {
     if (dim.explodeArray || dim.pairExpand) {
-      groupByParts.push(dim.alias ?? dim.sql);
+      groupByParts.push(dim.alias);
     }
   }
 
@@ -617,8 +628,8 @@ function buildInnerSelect(
 }
 
 function buildOuterDimensionsPart(
-  appliedDimensions: AppliedDimensionType[],
-  appliedBucketingDimension: AppliedBucketingDimension,
+  appliedDimensions: SqlTextAppliedDimension[],
+  appliedBucketingDimension: SqlTextAppliedBucket,
 ) {
   let dimensions = "";
 
@@ -628,7 +639,7 @@ function buildOuterDimensionsPart(
       .map((dimension) =>
         dimension.pairExpand
           ? pairExpandKeyColumn(dimension)
-          : `${dimension.alias ?? dimension.sql} as ${dimension.alias || dimension.sql}`,
+          : `${dimension.alias} as ${dimension.alias}`,
       )
       .join(",\n")},`;
   }
@@ -641,25 +652,23 @@ function buildOuterDimensionsPart(
 }
 
 function buildOuterMetricsPart(
-  appliedMetrics: AppliedMetricType[],
+  appliedMetrics: SqlTextAppliedMetric[],
   bins: number | undefined,
 ) {
   return appliedMetrics.length > 0
-    ? `${appliedMetrics.map((metric) => `${translateAggregation(metric, bins)} as ${metric.aggregation}_${metric.alias || metric.sql}`).join(",\n")}`
+    ? `${appliedMetrics.map((metric) => `${translateAggregation(metric, metric.alias, bins)} as ${metric.aggregation}_${metric.alias}`).join(",\n")}`
     : "count(*) as count";
 }
 
 function buildGroupByClause(
-  appliedDimensions: AppliedDimensionType[],
-  appliedBucketingDimension: AppliedBucketingDimension,
+  appliedDimensions: SqlTextAppliedDimension[],
+  appliedBucketingDimension: SqlTextAppliedBucket,
 ) {
   const dimensions = [];
 
   // Add regular dimensions
   if (appliedDimensions.length > 0) {
-    dimensions.push(
-      ...appliedDimensions.map((dimension) => dimension.alias ?? dimension.sql),
-    );
+    dimensions.push(...appliedDimensions.map((dimension) => dimension.alias));
   }
 
   if (appliedBucketingDimension.type !== "none") {
@@ -675,7 +684,7 @@ function buildGroupByClause(
  * Only applied if timeDimension is used and no ORDER BY is specified.
  */
 function buildWithFillClause(
-  appliedBucketingDimension: AppliedBucketingDimension,
+  appliedBucketingDimension: SqlTextAppliedBucket,
   fromTimestamp: string,
   toTimestamp: string,
   orderBy: Array<{ field: string; direction: string }> | null,
@@ -730,7 +739,7 @@ function buildOuterSelect(
 }
 
 function buildSingleLevelMetricsPart(
-  appliedMetrics: AppliedMetricType[],
+  appliedMetrics: SqlTextAppliedMetric[],
   bins: number | undefined,
 ): string {
   if (appliedMetrics.length === 0) {
@@ -748,24 +757,16 @@ function buildSingleLevelMetricsPart(
         }
       }
       // Apply user-requested aggregation to the stripped SQL
-      // Important: Clear alias so translateAggregation uses the sql directly
-      const aggregatedSql = translateAggregation(
-        {
-          ...m,
-          sql: baseSql,
-          alias: undefined, // Force use of sql instead of alias
-        },
-        bins,
-      );
-      return `${aggregatedSql} as ${m.aggregation}_${m.alias || m.sql}`;
+      const aggregatedSql = translateAggregation(m, baseSql, bins);
+      return `${aggregatedSql} as ${m.aggregation}_${m.alias}`;
     })
     .join(",\n");
 }
 
 function buildSingleLevelDimensionsPart(
-  appliedDimensions: AppliedDimensionType[],
-  view: ViewDeclarationType,
-  appliedBucketingDimension: AppliedBucketingDimension,
+  appliedDimensions: SqlTextAppliedDimension[],
+  view: SqlTextViewDeclaration,
+  appliedBucketingDimension: SqlTextAppliedBucket,
 ): string {
   let dimensionsPart = "";
   if (appliedDimensions.length > 0) {
@@ -776,9 +777,9 @@ function buildSingleLevelDimensionsPart(
             return pairExpandKeyColumn(d);
           }
           if (d.explodeArray) {
-            return `arrayJoin(${d.sql}) as ${d.alias ?? d.sql}`;
+            return `arrayJoin(${d.sql}) as ${d.alias}`;
           }
-          return `${d.sql} as ${d.alias ?? d.sql}`;
+          return `${d.sql} as ${d.alias}`;
         })
         .join(",\n") + ",\n";
   }
@@ -796,10 +797,10 @@ function buildSingleLevelDimensionsPart(
 }
 
 function buildSingleLevelSelect(
-  view: ViewDeclarationType,
-  appliedDimensions: AppliedDimensionType[],
-  appliedMetrics: AppliedMetricType[],
-  appliedBucketingDimension: AppliedBucketingDimension,
+  view: SqlTextViewDeclaration,
+  appliedDimensions: SqlTextAppliedDimension[],
+  appliedMetrics: SqlTextAppliedMetric[],
+  appliedBucketingDimension: SqlTextAppliedBucket,
   fromClause: string,
   groupByClause: string,
   orderByClause: string,
@@ -855,7 +856,7 @@ function buildOrderByClause(
  *        <baseCte>.project_id,
  *        <baseCte>.id
  *        <...dimensions.map(dimension => `any(${dimension.sql}) as ${dimension.alias}`>,
- *        <...metrics.map(metric => `${metric.sql} as ${metric.alias || metric.sql}`>
+ *        <...metrics.map(metric => `${metric.sql} as ${metric.alias}`>
  *      FROM <baseCte>
  *      (...tableRelations.joinConditionSql)
  *      WHERE <...filters>
@@ -885,28 +886,22 @@ function buildOrderByClause(
  * `version` and `chartConfig` (histogram bins, row limit) are the
  * `QueryBuilder`'s.
  *
- * Throws `QueryCompileError` for any v2 view. v2 views compile only through
- * the query AST (`AST_VIEWS`): the `sql` strings of the v2 declarations are
- * not a query of their own, since v2 trace attributes need the per-trace
- * aggregation only the AST views build.
- *
  * @deprecated Add an `AstView` (`defineAstView`) instead.
  */
 export async function buildSqlText(
   query: QueryType,
-  declaredView: ViewDeclarationType,
+  declaredView: SqlTextViewDeclaration,
   projectId: string,
   enableSingleLevelOptimization: boolean,
   version: ViewVersion,
   chartConfig: { bins?: number; row_limit?: number } | undefined,
 ): Promise<{ query: string; parameters: Record<string, unknown> }> {
-  assertSqlTextVersion(version, declaredView);
   const parameters: Record<string, unknown> = {};
 
   // Check if we should skip FINAL modifier for observations (OTEL optimization)
   const skipObservationsFinal = await shouldSkipObservationsFinal(projectId);
   const skipScoresFinal = shouldSkipScoresDedup(projectId);
-  let view = declaredView;
+  let view: SqlTextViewDeclaration = declaredView;
 
   // Events table never needs FINAL modifier (already deduplicated)
   if (view.name === "events-observations") {
@@ -1091,16 +1086,4 @@ export async function buildSqlText(
     query: sql,
     parameters,
   };
-}
-
-/** v2 views compile only through the query AST; none has SQL text to build. */
-function assertSqlTextVersion(
-  version: ViewVersion,
-  declaredView: ViewDeclarationType,
-): void {
-  if (version === "v2") {
-    throw new QueryCompileError(
-      `v2 view "${declaredView.name}" has no AST view (AST_VIEWS); v2 never builds SQL text.`,
-    );
-  }
 }

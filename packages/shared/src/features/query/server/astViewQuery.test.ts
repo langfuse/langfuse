@@ -1,29 +1,35 @@
 import { describe, expect, it } from "vitest";
 
+import { billableUnitsView, getViewDeclaration } from "../dataModel";
 import {
-  billableUnitsView,
-  getViewDeclaration,
-  scoresNumericViewV2,
-} from "../dataModel";
-import { SCORES_LISTABLE_COUNT_VIEW, views, viewVersions } from "../types";
+  SCORES_LISTABLE_COUNT_VIEW,
+  type ViewDeclarationType,
+  views,
+  viewVersions,
+} from "../types";
 import { QueryCompileError } from "../../../server/query-ast/errors";
 import { astViewsByDeclaration, defineAstView } from "./astViewQuery";
 import type { BillableUnitsDb } from "./billableUnitsRegistry";
 import { eventsTracesAstView } from "./eventsTracesQuery";
-import { AST_VIEWS } from "./queryBuilder";
-import { buildSqlText } from "./sqlTextQuery";
+import { AST_VIEWS, SQL_TEXT_VIEWS } from "./queryBuilder";
 
 describe("AST view dispatch", () => {
   // Fails when a view moves onto or off the query AST, and when the
-  // declaration `getViewDeclaration` returns is not the object an AST view
-  // serves (a v2 copy throws at build time).
-  it("leaves exactly these declarations off the AST view map", () => {
-    const onSqlText = viewVersions.options.flatMap((version) =>
-      [...views.options, SCORES_LISTABLE_COUNT_VIEW]
-        .filter((name) => !AST_VIEWS.has(getViewDeclaration(name, version)))
-        .map((name) => `${version}:${name}`),
+  // declaration `getViewDeclaration` returns is in neither map, or not the
+  // object a map lists (a copy throws at build time).
+  it("builds exactly these declarations as SQL text, and every other through the AST", () => {
+    const declarations = viewVersions.options.flatMap((version) =>
+      [...views.options, SCORES_LISTABLE_COUNT_VIEW].map((name) => ({
+        name: `${version}:${name}`,
+        view: getViewDeclaration(name, version),
+      })),
     );
-    expect(onSqlText).toEqual([
+    const namesWhere = (keep: (view: ViewDeclarationType) => boolean) =>
+      declarations.filter(({ view }) => keep(view)).map(({ name }) => name);
+    expect(
+      namesWhere((view) => !AST_VIEWS.has(view) && !SQL_TEXT_VIEWS.has(view)),
+    ).toEqual([]);
+    expect(namesWhere((view) => SQL_TEXT_VIEWS.has(view))).toEqual([
       "v1:traces",
       "v1:observations",
       "v1:scores-numeric",
@@ -31,29 +37,6 @@ describe("AST view dispatch", () => {
       "v1:scores-boolean",
       "v1:scores-listable-count",
     ]);
-  });
-
-  it('rejects a v2 view on the SQL-text path (version === "v2")', async () => {
-    await expect(
-      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
-      buildSqlText(
-        {
-          view: "scores-numeric",
-          dimensions: [{ field: "traceName" }],
-          metrics: [{ measure: "count", aggregation: "count" }],
-          filters: [],
-          timeDimension: null,
-          fromTimestamp: "2026-01-07T00:00:00.000Z",
-          toTimestamp: "2026-01-07T06:00:00.000Z",
-          orderBy: null,
-        },
-        scoresNumericViewV2,
-        "project-1",
-        false,
-        "v2",
-        undefined,
-      ),
-    ).rejects.toThrow(QueryCompileError);
   });
 
   it("throws for a declaration that two AST views serve", () => {

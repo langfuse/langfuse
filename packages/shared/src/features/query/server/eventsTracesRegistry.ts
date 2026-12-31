@@ -4,18 +4,16 @@
  * dashboard filter compares each dimension, and the `scores` join condition.
  * The root-event condition is the query's (`eventsTracesQuery.ts`).
  * Server-only; names, labels and the other view metadata stay in
- * `dataModel.ts`, which the client imports. Each entry renders the same SQL
- * as the view's strings (`eventsTracesRegistry.golden.test.ts`), up to the
- * relation alias.
+ * `dataModel.ts`, which the client imports. The registry has exactly the
+ * declaration's keys, which the compiler checks.
  *
  * The view has one row per trace, aggregated from its events: entries read
  * the events relation as `e`, so they share the `e`-scoped expressions of
- * `events-selects.ts`; the legacy strings call it `events_traces`. Entries
- * pick no table: the query reads the logical `events`, and routing picks
- * `events_core` or `events_full` from its filters.
+ * `events-selects.ts`. Entries pick no table: the query reads the logical
+ * `events`, and routing picks `events_core` or `events_full` from its
+ * filters.
  */
 import type { AliasableExpression, ExpressionBuilder } from "kysely";
-import type { z } from "zod";
 
 import {
   argMaxIf,
@@ -45,14 +43,15 @@ import {
   eventsTraceName,
   eventsTraceNameAggregate,
 } from "../../../server/repositories/events-selects";
-import type { metricAggregations } from "../types";
+import { QueryCompileError } from "../../../server/query-ast/errors";
+import type { eventsTracesView } from "../dataModel";
 import {
   entryOf,
   scalarDimensions,
   type Read as EntryRead,
   type ScalarDimensionEntry,
 } from "./registryEntry";
-import type { FilterColumn } from "./viewQuerySteps";
+import { type FilterColumn } from "./viewQuerySteps";
 
 /** The relations a v2 traces query reads: events as `e`, and `scores`. */
 export type TracesDb = {
@@ -143,7 +142,7 @@ export const EVENTS_TRACES_DIMENSIONS = {
     perTrace: (eb) =>
       formatDateTime(eb.fn.min(eb.ref("e.start_time")), literal("%Y-%m")),
   },
-} satisfies Record<string, DimensionEntry>;
+} satisfies Record<keyof typeof eventsTracesView.dimensions, DimensionEntry>;
 
 /** {@link EVENTS_TRACES_DIMENSIONS} keyed by any string. */
 const DIMENSIONS_BY_NAME: Readonly<Record<string, DimensionEntry>> =
@@ -180,15 +179,27 @@ export function eventsTracesFilterLowering(
   return { filter, prunedBy };
 }
 
-/** A query metric's aggregation (`sum`, `count`, `p95`, …), the key of an override. */
-type Aggregation = z.infer<typeof metricAggregations>;
+/** The `reads` of an aggregation override of measure declaration `M`. */
+type OverrideRead<M> = M extends {
+  aggregationOverrides: Record<string, { reads?: infer R }>;
+}
+  ? R
+  : never;
+
+/** The names of the values the view's aggregation overrides read (`reads`). */
+type TracesRead = Exclude<
+  OverrideRead<
+    (typeof eventsTracesView.measures)[keyof typeof eventsTracesView.measures]
+  >,
+  undefined
+>;
 
 /**
  * A measure of the view. Each is already an aggregate over a trace's events,
  * so it is read as it is in the inner select of a two-level query (every
  * query with a measure has two levels):
- * - event measure: reads `e`; `aggregationOverrides` replaces it for the
- *   aggregations the view overrides (`dataModel.ts`);
+ * - event measure: reads `e`; `overrides` holds the other values its
+ *   aggregation overrides read, by their `reads` name (`dataModel.ts`);
  * - relation measure: reads the joined `scores` relation, so its builder has
  *   `scores` in scope. Only `scoresCount` has it.
  *
@@ -197,7 +208,7 @@ type Aggregation = z.infer<typeof metricAggregations>;
 export type MeasureEntry =
   | {
       expression: Read<unknown>;
-      aggregationOverrides?: Partial<Record<Aggregation, Read<unknown>>>;
+      overrides?: Partial<Record<TracesRead, Read<unknown>>>;
     }
   | {
       /** The view relation the query joins when it selects this measure. */
@@ -222,23 +233,21 @@ const latestNonEmptyOrNull = (eb: TracesBuilder, column: Read<string>) =>
   );
 
 /**
- * The number of distinct non-empty values of `column`; for a `count` or
- * `uniq` aggregation, one value per trace ({@link latestNonEmptyOrNull}).
+ * The number of distinct non-empty values of `column`; its `latestNonEmpty`
+ * override is one value per trace ({@link latestNonEmptyOrNull}).
  */
 const distinctValues = (column: Read<string>): MeasureEntry => ({
   expression: (eb: TracesBuilder) => uniq(nullIfEmpty(column(eb))),
-  aggregationOverrides: {
-    count: (eb) => latestNonEmptyOrNull(eb, column),
-    uniq: (eb) => latestNonEmptyOrNull(eb, column),
+  overrides: {
+    latestNonEmpty: (eb) => latestNonEmptyOrNull(eb, column),
   },
 });
 
 /**
  * Measures of the v2 traces view, keyed by name, in view order. The
  * observation measures read the trace's non-root events (`hasParent`).
- * @internal
  */
-export const EVENTS_TRACES_MEASURES = {
+const EVENTS_TRACES_MEASURES = {
   count: eventMeasure((eb) => uniq(eb.ref("e.trace_id"))),
   observationsCount: eventMeasure((eb) =>
     uniqIf(eb.ref("e.span_id"), hasParent(eb)),
@@ -265,19 +274,20 @@ export const EVENTS_TRACES_MEASURES = {
   totalCost: eventMeasure((eb) =>
     sumIf(toNullable(eb.ref("e.total_cost")), hasParent(eb)),
   ),
-} satisfies Record<string, MeasureEntry>;
+} satisfies Record<keyof typeof eventsTracesView.measures, MeasureEntry>;
 
 /** {@link EVENTS_TRACES_MEASURES} keyed by any string. */
 const MEASURES_BY_NAME: Readonly<Record<string, MeasureEntry>> =
   EVENTS_TRACES_MEASURES;
 
 /**
- * The measure `name` as `aggregation` reads it: its override for that
- * aggregation, else the measure. The caller has checked the view declares it.
+ * The measure `name` reading `reads`: the measure itself without `reads`,
+ * else its override of that name. The caller has checked the view declares
+ * the measure; throws `QueryCompileError` for an override the registry lacks.
  */
 export function eventsTracesMeasure(
   name: string,
-  aggregation: Aggregation,
+  reads: string | undefined,
 ): MeasureEntry {
   const entry = entryOf(
     MEASURES_BY_NAME,
@@ -285,9 +295,18 @@ export function eventsTracesMeasure(
     "Measure",
     "EVENTS_TRACES_MEASURES",
   );
-  if ("relationTable" in entry) return entry;
-  const override = entry.aggregationOverrides?.[aggregation];
-  return override ? { expression: override } : entry;
+  if ("relationTable" in entry || reads === undefined) return entry;
+  const overrides: Readonly<Partial<Record<string, Read<unknown>>>> =
+    entry.overrides ?? {};
+  const override = Object.hasOwn(overrides, reads)
+    ? overrides[reads]
+    : undefined;
+  if (!override) {
+    throw new QueryCompileError(
+      `Measure ${name} has no override reading ${reads} in EVENTS_TRACES_MEASURES.`,
+    );
+  }
+  return { expression: override };
 }
 
 /**

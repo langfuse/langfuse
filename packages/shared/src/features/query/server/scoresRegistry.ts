@@ -56,6 +56,27 @@ import {
   type Read as EntryRead,
 } from "./registryEntry";
 import type { FilterColumn } from "./viewQuerySteps";
+import type {
+  scoresBooleanViewV2,
+  scoresCategoricalViewV2,
+  scoresListableCountViewV2,
+  scoresNumericViewV2,
+} from "../dataModel";
+
+/** The v2 score views this registry serves. */
+type ScoreViewV2 =
+  | typeof scoresNumericViewV2
+  | typeof scoresCategoricalViewV2
+  | typeof scoresBooleanViewV2
+  | typeof scoresListableCountViewV2;
+
+/** The `dimensions` or `measures` keys any v2 score view declares. */
+type ScoreViewKey<P extends "dimensions" | "measures"> =
+  ScoreViewV2 extends infer V
+    ? V extends ScoreViewV2
+      ? keyof V[P]
+      : never
+    : never;
 
 /** A row of the `events_traces` subquery (`eventsTraceAttributes`). */
 type TraceAttributesRow = {
@@ -227,7 +248,7 @@ export const SCORE_DIMENSIONS = {
   stringValue: nullableStringDimension((eb) => eb.ref("scores.string_value")),
   // scores-boolean
   booleanValue: scalarDimension((eb) => toBool(eb.ref("scores.value"))),
-} satisfies Record<string, ScoreDimension>;
+} satisfies Record<ScoreViewKey<"dimensions">, ScoreDimension>;
 
 /** The dimension `name`; the caller has checked the view declares it. */
 export function scoreDimension(name: string): ScoreDimension {
@@ -273,10 +294,9 @@ export const SEGMENT_FILTER: ScalarFieldLowering<ScoresBuilder> = {
 
 /**
  * Measures of the v2 score views at a query level: `count` counts scores,
- * `value` reads the score's value. Each has one `@@AGG1@@` slot in the
- * view's string ({@link aggregationSlot}). The strings read `value`
- * unqualified; the entry qualifies it, since the compiler rejects a bare
- * column in a SELECT that also joins a relation.
+ * `value` reads the score's value. Each fills one aggregation slot
+ * ({@link aggregationSlot}). The entry qualifies `value`, since the
+ * compiler rejects a bare column in a SELECT that also joins a relation.
  */
 /** @knipignore Registry tests compare the complete key set with the declared measures. */
 export const SCORE_MEASURES = {
@@ -285,7 +305,7 @@ export const SCORE_MEASURES = {
   value: (eb: ScoresBuilder, level: QueryLevel) =>
     aggregationSlot({ agg1: "any" }, level)("agg1", eb.ref("scores.value")),
 } satisfies Record<
-  string,
+  ScoreViewKey<"measures">,
   (eb: ScoresBuilder, level: QueryLevel) => AliasableExpression<unknown>
 >;
 

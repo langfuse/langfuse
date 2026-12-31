@@ -2748,6 +2748,56 @@ ORDER BY count_count DESC",
 ]
 `;
 
+exports[`golden: executeQuery v2 traces > levels > buildEventsTraces level=two-forced singleLevel=true metrics=none dims=userId 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-01 00:00:00.000",
+      "param3": "2026-01-04 00:00:00.000",
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    userId AS userId,
+    count(*) AS count
+FROM
+(
+    SELECT
+        e.project_id,
+        e.trace_id,
+        argMaxIf(e.user_id, e.event_ts, e.user_id != '') AS userId,
+        count(*) AS count
+    FROM events_core AS e
+    WHERE (e.project_id = {param1:String})
+        AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+        AND (e.start_time <= {param3:DateTime64(3, 'UTC')})
+        AND ((e.trace_id IN (
+            SELECT e.trace_id
+            FROM events_core AS e
+            WHERE (e.project_id = {param1:String})
+                AND ((e.parent_span_id = '') OR (e.is_app_root = true))
+                AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+                AND (e.start_time <= {param3:DateTime64(3, 'UTC')})
+        )) OR (NOT exists((
+            SELECT e.trace_id
+            FROM events_core AS e
+            WHERE (e.project_id = {param1:String})
+                AND ((e.parent_span_id = '') OR (e.is_app_root = true))
+                AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+                AND (e.start_time <= {param3:DateTime64(3, 'UTC')})
+            LIMIT 1
+        ))))
+    GROUP BY
+        e.project_id,
+        e.trace_id
+) AS per_trace
+GROUP BY userId
+ORDER BY userId ASC",
+  },
+]
+`;
+
 exports[`golden: executeQuery v2 traces > measures > buildEventsTraces measure=latency agg=avg 1`] = `
 [
   {
@@ -3100,6 +3150,57 @@ FROM
         e.project_id,
         e.trace_id,
         uniq(nullIf(e.user_id, '')) AS uniqueUserIds
+    FROM events_core AS e
+    WHERE (e.project_id = {param1:String})
+        AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+        AND (e.start_time <= {param3:DateTime64(3, 'UTC')})
+        AND ((e.trace_id IN (
+            SELECT e.trace_id
+            FROM events_core AS e
+            WHERE (e.project_id = {param1:String})
+                AND ((e.parent_span_id = '') OR (e.is_app_root = true))
+                AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+                AND (e.start_time <= {param3:DateTime64(3, 'UTC')})
+        )) OR (NOT exists((
+            SELECT e.trace_id
+            FROM events_core AS e
+            WHERE (e.project_id = {param1:String})
+                AND ((e.parent_span_id = '') OR (e.is_app_root = true))
+                AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
+                AND (e.start_time <= {param3:DateTime64(3, 'UTC')})
+            LIMIT 1
+        ))))
+    GROUP BY
+        e.project_id,
+        e.trace_id
+) AS per_trace
+ORDER BY sum_uniqueUserIds DESC",
+  },
+]
+`;
+
+exports[`golden: executeQuery v2 traces > measures > buildEventsTraces measure=uniqueUserIds aggs=sum,count,uniq 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-01 00:00:00.000",
+      "param3": "2026-01-04 00:00:00.000",
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    sum(uniqueUserIds) AS sum_uniqueUserIds,
+    uniq(uniqueUserIds_count) AS count_uniqueUserIds,
+    uniq(uniqueUserIds_count) AS uniq_uniqueUserIds
+FROM
+(
+    SELECT
+        e.project_id,
+        e.trace_id,
+        uniq(nullIf(e.user_id, '')) AS uniqueUserIds,
+        argMaxIf(nullIf(e.user_id, ''), e.event_ts, e.user_id != '') AS uniqueUserIds_count,
+        argMaxIf(nullIf(e.user_id, ''), e.event_ts, e.user_id != '') AS uniqueUserIds_count
     FROM events_core AS e
     WHERE (e.project_id = {param1:String})
         AND (e.start_time >= {param2:DateTime64(3, 'UTC')})

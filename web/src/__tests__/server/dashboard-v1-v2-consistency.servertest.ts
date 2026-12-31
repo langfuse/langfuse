@@ -1736,9 +1736,9 @@ describe("dashboard v1 vs v2 consistency", () => {
       fallbackToTimestamp = new Date(baseTime + 60 * 60 * 1000).toISOString();
     });
 
-    it("traces view: aggregationFunction resolves name via COALESCE fallback", async () => {
-      // This query uses dimensions: [{ field: "name" }] which triggers the
-      // aggregationFunction path (inner GROUP BY per trace_id, then outer GROUP BY name).
+    it("traces view: aggregatedPerEntity resolves name via COALESCE fallback", async () => {
+      // `name` is aggregatedPerEntity: inner GROUP BY per trace_id, then
+      // outer GROUP BY name.
       const result = await executeQuery(
         fallbackProjectId,
         {

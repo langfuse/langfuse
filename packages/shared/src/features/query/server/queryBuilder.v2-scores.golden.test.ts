@@ -16,8 +16,8 @@
 // makes it two-level. Cases pass `singleLevel=false` unless they pin that.
 //
 // Not reachable on these views, so no case: ARRAY JOIN (`explodeArray`,
-// `pairExpand`), `aggregationFunction` dimensions, `filterSql` raw WHERE parts,
-// the `rootEventCondition` subquery, the events_core -> events_full switch
+// `pairExpand`), `aggregatedPerEntity` dimensions, the root-event subquery,
+// the events_core -> events_full switch
 // (base table is `scores`) and the ngram/FTS filter branches (score views
 // filter the joined relations without index prefilters). The `*Name` filter
 // fallback (`fooName` -> `name`) renders the `name=` SQL.
@@ -911,15 +911,14 @@ describeGolden("golden: executeQuery v2 scores", () => {
       ).toMatchSnapshot();
     });
 
-    // The field matches the view's `sql` string of the dimension, not its
-    // alias.
-    it("build orderBy=dimension via dim.sql", async () => {
-      expect(
-        await golden({
+    // A v2 view orders by aliases only; a dimension's SQL text is no field.
+    it("build orderBy=dimension SQL text throws", async () => {
+      await expect(
+        golden({
           dimensions: [{ field: "name" }],
           orderBy: [{ field: "scores_numeric.name", direction: "asc" }],
         }),
-      ).toMatchSnapshot();
+      ).rejects.toThrowErrorMatchingSnapshot();
     });
 
     it("build defaultOrder dims-only metrics=none", async () => {

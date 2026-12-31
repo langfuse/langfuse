@@ -47,7 +47,12 @@ import { getClickhouseKysely } from "../../../server/query-ast/dialect";
 import { QueryCompileError } from "../../../server/query-ast/errors";
 import { aliasRef } from "../../../server/query-ast/extensions";
 import type { Condition } from "../../../server/repositories/events-predicate";
-import type { QueryType, ViewDeclarationType, ViewVersion } from "../types";
+import type {
+  AstViewDeclaration,
+  QueryType,
+  ViewDeclarationType,
+  ViewVersion,
+} from "../types";
 import type { QueryLevel } from "./registryEntry";
 import {
   type AppliedBucketingDimension,
@@ -160,7 +165,7 @@ export type AstView<
    * Dispatch matches by object identity: list the `dataModel.ts` declaration
    * itself, since a copy or spread of it stays on the SQL-text builder.
    */
-  serves: readonly ViewDeclarationType[];
+  serves: readonly AstViewDeclaration[];
   /**
    * The source reads one row per events row as `e` and ANDs
    * `ctx.extraEventsConditions` into its WHERE. Unset: the driver throws
@@ -256,7 +261,7 @@ export type AstViewBuilder = (
  */
 type DefinedAstView = {
   /** The declarations this view compiles: the map's keys. */
-  serves: readonly ViewDeclarationType[];
+  serves: readonly AstViewDeclaration[];
   /**
    * The shared driver run with this view's hooks. It takes the declaration
    * as its `view` argument, always one of `serves`, because one AST view can

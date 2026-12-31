@@ -30,35 +30,35 @@ export const viewDeclaration = z.object({
   dimensions: z.record(
     z.string(),
     z.object({
-      sql: z.string(),
-      alias: z.string().optional(),
+      // The SQL text `buildSqlText` selects; only SQL-text views set it
+      // (`SqlTextViewDeclaration`). AST views read their registry instead
+      // (`AstViewDeclaration` rejects it).
+      sql: z.string().optional(),
+      // The output column's name; also the name ORDER BY takes.
+      alias: z.string(),
       relationTable: z.string().optional(),
       description: z.string().optional(),
       type: z.string().optional(),
       unit: z.string().optional(),
-      aggregationFunction: z.string().optional(),
-      // Override for filter generation when the dimension uses complex SQL/aggregation.
-      // where: column expressions OR'd together for pre-aggregation row pruning.
-      // The exact match uses dimension.sql (the row-level expression).
-      filterSql: z
-        .object({
-          where: z.array(z.string()),
-        })
-        .optional(),
+      // The value is an aggregate over each entity's rows (a trace's events),
+      // so it needs a two-level query and cannot be an entity dimension.
+      aggregatedPerEntity: z.boolean().optional(),
       highCardinality: z.boolean().optional(),
       uiHidden: z.boolean().optional(),
       // A missing value is stored as '' as well as NULL. Filters treat both as missing.
       emptyEqualsNull: z.boolean().optional(),
-      // Expands dimension.sql independently with arrayJoin(), producing one row
-      // per array element. Duplicate elements duplicate the source row; use
-      // arrayDistinct(...) in sql when the intended grain is entity + distinct value.
+      // Expands the dimension's array with arrayJoin(), producing one row per
+      // array element. Duplicate elements duplicate the source row; use
+      // arrayDistinct(...) when the intended grain is entity + distinct value.
       explodeArray: z.boolean().optional(),
-      // Expands dimension.sql and valuesSql together in one ARRAY JOIN, pairing
-      // elements by position and exposing valueAlias to a dependent measure.
-      // Only one pairExpand dimension is supported per query, and it cannot be filtered.
+      // Expands the dimension's keys and their values together in one ARRAY
+      // JOIN, pairing elements by position and exposing valueAlias to a
+      // dependent measure. Only one pairExpand dimension is supported per
+      // query, and it cannot be filtered. `valuesSql` is the values' SQL
+      // text, for SQL-text views only.
       pairExpand: z
         .object({
-          valuesSql: z.string(),
+          valuesSql: z.string().optional(),
           valueAlias: z.string(),
         })
         .optional(),
@@ -67,8 +67,9 @@ export const viewDeclaration = z.object({
   measures: z.record(
     z.string(),
     z.object({
-      sql: z.string(),
-      alias: z.string().optional(),
+      // The SQL text `buildSqlText` aggregates; only SQL-text views set it.
+      sql: z.string().optional(),
+      alias: z.string(),
       relationTable: z.string().optional(),
       description: z.string().optional(),
       type: z.string().optional(),
@@ -85,7 +86,13 @@ export const viewDeclaration = z.object({
         .record(
           z.string(),
           z.object({
-            sql: z.string(),
+            // The name of the value the override reads instead of the
+            // measure's own (`latestNonEmpty`); unset: the measure's value.
+            // Overrides with one name read one value, so a two-level query
+            // selects it once per name. Only the v2 traces registry reads it
+            // (`eventsTracesMeasure`); other AST views ignore it, and
+            // `SqlTextViewDeclaration` rejects it.
+            reads: z.string().optional(),
             type: z.string().optional(),
             aggs: z.record(z.string(), z.string()).optional(),
             queryAggregation: metricAggregations.optional(),
@@ -111,17 +118,64 @@ export const viewDeclaration = z.object({
   timeDimension: z.string(),
   // False when the view has no keyed `metadata` map to filter on.
   hasMetadata: z.boolean().optional(),
-  // When set, adds a subquery filter to restrict rows to those whose "root event"
-  // (matching the condition) has timeDimension in the query window.
-  rootEventCondition: z
-    .object({
-      // The column used to match root entities between outer query and subquery (e.g., "trace_id").
-      column: z.string(),
-      // Fully qualified, self-contained SQL condition identifying root events.
-      condition: z.string(),
-    })
-    .optional(),
 });
+
+/** A dimension of a {@link SqlTextViewDeclaration}: its `sql` set, and a pairExpand's `valuesSql`. */
+export type SqlTextDimension = Omit<
+  DimensionDefinition,
+  "sql" | "pairExpand"
+> & {
+  sql: string;
+  pairExpand?: { valuesSql: string; valueAlias: string };
+};
+
+/** The dimensions of a {@link SqlTextViewDeclaration}. */
+export type SqlTextDimensionsDeclaration = Record<string, SqlTextDimension>;
+
+/**
+ * A measure of a {@link SqlTextViewDeclaration}: its `sql` set, and overrides
+ * without `reads`, which `buildSqlText` does not read.
+ */
+type SqlTextMeasure = MeasureDefinition & {
+  sql: string;
+  aggregationOverrides?: Record<
+    string,
+    NonNullable<MeasureDefinition["aggregationOverrides"]>[string] & {
+      reads?: never;
+    }
+  >;
+};
+
+/**
+ * A view `buildSqlText` assembles as SQL text (the v1 traces, observations
+ * and score views): a {@link ViewDeclarationType} whose every dimension and
+ * measure carries its `sql`.
+ */
+export type SqlTextViewDeclaration = Omit<
+  ViewDeclarationType,
+  "dimensions" | "measures"
+> & {
+  dimensions: SqlTextDimensionsDeclaration;
+  measures: Record<string, SqlTextMeasure>;
+};
+
+/**
+ * A view the query AST builds: a {@link ViewDeclarationType} with no SQL
+ * text, since its registry holds the expressions.
+ */
+export type AstViewDeclaration = Omit<
+  ViewDeclarationType,
+  "dimensions" | "measures"
+> & {
+  dimensions: Record<
+    string,
+    DimensionDefinition & {
+      sql?: never;
+      pairExpand?: { valuesSql?: never };
+    }
+  >;
+  measures: Record<string, MeasureDefinition & { sql?: never }>;
+};
 
 const stringDateTime = isoDateTime({ offset: true });
 
@@ -178,6 +232,9 @@ export const dimension = z.object({
 
 /** MeasureDefinition is a single `measures` entry on a ViewDeclaration. */
 export type MeasureDefinition = ViewDeclarationType["measures"][string];
+
+/** DimensionDefinition is a single `dimensions` entry on a ViewDeclaration. */
+export type DimensionDefinition = ViewDeclarationType["dimensions"][string];
 
 /** getValidAggregationsForMeasureType returns the aggregations valid for a measure type: every aggregation for numeric types, or `count`/`uniq` otherwise. */
 export function getValidAggregationsForMeasureType(

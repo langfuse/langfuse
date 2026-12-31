@@ -3782,34 +3782,7 @@ LIMIT 50",
 ]
 `;
 
-exports[`golden: executeQuery v2 scores > other clauses > build orderBy=dimension via dim.sql 1`] = `
-[
-  {
-    "fn": "queryClickhouse",
-    "params": {
-      "param1": "golden-project",
-      "param2": "2026-01-01 00:00:00.000",
-      "param3": "2026-01-08 00:00:00.000",
-      "param4": [
-        "NUMERIC",
-        "BOOLEAN",
-      ],
-    },
-    "route": "unknown",
-    "sql": "SELECT
-    scores.name AS name,
-    count(1) AS count_count
-FROM scores
-FINAL
-WHERE (scores.project_id = {param1:String})
-    AND (scores.timestamp >= {param2:DateTime64(3, 'UTC')})
-    AND (scores.timestamp <= {param3:DateTime64(3, 'UTC')})
-    AND (scores.data_type IN ({param4:Array(String)}))
-GROUP BY name
-ORDER BY name ASC",
-  },
-]
-`;
+exports[`golden: executeQuery v2 scores > other clauses > build orderBy=dimension SQL text throws 1`] = `[InvalidRequestError: Invalid orderBy field: scores_numeric.name. Must be one of the dimension or metric fields.]`;
 
 exports[`golden: executeQuery v2 scores > other clauses > build orderBy=dimension,metric 1`] = `
 [

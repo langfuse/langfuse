@@ -5333,7 +5333,7 @@ describe("query builder measure-aggregation validation", () => {
     );
 
     isEventsTableV2Enabled(
-      "should filter events_traces by traceName column via resolveDimension fallback to name filterSql",
+      "should filter events_traces by traceName column via resolveDimension fallback to the name filter",
       async () => {
         const projectId = randomUUID();
         const traceId1 = randomUUID();
@@ -5389,7 +5389,7 @@ describe("query builder measure-aggregation validation", () => {
     );
 
     isEventsTableV2Enabled(
-      "should filter events_traces by name filterSql combined with a regular dimension filter",
+      "should filter events_traces by the pruned name filter combined with a regular dimension filter",
       async () => {
         const projectId = randomUUID();
         const traceId1 = randomUUID();
@@ -5430,7 +5430,8 @@ describe("query builder measure-aggregation validation", () => {
         ];
         await createEventsCh(events);
 
-        // Filter by name (filterSql) AND environment (regular dimension)
+        // Filter by name (pruned by the registry's `prunedBy` columns) AND
+        // environment (regular dimension)
         const result = await executeQuery(
           projectId,
           {
