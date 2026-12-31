@@ -4,7 +4,10 @@ service:
   base-path: /api/public
   endpoints:
     delete:
-      docs: Delete a specific trace
+      docs: |
+        Delete a specific trace.
+
+        On Langfuse Cloud Core, this endpoint can delete traces older than 90 days when the trace ID is known. The 90-day data access window does not delete the underlying data. For older data without retained trace IDs, upgrade to a plan with data retention or delete the project and create a new one.
       method: DELETE
       path: /traces/{traceId}
       path-parameters:
@@ -13,7 +16,10 @@ service:
           docs: The unique langfuse identifier of the trace to delete
       response: DeleteTraceResponse
     deleteMultiple:
-      docs: Delete multiple traces
+      docs: |
+        Delete multiple traces.
+
+        On Langfuse Cloud Core, this endpoint can delete traces older than 90 days when the trace IDs are known. The 90-day data access window does not delete the underlying data. For older data without retained trace IDs, upgrade to a plan with data retention or delete the project and create a new one.
       method: DELETE
       path: /traces
       request:
