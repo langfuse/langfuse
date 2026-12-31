@@ -9,7 +9,10 @@ import {
 } from "@langfuse/shared/dashboards";
 import { query as querySchema, validateQuery } from "@langfuse/shared/query";
 
-import { GATEWAY_ANALYTICS_WIDGETS } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/constants/gatewayAnalyticsWidgets";
+import {
+  GATEWAY_ANALYTICS_WIDGETS,
+  GATEWAY_UNPRICED_USAGE_QUERY,
+} from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/constants/gatewayAnalyticsWidgets";
 import { GATEWAY_MCP_ANALYTICS_WIDGETS } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/constants/gatewayMcpAnalyticsWidgets";
 import { applyMultiQueryFormulas } from "@/src/features/dashboard-blocks/multi-query/multiQueryFormulas";
 import {
@@ -49,6 +52,44 @@ describe("buildGatewayAnalyticsQuery", () => {
       });
     },
   );
+
+  it("counts only unpriced gateway observations by model within the selected scope", () => {
+    const keyFilter: FilterState[number] = {
+      column: "aiGatewayKeyId",
+      operator: "any of",
+      value: ["key-1"],
+      type: "stringOptions",
+    };
+    const query = buildGatewayAnalyticsQuery(
+      GATEWAY_UNPRICED_USAGE_QUERY,
+      timeRange,
+      [keyFilter],
+    );
+
+    expect(validateQuery(query, "v2")).toEqual({ valid: true });
+    expect(query.filters).toEqual([
+      {
+        column: "aiGatewayKeyId",
+        operator: "is not null",
+        value: "",
+        type: "null",
+      },
+      {
+        column: "hasUnpricedUsage",
+        operator: "=",
+        value: true,
+        type: "boolean",
+      },
+      keyFilter,
+    ]);
+    expect(query.fromTimestamp).toBe(timeRange.from.toISOString());
+    expect(query.toTimestamp).toBe(timeRange.to.toISOString());
+    expect(query.dimensions).toEqual([{ field: "providedModelName" }]);
+    expect(query.metrics).toEqual([
+      { measure: "count", aggregation: "count" },
+      { measure: "totalTokens", aggregation: "sum" },
+    ]);
+  });
 
   it("ranks breakdowns by their first metric and caps the rows", () => {
     const query = buildGatewayAnalyticsQuery(

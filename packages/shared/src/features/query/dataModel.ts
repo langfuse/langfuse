@@ -1448,6 +1448,14 @@ export const eventsObservationsView = {
       description: "Identifier of the session triggering the observation.",
       highCardinality: true,
     },
+    hasUnpricedUsage: {
+      sql: "toBool((events_observations.usage_details['total'] > 0 and length(events_observations.cost_details) = 0 and length(events_observations.provided_cost_details) = 0))",
+      alias: "hasUnpricedUsage",
+      type: "boolean",
+      description:
+        "Whether the observation has positive token usage and no recorded cost.",
+      uiHidden: true,
+    },
     aiGatewayKeyId: {
       // Ingestion only writes the gateway service name on uploads the gateway
       // authenticated, and then sets ingestion_api_key to the gateway key id.

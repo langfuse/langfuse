@@ -7,7 +7,7 @@ import type { GatewayAnalyticsFetchQuery } from "@/src/features/ai-gateway/compo
 import { summarizeUnpricedUsage } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/fns/summarizeUnpricedUsage";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 
-/** Usage the cost widgets count as $0 because its model has no price; undefined until loaded. */
+/** Summarizes gateway usage without recorded cost once the query loads. */
 export function useGatewayUnpricedUsage({
   fetchQuery,
   timeRange,

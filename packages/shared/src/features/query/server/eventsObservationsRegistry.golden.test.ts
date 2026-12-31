@@ -446,6 +446,34 @@ describeGolden("v2 observations registry SQL", { needs: "local" }, () => {
     },
   );
 
+  it(
+    "counts unpriced observations in a model group with recorded cost",
+    { timeout: 30_000 },
+    () => {
+      const eb: QueryBuilder = expressionBuilder(baseQuery());
+      const hasUnpricedUsage = renderClickhouseExpression(
+        EVENTS_OBSERVATIONS_DIMENSIONS.hasUnpricedUsage.expression(eb),
+      );
+      const rows = executeClickhouseLocal(`
+        SELECT e.model, count(), sum(e.usage_details['total'])
+        FROM values(
+          'model String, usage_details Map(String, UInt64), cost_details Map(String, Decimal(18,12)), provided_cost_details Map(String, Decimal(18,12))',
+          ('mixed', map('total', 100), map(), map()),
+          ('mixed', map('total', 200), map('total', 2), map()),
+          ('recorded-zero', map('total', 300), map('total', 0), map()),
+          ('provided-zero', map('total', 400), map(), map('total', 0)),
+          ('no-usage', map(), map(), map()),
+          ('zero-tokens', map('total', 0), map(), map())
+        ) AS e
+        WHERE ${hasUnpricedUsage}
+        GROUP BY e.model
+        FORMAT JSONCompactEachRow
+      `);
+
+      expect(JSON.parse(rows)).toEqual(["mixed", 1, 100]);
+    },
+  );
+
   // One observation: a repeated skill, a skill without a version, and the
   // same path loaded from two skills.
   it(
