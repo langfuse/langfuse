@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { KeyRound, User, Users } from "@langfuse/icons";
-import { fn } from "storybook/test";
+import { expect, fn, waitFor, within } from "storybook/test";
 
 import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
 import preview from "@/.storybook/preview";
@@ -129,4 +129,21 @@ export const WithoutGroupsEntitlement = meta.story({
 
 export const SaveError = meta.story({
   args: { errorMessage: "A rate limit with this name already exists" },
+});
+
+export const SwitchAutocomplete = meta.story({
+  name: "(Test) Only the focused autocomplete stays open",
+  play: async ({ canvasElement, userEvent }) => {
+    const dialog = within(canvasElement.ownerDocument.body);
+    await userEvent.click(dialog.getByLabelText("Connections & models"));
+    await waitFor(() =>
+      expect(dialog.getByRole("option", { name: "All models" })).toBeVisible(),
+    );
+
+    await userEvent.click(dialog.getByLabelText("Applies to"));
+    await waitFor(() =>
+      expect(dialog.getByRole("option", { name: /Engineering/ })).toBeVisible(),
+    );
+    await waitFor(() => expect(dialog.getAllByRole("listbox")).toHaveLength(1));
+  },
 });
