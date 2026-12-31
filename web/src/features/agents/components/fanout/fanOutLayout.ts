@@ -67,9 +67,6 @@ const TEXT_CLEARANCE = 12;
 const round = (value: number) => Math.round(value * 100) / 100;
 
 const drawnOf = (node: FanOutNode) => node.drawnValue ?? node.value;
-/** How much of a link's value a bar shows. */
-const shareDrawn = (node: FanOutNode) =>
-  node.value > 0 ? drawnOf(node) / node.value : 1;
 
 /**
  * Bars in fixed columns, centred vertically, in the order given. A band leaves its source stacked by
@@ -83,6 +80,7 @@ export function layoutFanOut({
   textWidths = [],
   spread = false,
   height: target = HEIGHT,
+  minBar = 1,
 }: {
   nodes: FanOutNode[];
   links: FanOutLink[];
@@ -91,6 +89,11 @@ export function layoutFanOut({
   spread?: boolean;
   /** The height to draw for; bars and the room between them scale with it. */
   height?: number;
+  /**
+   * Shortest bar, in px. Applied after the fit, so a short bar grows and its
+   * bands fill it, and taller bars keep the scale the fit chose.
+   */
+  minBar?: number;
   /** Widest header or label per column. Columns move right and the chart grows so no text is covered. */
   textWidths?: number[];
 }): FanOutLayout {
@@ -108,31 +111,39 @@ export function layoutFanOut({
     column.reduce((sum, node) => sum + drawnOf(node), 0),
   );
   let unit = (ENTRY_HEIGHT * target) / HEIGHT / Math.max(1, ...drawnSums);
-  const heightOf = (node: FanOutNode) => Math.max(1, drawnOf(node) * unit);
+  // Fit on the proportional heights. A floor inside the fit would shrink taller bars to make room.
+  const proportional = (node: FanOutNode) => Math.max(1, drawnOf(node) * unit);
+  const heightOf = (node: FanOutNode) => Math.max(minBar, proportional(node));
+  // A link takes its share of the bar it meets, including a bar the floor made taller.
+  const thickness = (node: FanOutNode, value: number) =>
+    node.value > 0 ? (value / node.value) * heightOf(node) : value * unit;
   // Thin bars sit further apart, so their labels keep clear of each other.
-  const gapAfter = (column: FanOutNode[], index: number) =>
+  const gapAfter = (
+    at: (node: FanOutNode) => number,
+    column: FanOutNode[],
+    index: number,
+  ) =>
     Math.max(
       FAN_OUT_GAP,
-      LABEL +
-        LABEL_CLEARANCE -
-        (heightOf(column[index]) + heightOf(column[index + 1])) / 2,
+      LABEL + LABEL_CLEARANCE - (at(column[index]) + at(column[index + 1])) / 2,
     );
-  const stackOf = (column: FanOutNode[]) =>
+  const stackOf = (at: (node: FanOutNode) => number, column: FanOutNode[]) =>
     column.reduce(
       (sum, node, index) =>
         sum +
-        heightOf(node) +
-        (index < column.length - 1 ? gapAfter(column, index) : 0),
+        at(node) +
+        (index < column.length - 1 ? gapAfter(at, column, index) : 0),
       0,
     );
-  const tallest = () => Math.max(0, ...byColumn.map(stackOf));
+  const tallest = (at: (node: FanOutNode) => number) =>
+    Math.max(0, ...byColumn.map((column) => stackOf(at, column)));
   const room = target - 2 * PAD;
-  if (tallest() > room) {
+  if (tallest(proportional) > room) {
     let low = 0;
     let high = unit;
     for (let pass = 0; pass < 30; pass++) {
       unit = (low + high) / 2;
-      if (tallest() > room) {
+      if (tallest(proportional) > room) {
         high = unit;
       } else {
         low = unit;
@@ -140,7 +151,7 @@ export function layoutFanOut({
     }
     unit = low;
   }
-  const height = Math.max(target, Math.ceil(tallest()) + 2 * PAD);
+  const height = Math.max(target, Math.ceil(tallest(heightOf)) + 2 * PAD);
 
   const scale = width / FAN_OUT_WIDTH;
   const textOffset = FAN_OUT_BAR + FAN_OUT_LABEL_OFFSET;
@@ -175,7 +186,7 @@ export function layoutFanOut({
 
   const placed = new Map<string, FanOutPlacedNode>();
   byColumn.forEach((column, index) => {
-    let y = (height - stackOf(column)) / 2;
+    let y = (height - stackOf(heightOf, column)) / 2;
     for (const [at, node] of column.entries()) {
       const nodeHeight = heightOf(node);
       placed.set(node.id, {
@@ -184,7 +195,9 @@ export function layoutFanOut({
         y: round(y),
         height: round(nodeHeight),
       });
-      y += nodeHeight + (at < column.length - 1 ? gapAfter(column, at) : 0);
+      y +=
+        nodeHeight +
+        (at < column.length - 1 ? gapAfter(heightOf, column, at) : 0);
     }
   });
 
@@ -207,7 +220,7 @@ export function layoutFanOut({
     for (const link of ordered) {
       const at = used.get(link[side].id) ?? 0;
       offsets.set(link.source.id + ">" + link.target.id, at);
-      used.set(link[side].id, at + link.value * unit * shareDrawn(link[side]));
+      used.set(link[side].id, at + thickness(link[side], link.value));
     }
     return offsets;
   };
@@ -220,9 +233,9 @@ export function layoutFanOut({
     const x1 = target.x;
     const middle = round((x0 + x1) / 2);
     const s0 = round(source.y + (leaves.get(key) ?? 0));
-    const s1 = round(s0 + value * unit * shareDrawn(source));
+    const s1 = round(s0 + thickness(source, value));
     const t0 = round(target.y + (arrives.get(key) ?? 0));
-    const t1 = round(t0 + value * unit * shareDrawn(target));
+    const t1 = round(t0 + thickness(target, value));
     return {
       key,
       source,

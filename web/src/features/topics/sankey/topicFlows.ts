@@ -16,8 +16,8 @@ const idOf = (facetId: string, key: string) => facetId + ":" + key;
 
 /**
  * One column per facet. Bars are its topics or groups, bands the traces two neighbouring bars share.
- * Other and Unassigned are drawn no taller than the column's largest topic, and every column fills
- * the same height, so the topics stay readable. Counts stay true.
+ * Each bar keeps its true count, and every column shares one scale, so a count is the same height
+ * in every column. Short bars are lifted by the chart, not by shrinking the others.
  */
 export function topicFanOut(flows: TopicFlows, showUnassigned: boolean) {
   const slots = new Map<string, number>();
@@ -31,15 +31,6 @@ export function topicFanOut(flows: TopicFlows, showUnassigned: boolean) {
     const assigned = counted.filter((node) => node.kind !== "unassigned");
     // A facet with only unassigned traces keeps its bar, so the columns stay joined.
     const shown = showUnassigned || assigned.length === 0 ? counted : assigned;
-    const largest = Math.max(
-      0,
-      ...shown.filter(isColored).map((node) => node.count),
-    );
-    const sizeOf = (node: TopicFlowNode) =>
-      isColored(node) || largest === 0
-        ? node.count
-        : Math.min(node.count, largest);
-    const total = shown.reduce((sum, node) => sum + sizeOf(node), 0);
     return shown.map((node): FanOutNode => {
       const id = idOf(column.facetId, node.key);
       const colored = isColored(node);
@@ -56,7 +47,6 @@ export function topicFanOut(flows: TopicFlows, showUnassigned: boolean) {
         kind: colored ? "agent" : "other",
         column: index,
         value: node.count,
-        drawnValue: (sizeOf(node) / total) * whole,
         columnCount: whole,
       };
     });
