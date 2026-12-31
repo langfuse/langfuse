@@ -8,6 +8,8 @@ const meta = preview.meta({
   args: {
     topicsHref: "/project/demo-project/topics",
     onBeforeSlideOpen: fn(),
+    onSlideHover: fn(),
+    onAfterSlideSwitch: fn(),
   },
   // Home's column inside the container the arrows measure for room.
   decorators: [
@@ -57,6 +59,28 @@ export const TestPagerSwitchesTheSlide = meta.story({
     await waitFor(() =>
       expect(firstDot).toHaveAttribute("aria-current", "true"),
     );
+  },
+});
+
+export const TestHoverAndSlideSwitchesAreReported = meta.story({
+  name: "(Test) Hover and slide switches are reported",
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.hover(
+      canvas.getByRole("link", { name: /Use Langfuse with coding agents/ }),
+    );
+    await expect(args.onSlideHover).toHaveBeenCalledWith("coding_agents");
+
+    // The dot of the slide already shown switches nothing.
+    await userEvent.click(canvas.getByRole("button", { name: "Slide 1 of 2" }));
+    await expect(args.onAfterSlideSwitch).not.toHaveBeenCalled();
+
+    await userEvent.click(canvas.getByRole("button", { name: "Slide 2 of 2" }));
+    await waitFor(() =>
+      expect(args.onAfterSlideSwitch).toHaveBeenCalledWith("topics"),
+    );
+    await expect(args.onAfterSlideSwitch).toHaveBeenCalledTimes(1);
   },
 });
 
