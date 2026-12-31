@@ -36,6 +36,7 @@ const searchFixture = `
     ('input-match-cjk', 'plain name', 'contains 東京 token', 'unrelated output'),
     ('output-match-cjk', 'plain name', 'unrelated input', 'contains 東京 token'),
     ('input-match-escaped-cjk', 'plain name', 'contains \\\\u6771\\\\u4eac token', 'unrelated output'),
+    ('input-match-escaped-cjk-digits', 'plain name', 'contains \\\\u6771\\\\u4eac2026 token', 'unrelated output'),
     ('output-match-escaped-cjk', 'plain name', 'unrelated input', 'contains \\\\u6771\\\\u4eac token'),
     ('name-literal-underscore', 'gpt_4-run', 'unrelated input', 'unrelated output'),
     ('name-wildcard-underscore', 'gpt-4-run', 'unrelated input', 'unrelated output'),
@@ -158,6 +159,7 @@ describe("clickhouseSearchCondition", () => {
         expectedIds: [
           "input-match-cjk",
           "input-match-escaped-cjk",
+          "input-match-escaped-cjk-digits",
           "output-match-cjk",
           "output-match-escaped-cjk",
         ],
@@ -348,7 +350,7 @@ describe("clickhouseSearchCondition", () => {
       ).resolves.toEqual([{ count: 0 }]);
     });
 
-    it("matches JSON-escaped Unicode content on events tables with the FTS prefilter", async () => {
+    it("matches JSON-escaped Unicode content on events tables", async () => {
       const search = clickhouseSearchCondition({
         query: "東京",
         searchType: ["content"],
@@ -362,16 +364,6 @@ describe("clickhouseSearchCondition", () => {
         searchStringEscaped: "%\\\\u6771\\\\u4eac%",
       });
       expect(search.query).toContain("{searchStringEscaped: String}");
-      expect(search.query).toContain("arraySlice");
-      expect(search.query).toContain(
-        "hasAllTokens(lower(e.input), arraySlice(",
-      );
-      expect(search.query).toContain(
-        "hasAllTokens(lower(e.output), arraySlice(",
-      );
-      expect(search.query).toContain(
-        "tokens(lower({searchStringEscaped: String}))",
-      );
 
       await expect(
         matchingIds({
@@ -382,6 +374,7 @@ describe("clickhouseSearchCondition", () => {
       ).resolves.toEqual([
         "input-match-cjk",
         "input-match-escaped-cjk",
+        "input-match-escaped-cjk-digits",
         "output-match-cjk",
         "output-match-escaped-cjk",
       ]);

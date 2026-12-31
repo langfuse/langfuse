@@ -66,6 +66,7 @@ import {
   clickhouseAsciiLower,
   FTS_HAS_ALL_TOKENS_MAX_SEARCH_TOKENS,
   hasFtsSearchToken,
+  shouldUseFtsTokenPrefilter,
   toJsonUnicodeEscaped,
 } from "../utils/searchText";
 import { escapeSqlLikePattern } from "../utils/sqlLike";
@@ -562,11 +563,11 @@ function lowerString<B>(
       // The source admits `matches` on text-indexed fields only.
       if (!indexed?.textIndexed) throw loweringKindError(condition);
       const text = indexed.value(eb);
+      const match = ops(position(lower(text), lower(bound)), ">", literal(0));
       return [
-        ops.and([
-          ops(position(lower(text), lower(bound)), ">", literal(0)),
-          textTokenPrefilter(text, bound),
-        ]),
+        shouldUseFtsTokenPrefilter(search)
+          ? ops.and([match, textTokenPrefilter(text, bound)])
+          : match,
       ];
     }
   }
@@ -839,12 +840,12 @@ function lowerStringMetadata(
       return [hasKey];
     case "is not set":
       return [eb.not(eb.parens(hasKey))];
-    case FTS_MATCH_OPERATOR:
-      return [
-        hasKey,
-        metadataTokenPrefilter(values, search, op),
-        eb(position(entry, bound), ">", literal(0)),
-      ];
+    case FTS_MATCH_OPERATOR: {
+      const match = eb(position(entry, bound), ">", literal(0));
+      return shouldUseFtsTokenPrefilter(search)
+        ? [hasKey, metadataTokenPrefilter(values, search, op), match]
+        : [hasKey, match];
+    }
   }
 }
 
@@ -889,33 +890,34 @@ type SearchMatcher = (
 const SEARCH_LANES: readonly TracingSearchType[] = TracingSearchType.options;
 
 /**
- * `column ILIKE pattern`, AND-ed with the text-index prefilter when the text
- * has a search token.
+ * `column ILIKE pattern`, AND-ed with the text-index prefilter when
+ * `prefilter` is set.
  */
 const ioLike = (
   eb: EventsExpressionBuilder,
   column: Expression<string>,
-  { text, pattern }: SearchText,
+  { pattern }: SearchText,
+  prefilter: boolean,
 ): Condition => {
   const bound = eb.val(pattern);
   const match = eb(column, "ilike", bound);
-  return hasFtsSearchToken(text)
-    ? eb.and([match, textTokenPrefilter(column, bound)])
-    : match;
+  return prefilter ? eb.and([match, textTokenPrefilter(column, bound)]) : match;
 };
 
 /**
  * An input/output match: `ioLike` for the text, and again for its
  * `\uXXXX`-escaped form when that differs (JSON written with `ensure_ascii`).
+ * Both take the `shouldUseFtsTokenPrefilter` decision on the text as typed.
  */
 const ioMatcher =
   (column: "e.input" | "e.output"): SearchMatcher =>
   (eb, search) => {
     const escaped = searchText(toJsonUnicodeEscaped(search.text));
+    const prefilter = shouldUseFtsTokenPrefilter(search.text);
     return [
-      ioLike(eb, eb.ref(column), search),
+      ioLike(eb, eb.ref(column), search, prefilter),
       ...(escaped.text !== search.text
-        ? [ioLike(eb, eb.ref(column), escaped)]
+        ? [ioLike(eb, eb.ref(column), escaped, prefilter)]
         : []),
     ];
   };

@@ -6,7 +6,11 @@ import {
 } from "../../../interfaces/search";
 import { toJsonUnicodeEscaped } from "../../utils/searchText";
 import { escapeSqlLikePattern } from "../../utils/sqlLike";
-import { bareFtsField, ftsTextTokenPredicate, hasFtsSearchToken } from "./fts";
+import {
+  bareFtsField,
+  ftsTextTokenPredicate,
+  shouldUseFtsTokenPrefilter,
+} from "./fts";
 
 const regexIndefiniteCharacters = "%";
 
@@ -53,11 +57,9 @@ export const clickhouseSearchCondition = ({
     param = "{searchString: String}",
     hasToken = false,
   ) =>
-    // Fast-mode UI search intentionally narrows IO search to token matches
-    // before applying ILIKE. This gives ClickHouse an inverted-index lookup,
-    // but drops embedded-word substring matches like "foobarneedle". The token
-    // prefilter is only meaningful when the value yields tokens; a tokenless
-    // value leans on ILIKE alone.
+    // Fast-mode UI search narrows token-friendly IO queries to the text index
+    // first, but skips that prefilter for scripts ClickHouse cannot segment
+    // into words (Thai/CJK), where substring matching is the correct fallback.
     useEventsTablePath && hasToken
       ? `(${col} ILIKE ${param} AND ${ftsTextTokenPredicate(col, param)})`
       : `${col} ILIKE ${param}`;
@@ -96,24 +98,23 @@ export const clickhouseSearchCondition = ({
   const escapedQuery = query ? toJsonUnicodeEscaped(query) : undefined;
   const hasEscapedVariant = !!query && escapedQuery !== query;
 
-  // `hasFtsSearchToken` mirrors ClickHouse's `tokens()` emptiness, so the token
-  // prefilter can be gated per search value at build time.
-  const searchStringHasToken = !!query && hasFtsSearchToken(query);
-  const searchStringEscapedHasToken =
-    hasEscapedVariant && hasFtsSearchToken(escapedQuery!);
+  // `shouldUseFtsTokenPrefilter` gates the token prefilter at build time. The
+  // escaped form spells the same query, so both binds take the decision made
+  // on the query as typed.
+  const useTokenPrefilter = !!query && shouldUseFtsTokenPrefilter(query);
 
   const ioColumnMatch = (col: string) =>
     hasEscapedVariant
       ? `${ilikeWithPrefilter(
           col,
           "{searchString: String}",
-          searchStringHasToken,
+          useTokenPrefilter,
         )} OR ${ilikeWithPrefilter(
           col,
           "{searchStringEscaped: String}",
-          searchStringEscapedHasToken,
+          useTokenPrefilter,
         )}`
-      : ilikeWithPrefilter(col, "{searchString: String}", searchStringHasToken);
+      : ilikeWithPrefilter(col, "{searchString: String}", useTokenPrefilter);
 
   // The default cols include t.user_id for callers querying via traces CTE (traces.ts, observations.ts).
   const conditions = [
