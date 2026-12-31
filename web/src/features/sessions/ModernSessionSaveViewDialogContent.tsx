@@ -4,6 +4,7 @@ import { type SessionViewInputSchema } from "@langfuse/shared";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { RadioCardGroup } from "@/src/components/design-system/RadioCardGroup/RadioCardGroup";
+import { commitsImeComposition } from "@/src/utils/commitsImeComposition.pure";
 
 type SessionViewInput = z.infer<typeof SessionViewInputSchema>;
 
@@ -61,6 +62,7 @@ export function ModernSessionSaveViewDialogContent({
             placeholder="Name this view"
             autoFocus
             onKeyDown={(event) => {
+              if (commitsImeComposition(event.nativeEvent)) return;
               if (event.key === "Enter" && viewName.trim() && !isSaving) {
                 saveView();
               }
