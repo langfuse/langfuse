@@ -1,4 +1,4 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, fireEvent, render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { usePeekPanelState } from "@/src/components/table/peek/usePeekPanelState";
@@ -91,6 +91,45 @@ describe("usePeekPanelState", () => {
     act(() => {
       window.dispatchEvent(new Event("pointercancel"));
     });
+  });
+
+  it("keeps the first pointer's drag until the peek closes", () => {
+    const onExpandedChange = vi.fn();
+    function Peek({ isOpen }: { isOpen: boolean }) {
+      const { resizeHandleProps } = usePeekPanelState({
+        isOpen,
+        isExpanded: false,
+        onExpandedChange,
+      });
+      return isOpen ? <div {...resizeHandleProps} /> : null;
+    }
+
+    const { getByRole, rerender } = render(<Peek isOpen />);
+    const handle = getByRole("separator");
+    fireEvent.pointerDown(handle, { pointerId: 1, button: 0 });
+    fireEvent.pointerMove(window, {
+      pointerId: 1,
+      clientX: window.innerWidth * 0.3,
+    });
+    fireEvent.pointerDown(handle, { pointerId: 2, button: 0 });
+    fireEvent.pointerMove(window, {
+      pointerId: 2,
+      clientX: window.innerWidth * 0.6,
+    });
+    fireEvent.pointerUp(window, { pointerId: 2 });
+    fireEvent.pointerCancel(window, { pointerId: 3 });
+    const width = handle.getAttribute("aria-valuenow");
+
+    rerender(<Peek isOpen={false} />);
+    fireEvent.pointerMove(window, {
+      pointerId: 1,
+      clientX: window.innerWidth / 2,
+    });
+    fireEvent.pointerUp(window, { pointerId: 1 });
+
+    expect(width).toBe("70");
+    expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull();
+    expect(onExpandedChange).not.toHaveBeenCalled();
   });
 
   it("measures a late layout target, follows its resize, and preserves a user resize", () => {

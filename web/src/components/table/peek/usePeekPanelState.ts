@@ -242,6 +242,8 @@ export function usePeekPanelState({
 
   const onPointerDown = useCallback(
     (event: ReactPointerEvent) => {
+      // A second pointer must not replace the active drag's teardown.
+      if (store.getState().isResizing) return;
       cancelKeyboardResizeNotify();
       // The drag flips to expanded at the sidebar edge (viewport − sidebar −
       // right inset), clamped to the widget bounds, so it can't overshoot
