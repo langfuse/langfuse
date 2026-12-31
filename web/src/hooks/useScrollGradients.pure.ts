@@ -1,6 +1,30 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 const SCROLL_EDGE_THRESHOLD_PX = 10;
+
+/**
+ * Holds an element in state without treating a same-turn callback-ref
+ * detach as unmount. React 19 calls the previous callback with null when
+ * its identity changes, then attaches the next one; deferring the null
+ * keeps observers and layout measurements on the surviving node.
+ */
+export function useDeferredElementRef<TElement extends HTMLElement>() {
+  const nodeRef = useRef<TElement | null>(null);
+  const [element, setElement] = useState<TElement | null>(null);
+  const register = useCallback((next: TElement | null) => {
+    nodeRef.current = next;
+    if (next) {
+      setElement((current) => (current === next ? current : next));
+      return;
+    }
+    queueMicrotask(() => {
+      if (nodeRef.current === null) {
+        setElement((current) => (current === null ? current : null));
+      }
+    });
+  }, []);
+  return { element, register, nodeRef };
+}
 
 /**
  * Tracks whether a scroll container has hidden content above or below it.
@@ -10,14 +34,11 @@ const SCROLL_EDGE_THRESHOLD_PX = 10;
 export function useScrollGradients<TElement extends HTMLElement>(
   enabled: boolean,
 ) {
-  const [element, setElement] = useState<TElement | null>(null);
+  const { element, register } = useDeferredElementRef<TElement>();
   const [{ top, bottom }, setScrollGradients] = useState({
     top: false,
     bottom: false,
   });
-  const register = useCallback((element: TElement | null) => {
-    setElement(element);
-  }, []);
   const recompute = useCallback(() => {
     if (!element || !enabled) return;
 
