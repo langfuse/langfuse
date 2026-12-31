@@ -433,6 +433,7 @@ function createGenerationSpanTelemetry(params: {
       ]);
       span.setAttributes({
         "gen_ai.response.finish_reasons": [event.finishReason],
+        "gen_ai.response.model": event.modelId,
         ...(event.responseId ? { "gen_ai.response.id": event.responseId } : {}),
         ...definedNumberAttributes({
           "gen_ai.usage.input_tokens": event.usage.inputTokens,
