@@ -1,5 +1,4 @@
 import { createHash } from "crypto";
-import { RateLimiterRedis, RateLimiterRes } from "rate-limiter-flexible";
 import { createProjectMembershipsOnSignup } from "@/src/features/auth/lib/createProjectMembershipsOnSignup";
 import { advanceSessionsExpiredAtForEmail } from "@/src/features/auth/lib/sessionExpiration";
 import type { SignupAttribution } from "@/src/features/auth/lib/signupAttribution";
@@ -11,7 +10,6 @@ import {
 } from "@/src/features/auth-credentials/lib/credentialsUtils";
 import { prisma } from "@langfuse/shared/src/db";
 import {
-  redis,
   isSetupPasswordCallbackUrl,
   logger,
 } from "@langfuse/shared/src/server";
@@ -19,32 +17,6 @@ import {
   captureSignupStep,
   sendSignupWebhook,
 } from "@/src/features/auth/lib/signupSteps";
-
-const OTP_FAILURE_POINTS = 5;
-const OTP_FAILURE_DURATION_SECONDS = 15 * 60;
-const OTP_FAILURE_KEY_PREFIX = "otp-failure";
-
-let otpFailureLimiter: RateLimiterRedis | null | undefined;
-
-/**
- * Bounds wrong-code attempts per identifier. Without Redis the caller keeps
- * the previous burn-everything behaviour, so brute force stays bounded.
- */
-function getOtpFailureLimiter(): RateLimiterRedis | null {
-  if (otpFailureLimiter !== undefined) return otpFailureLimiter;
-  const storeClient = redis;
-  otpFailureLimiter =
-    storeClient == null
-      ? null
-      : new RateLimiterRedis({
-          storeClient,
-          keyPrefix: OTP_FAILURE_KEY_PREFIX,
-          points: OTP_FAILURE_POINTS,
-          duration: OTP_FAILURE_DURATION_SECONDS,
-          rejectIfRedisNotReady: true,
-        });
-  return otpFailureLimiter;
-}
 
 function hashEmailOtpToken(token: string) {
   if (!env.NEXTAUTH_SECRET) {
@@ -236,8 +208,10 @@ export async function setPasswordWithEmailCode({
 }
 
 /**
- * A valid code also marks the email verified; any check clears the account's
- * outstanding codes, as NextAuth's one-attempt callback does.
+ * A valid code also marks the email verified and clears the account's
+ * outstanding codes. A failed check leaves them in place; the caller
+ * (`credentials.resetPassword`) bounds attempts and burns the remaining codes
+ * once the per-identifier failure budget is spent.
  */
 async function consumeEmailOtpAndUpdatePassword({
   email,
@@ -255,7 +229,7 @@ async function consumeEmailOtpAndUpdatePassword({
   const hashedToken = hashEmailOtpToken(token);
   const now = new Date();
 
-  const attempt = await prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx) => {
     const consumed = await tx.verificationToken.deleteMany({
       where: {
         identifier,
@@ -269,7 +243,7 @@ async function consumeEmailOtpAndUpdatePassword({
         where: { identifier, token: hashedToken },
         select: { identifier: true },
       });
-      return { matched: false as const, expired: expiredCode !== null };
+      return expiredCode ? "expired" : "invalid";
     }
 
     // Invalidate any other outstanding code for this account.
@@ -290,37 +264,10 @@ async function consumeEmailOtpAndUpdatePassword({
       await advanceSessionsExpiredAtForEmail(identifier, tx);
     }
 
-    return { matched: true as const, updated: updated.count === 1 };
+    return updated.count === 1 ? "ok" : "invalid";
   });
-
-  if (attempt.matched) return attempt.updated ? "ok" : "invalid";
-
-  // The limiter talks to Redis, so it runs after the transaction commits: a
-  // hung Redis must not hold the database transaction open.
-  let budgetSpent = true;
-  try {
-    const limiter = getOtpFailureLimiter();
-    if (limiter !== null) {
-      budgetSpent = false;
-      await limiter.consume(identifier);
-    }
-  } catch (error) {
-    budgetSpent = true;
-    if (!(error instanceof RateLimiterRes)) {
-      logger.warn("Email code failure limiter unavailable", { error });
-    }
-  }
-
-  // A single wrong guess must not destroy a code the account holder still
-  // needs, so the remaining codes are burned only once the per-identifier
-  // failure budget is spent. Brute force stays bounded, and an unauthenticated
-  // guess can no longer wipe a live code.
-  if (budgetSpent) {
-    await prisma.verificationToken.deleteMany({ where: { identifier } });
-  }
-
-  return attempt.expired ? "expired" : "invalid";
 }
+
 // a pending email sign-up: no password and no linked login yet, as an
 // unclaimed SCIM-provisioned account also looks
 async function findSignupAwaitingVerification(email: string) {

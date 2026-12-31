@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { createTRPCRouter, publicProcedure } from "@/src/server/api/trpc";
 import { setPasswordWithEmailCode } from "@/src/features/auth-credentials/lib/credentialsServerUtils";
+import { burnEmailCodesAfterFailedAttempt } from "@/src/features/auth-credentials/server/emailCodeFailureLimiter";
 import { TRPCError } from "@trpc/server";
 import { passwordSchema } from "@/src/features/auth/lib/signupSchema";
 
@@ -38,6 +39,7 @@ export const credentialsRouter = createTRPCRouter({
         intent: input.intent,
       });
       if (codeCheck !== "ok") {
+        await burnEmailCodesAfterFailedAttempt(normalizedEmail);
         throw new TRPCError({
           code: "UNAUTHORIZED",
           message:
