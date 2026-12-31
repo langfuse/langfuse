@@ -86,4 +86,37 @@ describe("mixed normalized I/O", () => {
       },
     ]);
   });
+
+  it("keeps the signature and encrypted content of reasoning blocks no dialect claims", () => {
+    const result = normalizeSpanIO({
+      input: {
+        role: "assistant",
+        content: [
+          { type: "reasoning", reasoning: "Search first.", signature: "sig-1" },
+          {
+            type: "reasoning",
+            text: "Then answer.",
+            encrypted_content: "blob-1",
+          },
+        ],
+      },
+      output: undefined,
+      metadata: undefined,
+    });
+
+    expect(result.messages[0]?.parts).toEqual([
+      {
+        type: "reasoning",
+        content: { kind: "text", text: "Search first.", signature: "sig-1" },
+      },
+      {
+        type: "reasoning",
+        content: { kind: "text", text: "Then answer." },
+      },
+      {
+        type: "reasoning",
+        content: { kind: "encrypted", data: "blob-1" },
+      },
+    ]);
+  });
 });
