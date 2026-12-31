@@ -988,7 +988,10 @@ export class IngestionService {
           },
         },
       }),
-      this.getPrompt(projectId, observationEventList),
+      // Resolve the prompt reference from the same event-time order the merge
+      // uses, so an update that arrives before its create still wins when it
+      // carries the newer prompt reference.
+      this.getPrompt(projectId, timeSortedEvents),
     ]);
 
     if (clickhouseObservationRecord) {
