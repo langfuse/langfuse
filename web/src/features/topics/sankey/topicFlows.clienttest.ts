@@ -1,4 +1,4 @@
-import { topicFanOut } from "./topicFlows";
+import { topicFanOut, type TopicFlows } from "./topicFlows";
 import { SAMPLE_TOPIC_FLOWS } from "./__tests__/topicFlows.fixtures";
 
 describe("topicFanOut", () => {
@@ -26,38 +26,97 @@ describe("topicFanOut", () => {
     expect(assigned.slots.has("intent:other")).toBe(false);
   });
 
-  it("draws Other no taller than the largest topic and keeps its true count", () => {
-    const { nodes } = topicFanOut(
-      {
-        columns: [
-          {
-            facetId: "intent",
-            name: "Intent",
-            nodes: [
-              {
-                key: "billing",
-                name: "Billing",
-                kind: "topic",
-                topicIds: ["billing"],
-                count: 100,
-              },
-              {
-                key: "other",
-                name: "Other",
-                kind: "other",
-                topicIds: ["a", "b"],
-                count: 900,
-              },
-            ],
-          },
-        ],
-        links: [],
-      },
-      true,
-    );
+  it("draws every bar in proportion to its count, across colours and columns", () => {
+    const flows: TopicFlows = {
+      columns: [
+        {
+          facetId: "intent",
+          name: "Intent",
+          nodes: [
+            {
+              key: "billing",
+              name: "Billing",
+              kind: "topic",
+              topicIds: ["billing"],
+              count: 8,
+            },
+            {
+              key: "other",
+              name: "Other",
+              kind: "other",
+              topicIds: ["a", "b"],
+              count: 732,
+            },
+            {
+              key: "unassigned",
+              name: "Unassigned",
+              kind: "unassigned",
+              topicIds: [],
+              count: 389,
+            },
+          ],
+        },
+        {
+          facetId: "sentiment",
+          name: "Sentiment",
+          nodes: [
+            {
+              key: "neutral",
+              name: "Neutral",
+              kind: "group",
+              topicIds: ["neutral"],
+              count: 325,
+            },
+          ],
+        },
+        {
+          facetId: "outcome",
+          name: "Outcome",
+          nodes: [
+            {
+              key: "followup",
+              name: "Needs follow-up",
+              kind: "topic",
+              topicIds: ["followup"],
+              count: 162,
+            },
+            {
+              key: "unassigned",
+              name: "Unassigned",
+              kind: "unassigned",
+              topicIds: [],
+              count: 905,
+            },
+          ],
+        },
+      ],
+      links: [],
+    };
+    const shown = topicFanOut(flows, true);
+    const hidden = topicFanOut(flows, false);
+    const expectCount = (
+      chart: ReturnType<typeof topicFanOut>,
+      id: string,
+      count: number,
+    ) => {
+      const node = chart.nodes.find((item) => item.id === id)!;
+      expect(node.value).toBe(count);
+      expect(node.drawnValue ?? node.value).toBe(count);
+    };
 
-    expect(nodes.map((node) => node.value)).toEqual([100, 900]);
-    expect(nodes.map((node) => node.drawnValue)).toEqual([500, 500]);
+    expectCount(shown, "intent:billing", 8);
+    expectCount(shown, "intent:other", 732);
+    expectCount(shown, "intent:unassigned", 389);
+    expectCount(shown, "sentiment:neutral", 325);
+    expectCount(shown, "outcome:followup", 162);
+    expectCount(shown, "outcome:unassigned", 905);
+    // Hiding unassigned leaves the remaining bars at their counts.
+    expectCount(hidden, "intent:billing", 8);
+    expectCount(hidden, "intent:other", 732);
+    expectCount(hidden, "outcome:followup", 162);
+    expect(hidden.nodes.some((node) => node.id.endsWith(":unassigned"))).toBe(
+      false,
+    );
   });
 
   it("keeps the bar of a facet with only unassigned traces, so its neighbours stay joined", () => {

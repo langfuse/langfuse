@@ -1,5 +1,136 @@
 import { type TopicFlows } from "../topicFlows";
 
+/**
+ * Synthetic counts where a few small topics sit beside a large Other and Unassigned.
+ * Every column adds up to the same 1,152 traces. The links partition those counts.
+ */
+export const SKEWED_TOPIC_FLOWS: TopicFlows = {
+  columns: [
+    {
+      facetId: "intent",
+      name: "Intent",
+      nodes: [
+        {
+          key: "billing",
+          name: "Billing",
+          kind: "topic",
+          topicIds: ["intent-billing"],
+          count: 8,
+        },
+        {
+          key: "other",
+          name: "Other",
+          kind: "other",
+          topicIds: ["a", "b", "c", "d", "e", "f"],
+          count: 732,
+        },
+        {
+          key: "unassigned",
+          name: "Unassigned",
+          kind: "unassigned",
+          topicIds: [],
+          count: 412,
+        },
+      ],
+    },
+    {
+      facetId: "sentiment",
+      name: "Sentiment",
+      nodes: [
+        {
+          key: "neutral",
+          name: "Neutral",
+          kind: "group",
+          topicIds: ["sentiment-neutral"],
+          count: 325,
+        },
+        {
+          key: "positive",
+          name: "Positive",
+          kind: "group",
+          topicIds: ["sentiment-positive"],
+          count: 162,
+        },
+        {
+          key: "negative",
+          name: "Negative",
+          kind: "group",
+          topicIds: ["sentiment-negative"],
+          count: 78,
+        },
+        {
+          key: "unassigned",
+          name: "Unassigned",
+          kind: "unassigned",
+          topicIds: [],
+          count: 587,
+        },
+      ],
+    },
+    {
+      facetId: "outcome",
+      name: "Outcome",
+      nodes: [
+        {
+          key: "slow",
+          name: "Slow response",
+          kind: "topic",
+          topicIds: ["outcome-slow"],
+          count: 162,
+        },
+        {
+          key: "refusal",
+          name: "Policy refusal",
+          kind: "topic",
+          topicIds: ["outcome-refusal"],
+          count: 85,
+        },
+        {
+          key: "unassigned",
+          name: "Unassigned",
+          kind: "unassigned",
+          topicIds: [],
+          count: 905,
+        },
+      ],
+    },
+  ],
+  links: (
+    [
+      ["intent", "billing", "sentiment", "neutral", 3],
+      ["intent", "billing", "sentiment", "positive", 2],
+      ["intent", "billing", "sentiment", "negative", 2],
+      ["intent", "billing", "sentiment", "unassigned", 1],
+      ["intent", "other", "sentiment", "neutral", 280],
+      ["intent", "other", "sentiment", "positive", 140],
+      ["intent", "other", "sentiment", "negative", 60],
+      ["intent", "other", "sentiment", "unassigned", 252],
+      ["intent", "unassigned", "sentiment", "neutral", 42],
+      ["intent", "unassigned", "sentiment", "positive", 20],
+      ["intent", "unassigned", "sentiment", "negative", 16],
+      ["intent", "unassigned", "sentiment", "unassigned", 334],
+      ["sentiment", "neutral", "outcome", "slow", 80],
+      ["sentiment", "neutral", "outcome", "refusal", 30],
+      ["sentiment", "neutral", "outcome", "unassigned", 215],
+      ["sentiment", "positive", "outcome", "slow", 50],
+      ["sentiment", "positive", "outcome", "refusal", 20],
+      ["sentiment", "positive", "outcome", "unassigned", 92],
+      ["sentiment", "negative", "outcome", "slow", 25],
+      ["sentiment", "negative", "outcome", "refusal", 20],
+      ["sentiment", "negative", "outcome", "unassigned", 33],
+      ["sentiment", "unassigned", "outcome", "slow", 7],
+      ["sentiment", "unassigned", "outcome", "refusal", 15],
+      ["sentiment", "unassigned", "outcome", "unassigned", 565],
+    ] as const
+  ).map(([sourceFacetId, sourceKey, targetFacetId, targetKey, count]) => ({
+    sourceFacetId,
+    sourceKey,
+    targetFacetId,
+    targetKey,
+    count,
+  })),
+};
+
 /** A support assistant's month: 4,820 traces across four facets. Every column adds up to the same traces. */
 export const SAMPLE_TOPIC_FLOWS: TopicFlows = {
   columns: [

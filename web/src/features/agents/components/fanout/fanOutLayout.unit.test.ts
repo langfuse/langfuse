@@ -52,6 +52,30 @@ describe("layoutFanOut", () => {
     expect(closest).toBeGreaterThanOrEqual(37.9);
   });
 
+  it("lifts a short bar to the minimum and fills it, without shrinking a taller bar", () => {
+    const nodes = [
+      node("big", 0, 100),
+      node("tiny", 0, 1),
+      node("rest", 1, 100),
+    ];
+    const links = [link("tiny", "rest", 1)];
+    const plain = layoutFanOut({ nodes, links, width: 1240 });
+    const floored = layoutFanOut({ nodes, links, width: 1240, minBar: 8 });
+    const height = (layout: ReturnType<typeof layoutFanOut>, id: string) =>
+      layout.nodes.find((item) => item.id === id)!.height;
+
+    expect(height(plain, "tiny")).toBeLessThan(8);
+    expect(height(floored, "tiny")).toBe(8);
+    expect(height(floored, "big")).toBe(height(plain, "big"));
+    expect(height(floored, "rest")).toBe(height(plain, "rest"));
+    const band = floored.bands[0];
+    expect(band.sourceY[1] - band.sourceY[0]).toBe(8);
+    expect(band.targetY[1] - band.targetY[0]).toBeCloseTo(
+      height(floored, "rest") / 100,
+      2,
+    );
+  });
+
   it("tapers a band into a bar drawn smaller than its value", () => {
     const layout = layoutFanOut({
       nodes: [node("all", 0, 100), { ...node("rest", 1, 100), drawnValue: 25 }],

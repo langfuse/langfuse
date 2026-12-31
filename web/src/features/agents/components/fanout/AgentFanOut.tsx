@@ -86,6 +86,7 @@ export function AgentFanOut({
   openTraceOf,
   highlight = null,
   height,
+  minBar,
   colorOf = (agent) => identityOfAgent(agent).color,
   colorSlotOf,
 }: {
@@ -110,6 +111,8 @@ export function AgentFanOut({
   highlight?: string | null;
   /** Room for the chart with its column headers; the bars are drawn to fit it. */
   height?: number;
+  /** Shortest bar, in px. Short counts stay visible; taller bars keep their scale. */
+  minBar?: number;
   /** The agent's slot in a palette that colours by identity. */
   colorOf?: (agent: string) => number;
   /** A bar's palette slot by its id; overrides the palette's own rule. */
@@ -205,6 +208,7 @@ export function AgentFanOut({
         width,
         textWidths,
         spread,
+        minBar,
         height:
           height === undefined
             ? undefined
@@ -214,7 +218,7 @@ export function AgentFanOut({
     });
     ruler.setAttribute("class", "invisible");
     ruler.textContent = "";
-  }, [data, width, fonts, unit, spread, height]);
+  }, [data, width, fonts, unit, spread, height, minBar]);
 
   const layout = measured?.layout ?? null;
   const bands = layout?.bands ?? [];
