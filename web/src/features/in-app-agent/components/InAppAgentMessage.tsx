@@ -106,9 +106,16 @@ function getCurrentProjectPath(
     const pathname = stripBasePath(parsedUrl.pathname);
     const [, projectSegment, linkProjectId] = pathname.split("/");
 
+    let decodedLinkProjectId = linkProjectId ?? "";
+    try {
+      decodedLinkProjectId = decodeURIComponent(linkProjectId ?? "");
+    } catch {
+      // Keep raw segment when percent-decoding fails.
+    }
+
     if (
       projectSegment === "project" &&
-      decodeURIComponent(linkProjectId ?? "") === currentProjectId &&
+      decodedLinkProjectId === currentProjectId &&
       (!absoluteUrl ||
         ((parsedUrl.protocol === "http:" || parsedUrl.protocol === "https:") &&
           currentOrigin &&
