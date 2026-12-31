@@ -240,6 +240,14 @@ const nextConfig = {
         destination: "/api/well-known/mcp.json",
       },
       {
+        // The authorization server metadata, at the RFC 8414 path and at the
+        // OpenID Connect one, where some clients look (e.g. Claude's gateway
+        // sign-in).
+        source:
+          "/.well-known/:document(oauth-authorization-server|openid-configuration)",
+        destination: "/api/oauth/.well-known/:document",
+      },
+      {
         source: "/api/openapi.yaml",
         destination: "/generated/api/openapi.yml",
       },
