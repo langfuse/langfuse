@@ -90,6 +90,7 @@ describe("observationForEvalSchema", () => {
       experiment_description: "A test",
       experiment_dataset_id: "dataset-123",
       experiment_item_id: "item-123",
+      experiment_item_version: "2026-12-31T12:00:00.000Z",
       experiment_item_expected_output: "expected output",
       input: '{"prompt": "Hello"}',
       output: '{"response": "World"}',

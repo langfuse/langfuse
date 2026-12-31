@@ -23,6 +23,18 @@ export function mappingUsesExpectedOutput(variableMapping: unknown): boolean {
   });
 }
 
+export function hasSpecifiedExperimentItemVersion(
+  experimentItemVersion: unknown,
+): boolean {
+  if (experimentItemVersion instanceof Date) {
+    return !Number.isNaN(experimentItemVersion.getTime());
+  }
+  return (
+    typeof experimentItemVersion === "string" &&
+    experimentItemVersion.trim() !== ""
+  );
+}
+
 /**
  * Unreviewed experiment references must not score. Evals that never read
  * expected output still run.
@@ -35,4 +47,27 @@ export function shouldSkipUnreviewedReferenceEval(params: {
   if (!params.experimentItemId) return false;
   if (params.sourceReviewed !== false) return false;
   return mappingUsesExpectedOutput(params.variableMapping);
+}
+
+/**
+ * Decide whether a reference-dependent eval must stay unscored.
+ * A specified snapshot version that cannot be loaded is not scored.
+ * Unversioned legacy observations keep the previous missing-item behavior.
+ */
+export function resolveUnreviewedReferenceEvalSkip(params: {
+  experimentItemId: string | null | undefined;
+  experimentItemVersion: unknown;
+  variableMapping: unknown;
+  snapshot: { sourceReviewed: boolean } | null;
+}): boolean {
+  if (!params.experimentItemId) return false;
+  if (!mappingUsesExpectedOutput(params.variableMapping)) return false;
+  if (!params.snapshot) {
+    return hasSpecifiedExperimentItemVersion(params.experimentItemVersion);
+  }
+  return shouldSkipUnreviewedReferenceEval({
+    sourceReviewed: params.snapshot.sourceReviewed,
+    experimentItemId: params.experimentItemId,
+    variableMapping: params.variableMapping,
+  });
 }

@@ -330,6 +330,8 @@ export const FIELD_SETS = {
     "toolCallNames",
     "experimentId",
     "experimentName",
+    "experimentItemId",
+    "experimentItemVersion",
     "experimentItemRootSpanId",
     "experimentItemExpectedOutput",
     "experimentItemMetadata",

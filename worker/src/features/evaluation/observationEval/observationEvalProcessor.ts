@@ -22,9 +22,14 @@ import {
   TRANSCRIPT_EVAL_COLUMN,
   type EvalTemplateWithType,
   canRunEvalRule,
-  shouldSkipUnreviewedReferenceEval,
+  hasSpecifiedExperimentItemVersion,
+  mappingUsesExpectedOutput,
+  resolveUnreviewedReferenceEvalSkip,
 } from "@langfuse/shared";
-import { getDatasetItemById } from "@langfuse/shared/src/server";
+import {
+  getDatasetItemById,
+  parseClickhouseUTCDateTimeFormat,
+} from "@langfuse/shared/src/server";
 import {
   EvalTemplateType,
   JobConfigState,
@@ -565,18 +570,43 @@ async function shouldCancelUnreviewedReferenceEval(params: {
 
   const observation = params.loaded as ObservationForEval;
   if (!observation.experiment_item_id) return false;
+  if (!mappingUsesExpectedOutput(params.variableMapping)) return false;
 
-  const datasetItem = await getDatasetItemById({
-    projectId: params.projectId,
-    datasetItemId: observation.experiment_item_id,
-    includeIO: false,
-  });
+  const versionSpecified = hasSpecifiedExperimentItemVersion(
+    observation.experiment_item_version,
+  );
+  const version = parseExperimentItemVersion(
+    observation.experiment_item_version,
+  );
+  const datasetItem =
+    versionSpecified && !version
+      ? null
+      : await getDatasetItemById({
+          projectId: params.projectId,
+          datasetItemId: observation.experiment_item_id,
+          includeIO: false,
+          ...(version ? { version } : {}),
+        });
 
-  return shouldSkipUnreviewedReferenceEval({
-    sourceReviewed: datasetItem?.sourceReviewed,
+  return resolveUnreviewedReferenceEvalSkip({
     experimentItemId: observation.experiment_item_id,
+    experimentItemVersion: observation.experiment_item_version,
     variableMapping: params.variableMapping,
+    snapshot: datasetItem
+      ? { sourceReviewed: datasetItem.sourceReviewed }
+      : null,
   });
+}
+
+function parseExperimentItemVersion(value: unknown): Date | undefined {
+  if (!hasSpecifiedExperimentItemVersion(value)) return undefined;
+  if (value instanceof Date) return value;
+  if (typeof value !== "string") return undefined;
+  if (value.includes(" ") && !value.includes("T")) {
+    return parseClickhouseUTCDateTimeFormat(value);
+  }
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? undefined : parsed;
 }
 
 async function cancelJobExecution(
