@@ -488,11 +488,12 @@ export const googleAIStudioModels = [
 export const typeSafeModels = ["jev-latest"] as const;
 
 /**
- * Providers that serve Jev through TypeSafe's `/v1/systemone` API. A TypeSafe
- * connection stores a gateway's `baseURL`, or none for TypeSafe itself, which
- * the AI SDK provider then defaults to. Presets only prefill the base URL; a
- * `custom` connection stores any base URL the provider appends `/systemone`
- * to.
+ * Providers that serve decision models through TypeSafe's `/v1/systemone` API.
+ * A TypeSafe connection stores a gateway's `baseURL`, or none for TypeSafe
+ * itself, which the AI SDK provider then defaults to. Presets only prefill the
+ * base URL; a `custom` connection stores any base URL the provider appends
+ * `/systemone` to. `defaultModels` lists the models the upstream serves; the
+ * first one is used to test a connection without custom models.
  */
 export const TYPESAFE_UPSTREAMS = [
   {
@@ -500,24 +501,35 @@ export const TYPESAFE_UPSTREAMS = [
     label: "TypeSafe",
     baseURL: null,
     apiKeyLabel: "TypeSafe API key",
+    defaultModels: typeSafeModels,
   },
   {
     id: "vercel-ai-gateway",
     label: "Vercel AI Gateway",
     baseURL: "https://ai-gateway.vercel.sh/typesafe/v1",
     apiKeyLabel: "Vercel AI Gateway API key",
+    defaultModels: typeSafeModels,
   },
   {
     id: "openrouter",
     label: "OpenRouter",
     baseURL: "https://openrouter.ai/api/v1",
     apiKeyLabel: "OpenRouter API key",
+    defaultModels: typeSafeModels,
+  },
+  {
+    id: "decision-models",
+    label: "Decision Models",
+    baseURL: "https://api.decisionmodels.io/v1",
+    apiKeyLabel: "Decision Models API key",
+    defaultModels: ["reax-1.5"],
   },
   {
     id: "custom",
     label: "Custom",
     baseURL: null,
     apiKeyLabel: "API key",
+    defaultModels: typeSafeModels,
   },
 ] as const;
 
@@ -544,6 +556,19 @@ export const supportedModels = {
   [LLMAdapter.Bedrock]: [],
   [LLMAdapter.TypeSafe]: typeSafeModels,
 } as const;
+
+/**
+ * Default models of a connection. They depend on the adapter, and for TypeSafe
+ * connections on the upstream behind the base URL.
+ */
+export function getConnectionDefaultModels(connection: {
+  adapter: LLMAdapter;
+  baseURL: string | null | undefined;
+}): readonly string[] {
+  return connection.adapter === LLMAdapter.TypeSafe
+    ? resolveTypeSafeUpstream(connection.baseURL).defaultModels
+    : supportedModels[connection.adapter];
+}
 
 export type LLMFunctionCall = {
   name: string;

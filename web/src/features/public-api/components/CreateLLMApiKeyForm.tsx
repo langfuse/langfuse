@@ -1164,7 +1164,7 @@ export function CreateLLMApiKeyForm({
                   )}
                 />
 
-                {/* Decision-model upstream: which gateway serves Jev */}
+                {/* Decision-model upstream: which provider serves the model */}
                 {currentAdapter === LLMAdapter.TypeSafe && (
                   <FormField
                     control={form.control}
@@ -1173,10 +1173,9 @@ export function CreateLLMApiKeyForm({
                       <FormItem>
                         <FormLabel>Upstream</FormLabel>
                         <FormDescription>
-                          Provider that serves the Jev decision model. Vercel AI
-                          Gateway, OpenRouter, and custom gateways expose
-                          TypeSafe&apos;s API, so evaluators behave the same on
-                          every upstream.
+                          Provider that serves the decision model through
+                          TypeSafe&apos;s API. Available models and results
+                          depend on the upstream.
                         </FormDescription>
                         <FormControl>
                           <TypeSafeUpstreamCards

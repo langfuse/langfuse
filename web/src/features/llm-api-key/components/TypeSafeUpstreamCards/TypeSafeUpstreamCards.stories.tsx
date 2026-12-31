@@ -38,6 +38,14 @@ export const OpenRouterSelected = meta.story({
   },
 });
 
+export const DecisionModelsSelected = meta.story({
+  args: {
+    "aria-label": "Upstream",
+    value: "decision-models",
+    onValueChange: fn(),
+  },
+});
+
 export const CustomSelected = meta.story({
   args: {
     "aria-label": "Upstream",

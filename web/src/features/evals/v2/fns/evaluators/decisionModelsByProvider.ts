@@ -1,7 +1,7 @@
 import {
+  getConnectionDefaultModels,
   isAllowedDecisionModel,
   LLMAdapter,
-  supportedModels,
   supportsDecisionModels,
   TEXT_ADAPTER_DECISION_MODEL_IDS,
 } from "@langfuse/shared";
@@ -9,13 +9,17 @@ import {
 export type DecisionModelConnection = {
   provider: string;
   adapter: string;
+  baseURL: string | null;
   customModels: readonly string[];
   withDefaultModels: boolean;
 };
 
-function defaultModelsFor(adapter: string): readonly string[] {
+function defaultModelsFor({
+  adapter,
+  baseURL,
+}: DecisionModelConnection): readonly string[] {
   if (adapter === LLMAdapter.TypeSafe) {
-    return supportedModels[LLMAdapter.TypeSafe];
+    return getConnectionDefaultModels({ adapter, baseURL });
   }
   return TEXT_ADAPTER_DECISION_MODEL_IDS[adapter as LLMAdapter] ?? [];
 }
@@ -30,9 +34,7 @@ export function decisionModelsByProvider(
     const models = Array.from(
       new Set([
         ...connection.customModels,
-        ...(connection.withDefaultModels
-          ? defaultModelsFor(connection.adapter)
-          : []),
+        ...(connection.withDefaultModels ? defaultModelsFor(connection) : []),
       ]),
     ).filter((model) => isAllowedDecisionModel(connection.adapter, model));
     if (models.length > 0) modelsByProvider.set(connection.provider, models);
