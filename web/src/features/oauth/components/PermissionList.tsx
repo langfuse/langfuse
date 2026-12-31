@@ -31,7 +31,7 @@ export function PermissionList({
           manages members, API keys, SSO or billing.
         </p>
       </div>
-      <ul className="divide-border/60 min-h-0 flex-1 divide-y overflow-y-auto border-t">
+      <ul className="divide-border/60 divide-y border-t sm:min-h-0 sm:flex-1 sm:overflow-y-auto">
         {sections.map((section) => (
           <PermissionRow
             key={section.name}

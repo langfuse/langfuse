@@ -2,6 +2,7 @@ import Link from "next/link";
 import { type ReactNode } from "react";
 
 import { Button } from "@/src/components/design-system/Button/Button";
+import { Card } from "@/src/components/design-system/Card/Card";
 import { LangfuseIcon } from "@/src/components/design-system/LangfuseIcon/LangfuseIcon";
 import { type ClientTrust } from "@/src/features/oauth/server/consent";
 import { accountSettingsPath } from "@/src/features/settings/accountSettingsPath";
@@ -104,11 +105,11 @@ function Header({
   );
 }
 
-/** Panel is the card below the header; its permission list scrolls when the window is short. */
+/** Panel is the card below the header. From the sm breakpoint it fits the window and its permission list scrolls; on phones it is as tall as its content and the page scrolls. */
 function Panel({ children }: { children: ReactNode }) {
   return (
-    <div className="bg-card flex max-h-[calc(100dvh-17rem)] flex-col overflow-hidden rounded-lg border shadow-sm">
-      {children}
+    <div className="flex flex-col sm:max-h-[calc(100dvh-17rem)]">
+      <Card layout="fill">{children}</Card>
     </div>
   );
 }
