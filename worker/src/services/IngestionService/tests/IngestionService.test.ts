@@ -1065,6 +1065,92 @@ describe("IngestionService unit tests", () => {
     expect(addToQueue).not.toHaveBeenCalled();
   });
 
+  describe("trace public and bookmarked merge", () => {
+    const timestamp = "2026-08-31T12:00:00.000Z";
+    const existingTrace = {
+      id: "trace-id",
+      name: "trace-name",
+      user_id: null,
+      metadata: {},
+      release: null,
+      version: null,
+      project_id: "project-id",
+      environment: "default",
+      public: true,
+      bookmarked: true,
+      tags: [],
+      input: null,
+      output: null,
+      session_id: null,
+      is_deleted: 0,
+      timestamp,
+      created_at: timestamp,
+      updated_at: timestamp,
+      event_ts: timestamp,
+    };
+    const mergeTrace = async (
+      clickhouseTraceRecord: typeof existingTrace | null,
+      body: Record<string, unknown>,
+    ) => {
+      const addToQueue = vi.fn();
+      const ingestionService = new IngestionService(
+        {} as any,
+        {} as any,
+        { addToQueue } as any,
+        {} as any,
+      );
+      vi.spyOn(
+        ingestionService as any,
+        "getClickhouseRecord",
+      ).mockResolvedValue(clickhouseTraceRecord);
+
+      await ingestionService.mergeAndWrite({
+        eventType: "trace",
+        projectId: "project-id",
+        entityId: "trace-id",
+        createdAtTimestamp: new Date(timestamp),
+        events: [
+          {
+            id: "event-id",
+            type: "trace-create",
+            timestamp,
+            body: { id: "trace-id", timestamp, ...body },
+          },
+        ],
+        forwardToEventsTable: false,
+        attribution: {
+          ingestionApiKey: "pk-lf-unit-test",
+          ingestionSdkName: "langfuse-test",
+          ingestionSdkVersion: "0.0.0",
+        },
+      });
+
+      expect(addToQueue).toHaveBeenCalledWith(
+        TableName.Traces,
+        expect.anything(),
+      );
+      return addToQueue.mock.calls[0]?.[1];
+    };
+
+    it("preserves public and bookmarked when the patch omits them", async () => {
+      const result = await mergeTrace(existingTrace, { name: "updated" });
+      expect(result.public).toBe(true);
+      expect(result.bookmarked).toBe(true);
+    });
+
+    it("applies an explicit public=false without clearing bookmarked", async () => {
+      const result = await mergeTrace(existingTrace, { public: false });
+      expect(result.public).toBe(false);
+      expect(result.bookmarked).toBe(true);
+    });
+
+    it("defaults both fields to false on first creation when omitted", async () => {
+      const result = await mergeTrace(null, { name: "new-trace" });
+      expect(result.public).toBe(false);
+      expect(result.bookmarked).toBe(false);
+    });
+  });
+
   it("keeps the last-arriving event when score events share a timestamp", async () => {
     // Re-sending the full score with the same id, name, and timestamp is the
     // documented way to overwrite it, so the events tie on timestamp and
