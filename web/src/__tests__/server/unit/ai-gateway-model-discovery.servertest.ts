@@ -173,7 +173,7 @@ describe("AI Gateway model discovery", () => {
     });
 
     expect(redis.setex).toHaveBeenCalledWith(
-      "ai-gateway:models:v3:org-1:connection-1",
+      "ai-gateway:models:v4:org-1:connection-1",
       120,
       expect.any(String),
     );
@@ -503,8 +503,18 @@ describe("AI Gateway model discovery", () => {
       extraHeaders: {},
       fetcher: respondWith({
         data: [
-          model("openai/gpt-5", { expiration_date: null }),
-          model("retiring/soon", { expiration_date: "2026-11-18" }),
+          model("openai/gpt-5", {
+            expiration_date: null,
+            supported_parameters: ["reasoning", "tools"],
+            reasoning: {
+              supported_efforts: ["high", "low"],
+              default_effort: "low",
+            },
+          }),
+          model("retiring/soon", {
+            expiration_date: "2026-11-18",
+            reasoning: { supported_efforts: "malformed" },
+          }),
           model("unparsable/expiry", { expiration_date: "soon" }),
           model("expired/model", { expiration_date: "2026-11-03" }),
           model("batch/only", { endpoints: ["/api/v1/batches"] }),
@@ -524,6 +534,9 @@ describe("AI Gateway model discovery", () => {
       canonicalSlug: "openai/gpt-5",
       displayName: "openai/gpt-5",
       createdAt: new Date(1000).toISOString(),
+      reasoningLevels: ["high", "low"],
+      defaultReasoningLevel: "low",
+      supportsTools: true,
     });
     // The catalog is refetched once the next listed model expires.
     expect(result.success && result.expiresAt).toBe(
@@ -630,7 +643,15 @@ describe("AI Gateway model discovery", () => {
     const fetcher = vi.fn<typeof fetch>(
       respondWith({
         models: [
-          { id: "grok-4.7", created: 1, aliases: ["grok-latest"] },
+          {
+            id: "grok-4.7",
+            created: 1,
+            aliases: ["grok-latest"],
+            capabilities: {
+              reasoning_effort: ["low", "high"],
+              default_reasoning_effort: "high",
+            },
+          },
           { id: "grok-4.20-0309-non-reasoning", created: 2 },
         ],
       }),
@@ -653,6 +674,8 @@ describe("AI Gateway model discovery", () => {
         canonicalSlug: "grok-4.7",
         displayName: "grok-4.7",
         createdAt: new Date(1000).toISOString(),
+        reasoningLevels: ["low", "high"],
+        defaultReasoningLevel: "high",
       },
       {
         id: "grok-latest",
@@ -660,6 +683,7 @@ describe("AI Gateway model discovery", () => {
         canonicalSlug: "grok-4.7",
         displayName: "grok-latest",
         createdAt: new Date(1000).toISOString(),
+        reasoningLevels: ["low", "high"],
       },
       {
         id: "grok-4.20-0309-non-reasoning",
@@ -1686,7 +1710,7 @@ describe("AI Gateway model-list credential check", () => {
     ]);
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(redis.setex).toHaveBeenCalledWith(
-      "ai-gateway:models:v3-failure:org-loop:conn-loop",
+      "ai-gateway:models:v4-failure:org-loop:conn-loop",
       30,
       "provider_error",
     );
@@ -1812,7 +1836,7 @@ describe("AI Gateway model-list credential check", () => {
       error: "provider_error",
     });
     expect(redis.setex).not.toHaveBeenCalledWith(
-      "ai-gateway:models:v3-failure:org-updated:conn-updated",
+      "ai-gateway:models:v4-failure:org-updated:conn-updated",
       expect.anything(),
       expect.anything(),
     );

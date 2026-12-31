@@ -11,6 +11,11 @@ export type GatewayModelCatalogEntry = {
   createdAt: string;
   /** The formats the provider lists the model for, when its catalog says. */
   apiFormats?: GatewayApiFormat[];
+  /** The reasoning efforts the provider lists for the model, when its catalog says. */
+  reasoningLevels?: string[];
+  defaultReasoningLevel?: string;
+  /** False when the provider lists the model without tool calling. */
+  supportsTools?: boolean;
 };
 
 export type ModelDiscoveryError =

@@ -37,6 +37,14 @@ const routableModelSchema = z.object({
   // `unknown` means Vercel could not evaluate the team's configuration, so
   // only `ineligible` excludes a model.
   model_eligibility: z.object({ status: z.string() }).nullish().catch(null),
+  // Effort levels are optional metadata: without them the model lists none.
+  reasoning_options: z
+    .array(
+      z.object({ type: z.string(), values: z.array(z.string()).optional() }),
+    )
+    .nullish()
+    .catch(null),
+  tags: z.array(z.string()).nullish().catch(null),
 });
 
 // Entries are checked one by one so a single malformed entry, such as one of
@@ -78,6 +86,10 @@ export const vercelModelDiscoveryAdapter: ModelDiscoveryAdapter = {
         displayName: model.name,
         createdAt: new Date(model.released * 1000).toISOString(),
         apiFormats: [...modelApiFormats[model.type]],
+        reasoningLevels: model.reasoning_options?.find(
+          ({ type }) => type === "effort",
+        )?.values,
+        supportsTools: model.tags?.includes("tool-use"),
       })),
       expiresAt: expiries.length > 0 ? Math.min(...expiries) : undefined,
     };

@@ -73,8 +73,9 @@ export type ModelCatalogRefreshResult =
 // deploy or rollback, pods on another release share this Redis and must not
 // read entries they cannot serve. The refresh lock is versioned with the cache
 // it guards, and invalidation also clears older versions' entries.
-const MODEL_CACHE_PREFIX = "ai-gateway:models:v3";
+const MODEL_CACHE_PREFIX = "ai-gateway:models:v4";
 const LEGACY_MODEL_CACHE_PREFIXES = [
+  "ai-gateway:models:v3",
   "ai-gateway:models:v2",
   "ai-gateway:models",
 ];
@@ -766,7 +767,8 @@ function isGatewayModelCatalog(
           (Array.isArray(model.apiFormats) &&
             model.apiFormats.every((format: unknown) =>
               gatewayApiFormats.includes(format as GatewayApiFormat),
-            ))),
+            ))) &&
+        (!("reasoningLevels" in model) || Array.isArray(model.reasoningLevels)),
     )
   );
 }

@@ -28,6 +28,15 @@ const responseSchema = z.object({
       endpoints: z.array(z.string()).catch([]),
       // `YYYY-MM-DD` after which the model may be removed. A malformed value must not fail discovery.
       expiration_date: z.string().nullish().catch(null),
+      // Effort levels are optional metadata: without them the model lists none.
+      reasoning: z
+        .object({
+          supported_efforts: z.array(z.string()).nullish(),
+          default_effort: z.string().nullish(),
+        })
+        .nullish()
+        .catch(null),
+      supported_parameters: z.array(z.string()).nullish().catch(null),
     }),
   ),
 });
@@ -88,6 +97,9 @@ export const openRouterModelDiscoveryAdapter: ModelDiscoveryAdapter = {
         displayName: model.name,
         createdAt: new Date(model.created * 1000).toISOString(),
         ...(apiFormats && { apiFormats: [...apiFormats] }),
+        reasoningLevels: model.reasoning?.supported_efforts ?? undefined,
+        defaultReasoningLevel: model.reasoning?.default_effort ?? undefined,
+        supportsTools: model.supported_parameters?.includes("tools"),
       })),
       expiresAt: expiries.length > 0 ? Math.min(...expiries) : undefined,
     };

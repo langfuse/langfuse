@@ -1,12 +1,13 @@
 use super::*;
 use crate::{
     config::{DEFAULT_MAX_REQUEST_BYTES as MAX_REQUEST_BYTES, ExecutionLimits, RequestLimits},
-    providers::{ProviderLimits, ProviderTransport},
+    providers::{ProviderLimits, ProviderTransport, model_list::codex::CodexModelSource},
     resolution::ApiFormat,
     test_support::{FakeServer, resolution_response, resolution_response_for},
 };
 use axum::body::to_bytes;
 use futures_util::{StreamExt, stream};
+use serde_json::json;
 use std::{
     convert::Infallible,
     io::Write,
@@ -255,6 +256,18 @@ impl Gateway {
 
     fn models(&self) -> reqwest::RequestBuilder {
         reqwest::Client::new().get(format!("{}/openai/v1/models", self.url))
+    }
+
+    fn model_list(&self, query: &str) -> reqwest::RequestBuilder {
+        reqwest::Client::new()
+            .get(format!("{}/openai/v1/models{query}", self.url))
+            .bearer_auth("gateway-key")
+    }
+
+    async fn listed_models(&self, query: &str) -> serde_json::Value {
+        let response = self.model_list(query).send().await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        serde_json::from_slice(&response.bytes().await.unwrap()).unwrap()
     }
 
     fn messages(&self) -> reqwest::RequestBuilder {
@@ -643,6 +656,246 @@ async fn compact_rewrites_model_and_models_come_from_the_control_plane() {
     );
     assert_eq!(web.calls(), 2);
     assert_eq!(provider.calls(), 1);
+}
+
+#[tokio::test]
+async fn codex_gets_the_models_it_can_use_with_their_reasoning_levels() {
+    let limits = json!({ "allow_fast_mode": true, "max_reasoning_level": null });
+    let entry =
+        |id: &str, created: &str, targets: serde_json::Value, limits: &serde_json::Value| {
+            catalog_entry(
+                id,
+                created,
+                Some(json!({ "targets": targets, "requestLimits": limits })),
+            )
+        };
+    let catalog = json!({ "data": [
+        entry("router:new-model", "2026-02-01", json!([{ "provider": "OPENROUTER", "model": "vendor/new-model" }]), &limits),
+        entry("xai:grok", "2026-01-01", json!([{
+            "provider": "XAI", "model": "grok",
+            "reasoningLevels": ["high", "none", "low"], "defaultReasoningLevel": "high",
+        }]), &limits),
+        entry("bedrock:openai.gpt-6-luna", "2026-01-01", json!([{ "provider": "BEDROCK", "model": "openai.gpt-6-luna" }]), &limits),
+        entry("openai:gpt-6-luna", "2025-01-01", json!([{ "provider": "OPENAI", "model": "gpt-6-luna" }]), &limits),
+        entry("openai-eu:gpt-6-luna", "2024-01-01", json!([{ "provider": "OPENAI", "model": "gpt-6-luna" }]), &limits),
+        entry("bedrock:us.openai.gpt-6.1-sol", "2025-01-01", json!([{ "provider": "BEDROCK", "model": "us.openai.gpt-6.1-sol" }]),
+            &json!({ "allow_fast_mode": true, "max_reasoning_level": "medium" })),
+        entry("route:mixed", "2024-01-01", json!([
+            { "provider": "OPENAI", "model": "gpt-6-luna" },
+            { "provider": "VERCEL", "model": "vendor/other", "reasoningLevels": ["high", "minimal", "medium"] },
+        ]), &limits),
+        entry("openai:gpt-daybreak-blue-latest", "2026-01-01", json!([{ "provider": "OPENAI", "model": "gpt-daybreak-blue-latest" }]), &limits),
+        entry("openai:codex-auto-review", "2026-01-01", json!([{ "provider": "OPENAI", "model": "codex-auto-review" }]), &limits),
+        entry("openai:gpt-image", "2026-01-01", json!([{ "provider": "OPENAI", "model": "gpt-image" }]), &limits),
+        catalog_entry("vertex:chat-only", "2026-01-01", None),
+    ]});
+    let web = serve_catalog(catalog.to_string()).await;
+    let provider = FakeServer::start(|_| async { Response::new(Body::empty()) }).await;
+    let gateway = Gateway::start(Some(inference(&web, &provider))).await;
+
+    let codex = gateway.listed_models("?client_version=0.180.0").await;
+    let listed: Vec<_> = codex["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|model| {
+            let efforts: Vec<_> = model["supported_reasoning_levels"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|level| level["effort"].as_str().unwrap())
+                .collect();
+            json!([
+                model["slug"],
+                efforts.join(" "),
+                model["default_reasoning_level"]
+            ])
+        })
+        .collect();
+    assert_eq!(
+        json!(listed),
+        json!([
+            ["gpt-6-luna", "low medium high xhigh max", "medium"],
+            [
+                "gpt-daybreak-blue-latest",
+                "low medium high xhigh max ultra",
+                "low"
+            ],
+            ["bedrock:us.openai.gpt-6.1-sol", "low medium", "low"],
+            ["openai:gpt-6-luna", "low medium high xhigh max", "medium"],
+            ["router:new-model", "", null],
+            ["xai:grok", "low high", "high"],
+            ["route:mixed", "medium high", "medium"],
+            [
+                "openai-eu:gpt-6-luna",
+                "low medium high xhigh max",
+                "medium"
+            ],
+            [
+                "bedrock:openai.gpt-6-luna",
+                "low medium high xhigh max",
+                "medium"
+            ],
+        ])
+    );
+    let [unprefixed, bedrock, openai] = [0, 2, 3].map(|index| &codex["models"][index]);
+    assert_eq!(bedrock["service_tiers"], json!([]));
+    assert_ne!(openai["service_tiers"], json!([]));
+    assert_eq!(openai["default_service_tier"], json!(null));
+    assert_eq!(openai["visibility"], "list");
+    let mut built_in: serde_json::Value =
+        serde_json::from_str(include_str!("../providers/model_list/codex/models.json")).unwrap();
+    let built_in = built_in["models"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|model| model["slug"] == "gpt-6-luna")
+        .unwrap();
+    built_in["visibility"] = json!("hide");
+    assert_eq!(unprefixed, built_in);
+
+    let openai = gateway.listed_models("").await;
+    assert_eq!(openai["object"], "list");
+    assert_eq!(openai["data"].as_array().unwrap().len(), 11);
+    assert_eq!(
+        openai["data"][0],
+        json!({ "id": "router:new-model", "object": "model", "created": 1_769_904_000, "owned_by": "openai" })
+    );
+}
+
+#[tokio::test]
+async fn codex_model_list_keeps_unprefixed_names_and_the_newest_models_within_its_size_limit() {
+    let entries: Vec<_> = (10..99)
+        .map(|day| {
+            catalog_entry(
+                &format!("router:model-{day}"),
+                &format!("20{day}-01-01"),
+                Some(json!({
+                    "targets": [{ "provider": "OPENROUTER", "model": format!("model-{day}") }],
+                    "requestLimits": { "allow_fast_mode": true, "max_reasoning_level": null },
+                })),
+            )
+        })
+        .collect();
+    let web =
+        serve_catalog(json!({ "data": entries, "openAiListingIncomplete": true }).to_string())
+            .await;
+    let provider = FakeServer::start(|_| async { Response::new(Body::empty()) }).await;
+    let gateway = Gateway::start(Some(inference(&web, &provider))).await;
+
+    let codex = gateway.listed_models("?client_version=0.180.0").await;
+    let size = codex.to_string().len();
+    assert!((900 * 1024..=1024 * 1024).contains(&size), "{size}");
+    let models = codex["models"].as_array().unwrap();
+    let (unprefixed, prefixed): (Vec<_>, Vec<_>) = models
+        .iter()
+        .partition(|model| model["visibility"] == "hide");
+    assert_eq!(unprefixed.len(), 14);
+    assert_eq!(unprefixed, models.iter().take(14).collect::<Vec<_>>());
+    for (index, model) in prefixed.iter().enumerate() {
+        assert_eq!(model["slug"], format!("router:model-{}", 98 - index));
+    }
+
+    let full_list = "?catalog=full&client_version=0.180.0";
+    // Versions that do not accept gzip may still have the size limit.
+    assert_eq!(gateway.listed_models(full_list).await, codex);
+    let response = gateway
+        .model_list(full_list)
+        .header(header::ACCEPT_ENCODING, "zstd, gzip")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.headers()[header::CONTENT_ENCODING], "gzip");
+    let compressed = response.bytes().await.unwrap();
+    let full: serde_json::Value =
+        serde_json::from_reader(flate2::read::GzDecoder::new(&compressed[..])).unwrap();
+    let full = full["models"].as_array().unwrap();
+    assert_eq!(full.len(), 14 + 89);
+    assert_eq!(&full[..models.len()], models);
+}
+
+#[tokio::test]
+async fn codex_model_metadata_comes_from_the_clients_version_once_fetched() {
+    let web = serve_catalog(
+        json!({ "data": [catalog_entry("openai:gpt-next", "2026-01-01", Some(json!({
+            "targets": [{ "provider": "OPENAI", "model": "gpt-next" }],
+            "requestLimits": { "allow_fast_mode": true, "max_reasoning_level": null },
+        })))] })
+        .to_string(),
+    )
+    .await;
+    let provider = FakeServer::start(|_| async { Response::new(Body::empty()) }).await;
+    let github = FakeServer::start(|request| async move {
+        assert_eq!(
+            request.uri(),
+            "/openai/codex/rust-v0.200.1/codex-rs/models-manager/models.json"
+        );
+        assert!(!request.headers().contains_key(header::AUTHORIZATION));
+        Response::new(Body::from(
+            json!({ "models": [{
+                "slug": "gpt-next", "priority": 1, "visibility": "list",
+                "supported_reasoning_levels": [], "new_field": "kept",
+            }] })
+            .to_string(),
+        ))
+    })
+    .await;
+    let gateway = Gateway::start(Some(
+        inference(&web, &provider)
+            .with_codex_models(CodexModelSource::with_origin(&github.url).unwrap()),
+    ))
+    .await;
+
+    for invalid in ["0.200.1/../..", "main", "0.200"] {
+        let query = format!("?client_version={invalid}");
+        assert_eq!(gateway.listed_models(&query).await, json!({ "models": [] }));
+    }
+    assert_eq!(github.calls(), 0);
+    let fetched = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let codex = gateway.listed_models("?client_version=0.200.1").await;
+            if codex != json!({ "models": [] }) {
+                return codex;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(fetched["models"][1]["slug"], "openai:gpt-next");
+    assert_eq!(fetched["models"][1]["new_field"], "kept");
+    assert_eq!(github.calls(), 1);
+}
+
+fn catalog_entry(
+    id: &str,
+    created: &str,
+    responses: Option<serde_json::Value>,
+) -> serde_json::Value {
+    let mut entry = json!({
+        "id": id,
+        "provider": "OPENAI",
+        "canonicalSlug": id,
+        "displayName": id,
+        "createdAt": format!("{created}T00:00:00.000Z"),
+    });
+    if let Some(responses) = responses {
+        entry["responses"] = responses;
+    }
+    entry
+}
+
+async fn serve_catalog(catalog: String) -> FakeServer {
+    FakeServer::start(move |_| {
+        let catalog = catalog.clone();
+        async move {
+            Response::builder()
+                .header("content-type", "application/json")
+                .body(Body::from(catalog))
+                .unwrap()
+        }
+    })
+    .await
 }
 
 #[tokio::test]

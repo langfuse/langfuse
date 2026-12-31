@@ -6,6 +6,7 @@ import {
 } from "@langfuse/shared/src/server";
 import type { Cluster, Redis } from "ioredis";
 
+import type { GatewayPolicyRequestOptions } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 import type { GatewayApiKeyAuthContext } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import { GATEWAY_VIRTUAL_MODEL_NAMESPACE } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
@@ -14,6 +15,7 @@ import { formatVirtualModelTargetValue } from "@/src/features/ai-gateway/fns/vir
 import { matchesGatewayPatterns } from "@/src/features/ai-gateway/fns/gatewayPatterns/matchesGatewayPatterns";
 import { getBedrockModelApiFormats } from "@/src/features/ai-gateway/fns/getBedrockModelApiFormats";
 import { isGatewayApiFamily } from "@/src/features/ai-gateway/fns/isGatewayApiFamily";
+import { getVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/fns/virtualModels/getVirtualModelTargetApiFormats";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
 import { GATEWAY_PROVIDER_NAMES } from "@/src/features/ai-gateway/constants/gatewayProviders";
@@ -113,26 +115,24 @@ export class GatewayModelsService {
         if (verdict === "denied") return [];
         const needsPrice = verdict === "needs_price" && !reportsBilledCost;
         if (needsPrice) modelsNeedingPriceCheck.add(model.id);
-        return [{ model, needsPrice }];
+        const requestOptions = policy.resolveRequestOptions(slug, {
+          isPriced: needsPrice || reportsBilledCost,
+        });
+        return [{ model, needsPrice, requestOptions }];
       });
       return { connection, models };
     });
 
-    const catalogFormatsByTarget = new Map<
-      string,
-      readonly GatewayApiFormat[]
-    >();
+    const catalogModelByTarget = new Map<string, GatewayModelCatalogEntry>();
     const catalogAvailableConnections = new Set<string>();
     for (const { connection, catalog } of successfulResults) {
       if (!catalog.success) continue;
       catalogAvailableConnections.add(connection.id);
       for (const model of catalog.models) {
-        if (model.apiFormats && model.apiFormats.length > 0) {
-          catalogFormatsByTarget.set(
-            formatVirtualModelTargetValue(connection.id, model.id),
-            model.apiFormats,
-          );
-        }
+        catalogModelByTarget.set(
+          formatVirtualModelTargetValue(connection.id, model.id),
+          model,
+        );
       }
     }
 
@@ -145,7 +145,7 @@ export class GatewayModelsService {
       apiFormat: params.apiFormat,
       keyAllowedModels: params.context.keyAllowedModels,
       policy,
-      catalogFormatsByTarget,
+      catalogModelByTarget,
       catalogAvailableConnections,
     });
     for (const modelId of virtualModelsNeedingPriceCheck) {
@@ -176,14 +176,29 @@ export class GatewayModelsService {
                 !needsPrice ||
                 (orgPrices !== null && Object.hasOwn(orgPrices, model.id)),
             )
-            .map(({ model: { apiFormats: _apiFormats, ...model } }) => ({
-              ...model,
+            .map(({ model, requestOptions }) => ({
               id: formatGatewayModelSlug(connection.name, model.id),
               provider: toCatalogFamily(model.provider, params.apiFormat),
+              canonicalSlug: model.canonicalSlug,
+              displayName: model.displayName,
+              createdAt: model.createdAt,
+              responses: toResponsesSupport({
+                apiFormat: params.apiFormat,
+                models: [model],
+                requestOptions,
+              }),
             })),
         ),
         ...virtualModelEntries,
       ].sort(compareModels),
+      openAiListingIncomplete:
+        (params.apiFormat === "openai.responses" &&
+          results.some(
+            ({ connection, catalog }) =>
+              connection.provider === "OPENAI" &&
+              (!catalog.success || catalog.modelListingDenied),
+          )) ||
+        undefined,
     };
   }
 }
@@ -196,7 +211,7 @@ function collectCandidateVirtualModels(params: {
   apiFormat: GatewayApiFormat;
   keyAllowedModels: readonly string[] | null;
   policy: ReturnType<typeof compileGatewayModelAccessPolicies>;
-  catalogFormatsByTarget: ReadonlyMap<string, readonly GatewayApiFormat[]>;
+  catalogModelByTarget: ReadonlyMap<string, GatewayModelCatalogEntry>;
   catalogAvailableConnections: ReadonlySet<string>;
 }) {
   const connectionById = new Map(
@@ -219,18 +234,27 @@ function collectCandidateVirtualModels(params: {
       step.targets.flatMap((target) => {
         const connection = connectionById.get(target.connectionId);
         if (!connection) return [];
+        const catalogModel = params.catalogModelByTarget.get(
+          formatVirtualModelTargetValue(connection.id, target.model),
+        );
         const formats = getServerVirtualModelTargetApiFormats({
           provider: connection.provider,
           modelId: target.model,
-          reportedFormats: params.catalogFormatsByTarget.get(
-            formatVirtualModelTargetValue(connection.id, target.model),
-          ),
+          reportedFormats: catalogModel?.apiFormats,
           catalogAvailable: params.catalogAvailableConnections.has(
             connection.id,
           ),
         });
         return formatsMatchApiFamily(formats, params.apiFormat)
-          ? [{ model: target.model, provider: connection.provider }]
+          ? [
+              {
+                canonicalSlug: target.model,
+                ...catalogModel,
+                id: target.model,
+                provider: connection.provider,
+                apiFormats: formats,
+              },
+            ]
           : [];
       }),
     );
@@ -239,11 +263,14 @@ function collectCandidateVirtualModels(params: {
     if (needsPrice) {
       for (const target of compatibleTargets) {
         if (!providerReportsBilledCost(target.provider)) {
-          modelsNeedingPriceCheck.add(target.model);
+          modelsNeedingPriceCheck.add(target.id);
         }
       }
     }
-    return [{ vm, fullSlug, compatibleTargets, needsPrice }];
+    const requestOptions = params.policy.resolveRequestOptions(fullSlug, {
+      isPriced: needsPrice,
+    });
+    return [{ vm, fullSlug, compatibleTargets, needsPrice, requestOptions }];
   });
   return { candidates, modelsNeedingPriceCheck };
 }
@@ -262,16 +289,62 @@ function toVirtualModelCatalogEntries(params: {
         (target) =>
           providerReportsBilledCost(target.provider) ||
           (params.orgPrices !== null &&
-            Object.hasOwn(params.orgPrices, target.model)),
+            Object.hasOwn(params.orgPrices, target.id)),
       );
     })
-    .map(({ vm, fullSlug }) => ({
+    .map(({ vm, fullSlug, compatibleTargets, requestOptions }) => ({
       id: fullSlug,
       provider: catalogFamily as GatewayModelCatalogEntry["provider"],
       canonicalSlug: fullSlug,
       displayName: fullSlug,
       createdAt: vm.createdAt.toISOString(),
+      responses: toResponsesSupport({
+        apiFormat: params.apiFormat,
+        models: compatibleTargets,
+        requestOptions,
+      }),
     }));
+}
+
+/** How a client that needs the Responses API and tools, such as Codex, can use an entry; undefined when it cannot. */
+function toResponsesSupport({
+  apiFormat,
+  models,
+  requestOptions,
+}: {
+  apiFormat: GatewayApiFormat;
+  /** The provider models behind the entry. */
+  models: readonly (Omit<
+    GatewayModelCatalogEntry,
+    "displayName" | "createdAt" | "apiFormats"
+  > & { apiFormats?: readonly GatewayApiFormat[] })[];
+  requestOptions: GatewayPolicyRequestOptions;
+}) {
+  if (apiFormat !== "openai.responses") return undefined;
+  const targets = models
+    .filter(
+      (model) =>
+        model.supportsTools !== false &&
+        getVirtualModelTargetApiFormats(
+          model.provider,
+          model.id,
+          model.apiFormats,
+        ).includes("openai.responses"),
+    )
+    .map((model) => ({
+      provider: model.provider,
+      model: model.canonicalSlug,
+      reasoningLevels: model.reasoningLevels,
+      defaultReasoningLevel: model.defaultReasoningLevel,
+    }));
+  if (targets.length === 0) return undefined;
+  return {
+    targets,
+    requestLimits: {
+      allow_fast_mode: requestOptions.allowFastMode,
+      max_reasoning_level: requestOptions.maxReasoningLevel,
+    },
+  };
 }
 
 // Like `modelMatchesApiFormat`: OpenAI listings arrive as `openai.responses`,

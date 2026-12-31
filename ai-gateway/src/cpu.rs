@@ -21,12 +21,15 @@ pub(crate) enum CpuJob {
     /// the lazy DFA to `PikeVM`; keep only small turns (up to 4 KiB) inline so
     /// slow scans leave the async worker.
     ScanGuardrails,
+    /// Writing the model list. Lists for Codex's automatic lookups stay inline; the
+    /// full list is several MB of JSON to write and compress.
+    BuildModelList,
 }
 
 impl CpuJob {
     pub(crate) const fn inline_bytes(self) -> usize {
         match self {
-            Self::ParseRequest | Self::FindLastTurn => 2 * 1024 * 1024,
+            Self::ParseRequest | Self::FindLastTurn | Self::BuildModelList => 2 * 1024 * 1024,
             Self::ScanGuardrails => 4 * 1024,
         }
     }
