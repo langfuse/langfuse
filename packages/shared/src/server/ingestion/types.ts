@@ -51,10 +51,13 @@ export const usage = MixedUsage.nullish()
     // if we get the openai format, we default to TOKENS unit
     if ("promptTokens" in v || "completionTokens" in v || "totalTokens" in v) {
       return {
-        input: v.promptTokens,
-        output: v.completionTokens,
-        total: v.totalTokens,
-        unit: ModelUsageUnit.Tokens,
+        input: v.promptTokens ?? v.input,
+        output: v.completionTokens ?? v.output,
+        total: v.totalTokens ?? v.total,
+        unit: v.unit ?? ModelUsageUnit.Tokens,
+        inputCost: v.inputCost,
+        outputCost: v.outputCost,
+        totalCost: v.totalCost,
       };
     }
 
