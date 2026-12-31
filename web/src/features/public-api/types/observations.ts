@@ -329,7 +329,7 @@ export const GetObservationsV2Query = z.object({
   // Pagination
   limit: z.preprocess(
     (x) => (x === "" ? undefined : x),
-    z.coerce.number().int().nonnegative().lte(1000).default(50),
+    z.coerce.number().int().positive().lte(1000).default(50),
   ),
   cursor: EncodedObservationsCursorV2.optional(),
   // Parsing behavior - parseIoAsJson=true is retired, IO is always returned as raw strings
