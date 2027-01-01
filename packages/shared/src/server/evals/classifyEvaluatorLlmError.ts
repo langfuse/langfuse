@@ -98,16 +98,18 @@ function inferEvaluatorBlockReason(
     return EvaluatorBlockReason.LLM_CONNECTION_BILLING_EXHAUSTED;
   }
 
-  if (info.statusCode === 404) {
-    return EvaluatorBlockReason.EVAL_MODEL_UNAVAILABLE;
-  }
-
   if (getProviderErrorDiscriminators(info).includes("insufficient_quota")) {
     return EvaluatorBlockReason.LLM_CONNECTION_BILLING_EXHAUSTED;
   }
 
   const messageBlockReason = getBlockReasonByMessage(info.message);
   if (messageBlockReason) return messageBlockReason;
+
+  // A 404 body can name a more specific reason (e.g. Bedrock account setup),
+  // so it only falls back to model unavailable after message matching.
+  if (info.statusCode === 404) {
+    return EvaluatorBlockReason.EVAL_MODEL_UNAVAILABLE;
+  }
 
   // A 403 body can name a more specific reason (e.g. billing), so it only
   // falls back to auth after message matching. Content filters and moderation

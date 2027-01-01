@@ -224,6 +224,18 @@ describe("classifyEvaluatorLlmError", () => {
     expect(classifyEvaluatorLlmError(error)?.blockReason).toBe(reason);
   });
 
+  it("classifies a 404 for missing Bedrock use case details as an account setup problem", () => {
+    const error = apiCallError({
+      message:
+        "Model use case details have not been submitted for this account. Fill out the Anthropic use case details form before using the model.",
+      statusCode: 404,
+    });
+
+    expect(classifyEvaluatorLlmError(error)?.blockReason).toBe(
+      EvaluatorBlockReason.PROVIDER_ACCOUNT_NOT_READY,
+    );
+  });
+
   it("keeps narrow provider-specific message fallbacks isolated to evaluator policy", () => {
     const error = apiCallError({
       message: "Your credit balance is too low to access the Anthropic API.",
