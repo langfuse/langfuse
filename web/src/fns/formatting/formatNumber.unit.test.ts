@@ -15,6 +15,8 @@ describe("formatNumber", () => {
 
   it("supports explicit precision in both notations", () => {
     expect(formatNumber(1.2, { minimumFractionDigits: 3 })).toBe("1.200");
+    expect(formatNumber(123.45, { maximumFractionDigits: 0 })).toBe("123");
+    expect(formatNumber(123.45, { maximumFractionDigits: 1 })).toBe("123.5");
     expect(
       formatNumber(1234, { notation: "compact", maximumFractionDigits: 1 }),
     ).toBe("1.2K");
