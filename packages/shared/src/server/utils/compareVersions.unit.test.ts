@@ -40,6 +40,13 @@ describe("compareParsedVersions", () => {
 });
 
 describe("compareVersions", () => {
+  it("ignores build metadata when comparing release precedence", () => {
+    expect(compareVersions("v1.2.3+build.1", "v1.2.3")).toBeNull();
+    expect(compareVersions("v1.2.3+build-hotfix.1", "v1.2.3")).toBeNull();
+    expect(compareVersions("v1.2.3-rc.1", "v1.2.3+build.1")).toBe("patch");
+    expect(compareVersions("v1.2.3-rc.1+build.1", "v1.2.3")).toBe("patch");
+  });
+
   it("keeps semantic version update classification behavior", () => {
     expect(compareVersions("v1.2.3", "v1.3.0")).toBe("minor");
     expect(compareVersions("v1.2.3-rc.1", "v1.2.3")).toBe("patch");
