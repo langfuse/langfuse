@@ -89,7 +89,7 @@ overrides:
   axios: 1.22.0
   '@grpc/grpc-js': 1.14.6
   handlebars: 4.7.10
-  minimatch@10: 11.0.10
+  minimatch@10: 11.0.25
   next-auth>nodemailer: ^11.4.1
   '@prisma/config>effect': 3.22.1
   semver@7: 7.8.6
@@ -102,6 +102,8 @@ patchedDependencies:
   '@radix-ui/react-select@2.2.6': c82ebbf31f9b961dce52b75bdeb703852ddf4a1ecea0b96b284218f0c1c07f23
   ajv@8.20.0: 5cc45fe63affe3b93722ab42a9ca9096eebc2b12af403e6fe4e5829beb8e9594
   next-auth@4.24.15: 298683aaa31566643f1899990a065b342ad777d8613f50a25ddc44dd46fb5b4d
+  node-fetch@2.7.0: 4b672fc9126cbcad0975dbd6032212f14808c5e799ab1c125da85f6a2bd9098d
+  node-fetch@3.3.2: f4dcd92203337a319657fdd9c854baad62d6a870d6f0f682afd35faa2ed2c53c
   react-resizable-panels@4.8.0: 5f2272750f29fd57f381259bac55b841f6f8c7257472c1c7204c92ba44e77140
 
 importers:
@@ -419,9 +421,6 @@ importers:
       '@smithy/signature-v4':
         specifier: 5.6.4
         version: 5.6.4
-      '@types/bcryptjs':
-        specifier: ^2.4.6
-        version: 2.4.6
       ai:
         specifier: ^7.0.170
         version: 7.0.170(zod@4.6.6)
@@ -513,6 +512,9 @@ importers:
       '@repo/typescript-config':
         specifier: workspace:*
         version: link:../config-typescript
+      '@types/bcryptjs':
+        specifier: ^2.4.6
+        version: 2.4.6
       '@types/lodash':
         specifier: ^4.17.24
         version: 4.17.27
@@ -966,9 +968,6 @@ importers:
       tailwind-merge:
         specifier: ^3.5.0
         version: 3.6.0
-      tailwindcss-animate:
-        specifier: ^1.0.7
-        version: 1.0.7(tailwindcss@4.2.2)
       use-query-params:
         specifier: ^2.2.2
         version: 2.2.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -1135,6 +1134,9 @@ importers:
       tailwindcss:
         specifier: ^4.2.2
         version: 4.2.2
+      tailwindcss-animate:
+        specifier: ^1.0.7
+        version: 1.0.7(tailwindcss@4.2.2)
       tsx:
         specifier: ^4.20.5
         version: 4.23.15
@@ -1267,9 +1269,6 @@ importers:
       decimal.js:
         specifier: ^10.4.3
         version: 10.6.0
-      dockerode:
-        specifier: ^5.0.1
-        version: 5.0.1(supports-color@8.1.1)
       dotenv:
         specifier: ^16.4.5
         version: 16.6.1
@@ -1340,6 +1339,9 @@ importers:
       csv-parse:
         specifier: ^7.0.2
         version: 7.0.2
+      dockerode:
+        specifier: ^5.0.1
+        version: 5.0.1(supports-color@8.1.1)
       fast-check:
         specifier: 3.23.2
         version: 3.23.2
@@ -2870,8 +2872,8 @@ packages:
   '@ioredis/commands@1.5.1':
     resolution: {integrity: sha512-JH8ZL/ywcJyR9MmJ5BNqZllXNZQqQbnVZOqpPQqE1vHiFgAw4NHbvE0FOduNU8IX9babitBT46571OnPTT0Zcw==}
 
-  '@isaacs/nonrecursive-glob-match@1.1.0':
-    resolution: {integrity: sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw==}
+  '@isaacs/nonrecursive-glob-match@1.1.13':
+    resolution: {integrity: sha512-ap2HdFYRGVOtvlEWco4U6rroKG8eFIjVCZPggbCBzctGQ/b/U6AFpfYiQazEkpo7aHxf6e7rJjjuRttbcgCylQ==}
 
   '@isaacs/ttlcache@2.1.5':
     resolution: {integrity: sha512-VwGZqqjAWPICTmxUZnbpEfO60LhPWzquik+bmyXGY7pYRn6diEvCI5i6Ca+J6o2y4vS73HrpuMTo2dOvUevH8w==}
@@ -7877,8 +7879,8 @@ packages:
   brace-expansion@1.1.21:
     resolution: {integrity: sha512-9zeA+KLZNNzglF2TPKRQEDyx6Yby7daAkuy8MiPzpXPsYDWi/DRM8jmwUDxokQjYqBpv5DgPiwD4h4ZZSy1Ujw==}
 
-  brace-expansion@5.0.12:
-    resolution: {integrity: sha512-YovQ3rzhaLMIrDjNDMkNS01tea93qhEhG5xy8f6+R0l+dw3Ki+5sCoIoI942iuLZTHWogWktgwVDhU09iNEimQ==}
+  brace-expansion@5.1.6:
+    resolution: {integrity: sha512-5lEFQ+l0ycwynRkc7f9Cny32Pe2tmBvE2G7qtlXR+bFo270j9N0v5pUDuJQDzbzFPwVjEEijs70FMeAnv4bsSw==}
     engines: {node: 20 || >=22}
 
   braces@3.0.3:
@@ -9770,8 +9772,8 @@ packages:
   js-tokens@4.0.0:
     resolution: {integrity: sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ==}
 
-  js-yaml@4.3.2:
-    resolution: {integrity: sha512-SFNOvSJ+Dgf/9An904Yx+CgSlIPCkIpao4qo51lpee25TIRejdH3rhR4EZMGoNx3/TP3O+wzWuiTFl4sqbltzA==}
+  js-yaml@4.3.3:
+    resolution: {integrity: sha512-Ba8qCsNXxvfnGJyExbqwstn5IFwq8XC2HkzWmJasttDy0B+wDPhZ6CfwcSpSUcgjChic8VBPQG0yumFhofT0rQ==}
     hasBin: true
 
   jsbn@0.1.1:
@@ -10329,8 +10331,8 @@ packages:
     resolution: {integrity: sha512-r9deDe9p5FJUPZAk3A59wGH7Ii9YrjjWw0jmw/liSbHl2CHiyXj6FcDXDu2K3TjVAXqiJdaw3xxwlZZr9E6nHg==}
     hasBin: true
 
-  minimatch@11.0.10:
-    resolution: {integrity: sha512-L3/cjhQ5E6lft0VCp/2mO3Ic74RnutKy3rz7iGwp/6w1hKcO262g2rbfacFyw6eBig5OdI0nu5PpuA0/WQs9Tw==}
+  minimatch@11.0.25:
+    resolution: {integrity: sha512-Oru0C4Ixg+f5WOkcNlaA3a3ZSsLFuCcAlQ0WLA38XtPK55REJF5HwH2nU/c2uCwdDf4vpzrXsYQ/Bx4oigVlVA==}
     engines: {node: 20 || >=22}
 
   minimatch@3.1.5:
@@ -12553,8 +12555,8 @@ packages:
   wrappy@1.0.2:
     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
 
-  ws@8.23.0:
-    resolution: {integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==}
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -13831,7 +13833,7 @@ snapshots:
 
   '@datadog/wasm-js-rewriter@5.0.4':
     dependencies:
-      js-yaml: 4.3.2
+      js-yaml: 4.3.3
       lru-cache: 7.18.3
       module-details-from-path: 1.0.4
       node-gyp-build: 4.8.4
@@ -14037,7 +14039,7 @@ snapshots:
     dependencies:
       '@eslint/object-schema': 3.0.5
       debug: 4.4.3(supports-color@8.1.1)
-      minimatch: 11.0.10
+      minimatch: 11.0.25
     transitivePeerDependencies:
       - supports-color
 
@@ -14485,7 +14487,7 @@ snapshots:
 
   '@ioredis/commands@1.5.1': {}
 
-  '@isaacs/nonrecursive-glob-match@1.1.0': {}
+  '@isaacs/nonrecursive-glob-match@1.1.13': {}
 
   '@isaacs/ttlcache@2.1.5': {}
 
@@ -14638,7 +14640,7 @@ snapshots:
       picomatch: 4.0.7
       posthog-node: 5.61.1(@opentelemetry/api@1.9.1)(rxjs@7.8.1)
       re2js: 2.10.0
-      ws: 8.23.0
+      ws: 8.23.4
       xxhash-wasm: 1.1.0
       yaml: 2.9.1
       zod: 4.6.6
@@ -14801,7 +14803,7 @@ snapshots:
       clipanion: 4.0.0-rc.4(typanion@3.14.0)
       colorette: 2.0.20
       es-toolkit: 1.53.1
-      js-yaml: 4.3.2
+      js-yaml: 4.3.3
       obug: 2.2.1
       semver: 7.8.6
       typanion: 3.14.0
@@ -17022,7 +17024,7 @@ snapshots:
       detect-indent: 7.0.2
       fast-glob: 3.3.3
       ini: 6.0.0
-      js-yaml: 4.3.2
+      js-yaml: 4.3.3
       lodash-es: 4.18.1
       release-it: 20.2.0(@types/node@24.3.0)(magicast@0.5.2)(supports-color@8.1.1)
       semver: 7.8.6
@@ -18350,7 +18352,7 @@ snapshots:
       '@typescript-eslint/types': 8.67.0
       '@typescript-eslint/visitor-keys': 8.67.0
       debug: 4.4.3(supports-color@8.1.1)
-      minimatch: 11.0.10
+      minimatch: 11.0.25
       semver: 7.8.6
       tinyglobby: 0.2.17
       ts-api-utils: 2.5.0(@typescript/typescript6@6.0.2)
@@ -18365,7 +18367,7 @@ snapshots:
       '@typescript-eslint/types': 8.67.0
       '@typescript-eslint/visitor-keys': 8.67.0
       debug: 4.4.3(supports-color@8.1.1)
-      minimatch: 11.0.10
+      minimatch: 11.0.25
       semver: 7.8.6
       tinyglobby: 0.2.17
       ts-api-utils: 2.5.0(typescript@7.0.2)
@@ -18643,7 +18645,7 @@ snapshots:
       sirv: 3.0.2
       tinyrainbow: 3.1.0
       vitest: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(jsdom@27.4.0(supports-color@8.1.1))(msw@2.6.5(@types/node@26.6.11)(@typescript/typescript6@6.0.2))(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.3)(tsx@4.23.15)(yaml@2.9.1))
-      ws: 8.23.0
+      ws: 8.23.4
     transitivePeerDependencies:
       - '@vitest/browser-playwright'
       - '@vitest/coverage-v8'
@@ -18663,7 +18665,7 @@ snapshots:
       sirv: 3.0.2
       tinyrainbow: 3.1.0
       vitest: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(jsdom@27.4.0(supports-color@8.1.1))(msw@2.6.5(@types/node@26.6.11)(typescript@5.9.3))(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.3)(tsx@4.23.15)(yaml@2.9.1))
-      ws: 8.23.0
+      ws: 8.23.4
     transitivePeerDependencies:
       - '@vitest/browser-playwright'
       - '@vitest/coverage-v8'
@@ -18683,7 +18685,7 @@ snapshots:
       sirv: 3.0.2
       tinyrainbow: 3.1.0
       vitest: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(jsdom@27.4.0(supports-color@8.1.1))(msw@2.6.5(@types/node@26.6.11)(typescript@7.0.2))(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.3)(tsx@4.23.15)(yaml@2.9.1))
-      ws: 8.23.0
+      ws: 8.23.4
     transitivePeerDependencies:
       - '@vitest/browser-playwright'
       - '@vitest/coverage-v8'
@@ -19302,7 +19304,7 @@ snapshots:
       balanced-match: 1.0.2
       concat-map: 0.0.1
 
-  brace-expansion@5.0.12:
+  brace-expansion@5.1.6:
     dependencies:
       balanced-match: 4.0.4
 
@@ -20363,7 +20365,7 @@ snapshots:
       imurmurhash: 0.1.4
       is-glob: 4.0.3
       json-stable-stringify-without-jsonify: 1.0.1
-      minimatch: 11.0.10
+      minimatch: 11.0.25
       natural-compare: 1.4.0
       optionator: 0.9.3
     optionalDependencies:
@@ -20675,7 +20677,7 @@ snapshots:
     dependencies:
       extend: 3.0.2
       https-proxy-agent: 7.0.6(supports-color@8.1.1)
-      node-fetch: 3.3.2
+      node-fetch: 3.3.2(patch_hash=f4dcd92203337a319657fdd9c854baad62d6a870d6f0f682afd35faa2ed2c53c)
     transitivePeerDependencies:
       - supports-color
 
@@ -20683,7 +20685,7 @@ snapshots:
     dependencies:
       extend: 3.0.2
       https-proxy-agent: 7.0.6(supports-color@8.1.1)
-      node-fetch: 3.3.2
+      node-fetch: 3.3.2(patch_hash=f4dcd92203337a319657fdd9c854baad62d6a870d6f0f682afd35faa2ed2c53c)
     transitivePeerDependencies:
       - supports-color
 
@@ -20790,7 +20792,7 @@ snapshots:
 
   glob@14.0.6:
     dependencies:
-      minimatch: 11.0.10
+      minimatch: 11.0.25
       minipass: 7.1.3
       path-scurry: 3.0.0
 
@@ -21414,7 +21416,7 @@ snapshots:
 
   isomorphic-fetch@3.0.0:
     dependencies:
-      node-fetch: 2.7.0
+      node-fetch: 2.7.0(patch_hash=4b672fc9126cbcad0975dbd6032212f14808c5e799ab1c125da85f6a2bd9098d)
       whatwg-fetch: 3.6.20
     transitivePeerDependencies:
       - encoding
@@ -21476,7 +21478,7 @@ snapshots:
 
   js-tokens@4.0.0: {}
 
-  js-yaml@4.3.2:
+  js-yaml@4.3.3:
     dependencies:
       argparse: 2.0.1
 
@@ -21502,7 +21504,7 @@ snapshots:
       webidl-conversions: 8.0.1
       whatwg-mimetype: 4.0.0
       whatwg-url: 15.1.0
-      ws: 8.23.0
+      ws: 8.23.4
       xml-name-validator: 5.0.0
     transitivePeerDependencies:
       - '@noble/hashes'
@@ -22202,10 +22204,10 @@ snapshots:
 
   mini-svg-data-uri@1.4.4: {}
 
-  minimatch@11.0.10:
+  minimatch@11.0.25:
     dependencies:
-      '@isaacs/nonrecursive-glob-match': 1.1.0
-      brace-expansion: 5.0.12
+      '@isaacs/nonrecursive-glob-match': 1.1.13
+      brace-expansion: 5.1.6
 
   minimatch@3.1.5:
     dependencies:
@@ -22446,11 +22448,11 @@ snapshots:
 
   node-fetch-native@1.6.7: {}
 
-  node-fetch@2.7.0:
+  node-fetch@2.7.0(patch_hash=4b672fc9126cbcad0975dbd6032212f14808c5e799ab1c125da85f6a2bd9098d):
     dependencies:
       whatwg-url: 5.0.0
 
-  node-fetch@3.3.2:
+  node-fetch@3.3.2(patch_hash=f4dcd92203337a319657fdd9c854baad62d6a870d6f0f682afd35faa2ed2c53c):
     dependencies:
       data-uri-to-buffer: 4.0.1
       fetch-blob: 3.2.0
@@ -23989,7 +23991,7 @@ snapshots:
       recast: 0.23.21
       semver: 7.8.6
       use-sync-external-store: 1.6.0(react@19.3.1)
-      ws: 8.23.0
+      ws: 8.23.4
     optionalDependencies:
       '@types/react': 19.3.0
       prettier: 3.10.1
@@ -24235,7 +24237,7 @@ snapshots:
     dependencies:
       http-proxy-agent: 7.0.2(supports-color@8.1.1)
       https-proxy-agent: 7.0.6(supports-color@8.1.1)
-      node-fetch: 3.3.2
+      node-fetch: 3.3.2(patch_hash=f4dcd92203337a319657fdd9c854baad62d6a870d6f0f682afd35faa2ed2c53c)
       stream-events: 1.0.5
     transitivePeerDependencies:
       - supports-color
@@ -25027,7 +25029,7 @@ snapshots:
 
   wrappy@1.0.2: {}
 
-  ws@8.23.0: {}
+  ws@8.23.4: {}
 
   wsl-utils@0.1.0:
     dependencies:

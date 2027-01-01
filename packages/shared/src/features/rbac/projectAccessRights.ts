@@ -87,7 +87,6 @@ export const projectScopes = [
   "projectGroups:read",
 
   "projectMembers:CUD",
-  "projectMembers:manageOwnership",
   "projectMembers:read",
 
   "promptExperiments:CUD",
@@ -186,7 +185,6 @@ export const projectRoleAccessRights: Record<Role, ProjectScope[]> = {
     "projectGroups:CUD",
     "projectGroups:read",
     "projectMembers:CUD",
-    "projectMembers:manageOwnership",
     "projectMembers:read",
     "promptExperiments:CUD",
     "promptExperiments:read",

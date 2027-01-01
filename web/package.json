@@ -1,6 +1,6 @@
 {
   "name": "web",
-  "version": "4.107.0",
+  "version": "4.108.0",
   "private": true,
   "license": "MIT",
   "engines": {
@@ -179,7 +179,6 @@
     "stripe": "^18.5.0",
     "superjson": "2.2.2",
     "tailwind-merge": "^3.5.0",
-    "tailwindcss-animate": "^1.0.7",
     "use-query-params": "^2.2.2",
     "uuid": "^14.0.2",
     "vaul": "^1.1.2",
@@ -237,6 +236,7 @@
     "raw-loader": "^4.0.2",
     "storybook": "10.6.2",
     "tailwindcss": "^4.2.2",
+    "tailwindcss-animate": "^1.0.7",
     "tsx": "^4.20.5",
     "typescript": "^7.0.2",
     "vite": "^7.3.8",

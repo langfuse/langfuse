@@ -1,0 +1,51 @@
+diff --git a/src/index.js b/src/index.js
+index 7c4aee87b68f7b3613ce7dad4a570c17ec3630b9..245ca896a9ac9818c0c5fedad3a4a76c19efb54e 100644
+--- a/src/index.js
++++ b/src/index.js
+@@ -153,7 +153,7 @@ export default async function fetch(url, options_) {
+ 					// do not throw when options.redirect == manual
+ 					// let the user extract the errorneous redirect URL
+ 					if (request.redirect !== 'manual') {
+-						reject(new FetchError(`uri requested responds with an invalid redirect URL: ${location}`, 'invalid-redirect'));
++						reject(new FetchError('Invalid redirect URL', 'invalid-redirect'));
+ 						finalize();
+ 						return;
+ 					}
+@@ -213,7 +213,7 @@ export default async function fetch(url, options_) {
+ 						}
+ 
+ 						// HTTP-redirect fetch step 9
+-						if (response_.statusCode !== 303 && request.body && options_.body instanceof Stream.Readable) {
++						if (response_.statusCode !== 303 && requestOptions.body instanceof Stream.Readable) {
+ 							reject(new FetchError('Cannot follow redirect with body being a readable stream', 'unsupported-redirect'));
+ 							finalize();
+ 							return;
+@@ -233,7 +233,12 @@ export default async function fetch(url, options_) {
+ 						}
+ 
+ 						// HTTP-redirect fetch step 15
+-						resolve(fetch(new Request(locationURL, requestOptions)));
++						try {
++							resolve(fetch(new Request(locationURL, requestOptions)));
++						} catch {
++							// Request errors can include credentials from the redirect URL.
++							reject(new FetchError('Invalid redirect URL', 'invalid-redirect'));
++						}
+ 						finalize();
+ 						return;
+ 					}
+diff --git a/src/utils/is.js b/src/utils/is.js
+index f9e467e45fe7f214725f49f2bed3f137ddc06e20..c7cfbf44df0c5fb66a9a888801f7f75a3bed158a 100644
+--- a/src/utils/is.js
++++ b/src/utils/is.js
+@@ -66,8 +66,8 @@ export const isAbortSignal = object => {
+  * @param {string|URL} destination
+  */
+ export const isDomainOrSubdomain = (destination, original) => {
+-	const orig = new URL(original).hostname;
+-	const dest = new URL(destination).hostname;
++	const orig = new URL(original).host;
++	const dest = new URL(destination).host;
+ 
+ 	return orig === dest || orig.endsWith(`.${dest}`);
+ };

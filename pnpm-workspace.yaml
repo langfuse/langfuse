@@ -66,6 +66,10 @@ minimumReleaseAgeExclude:
   - highlight.js@11.13.0
   # Strict address parsing and SMTP connection URL fixes.
   - nodemailer@11.4.1
+  # CVE-2026-162207: superlinear pattern compile fixed in 11.0.25, which
+  # requires @isaacs/nonrecursive-glob-match ^1.1.13.
+  - minimatch@11.0.25
+  - "@isaacs/nonrecursive-glob-match@1.1.13"
 # Drop exceptions for versions no longer in the lockfile during writable installs.
 minimumReleaseAgeExcludePrune: true
 # Reject recent releases whose publishing trust is weaker than earlier versions.
@@ -220,7 +224,8 @@ overrides:
   # (escape() leaves a leading ! or # live) are fixed in 11.0.8.
   # CVE-2026-141514 (__proto__ options poison the shared matcher cache) is
   # fixed in 11.0.10.
-  "minimatch@10": 11.0.10
+  # CVE-2026-162207 (superlinear mergeRows compile) is fixed in 11.0.25.
+  "minimatch@10": 11.0.25
   # NextAuth's email provider loads Nodemailer even with our custom
   # sendVerificationRequest. Share one copy until its ^7 peer allows v11.
   "next-auth>nodemailer": "^11.4.1"
@@ -252,6 +257,11 @@ patchedDependencies:
   # Pointer segments. Keep until Ajv guards both lookups upstream.
   ajv@8.20.0: patches/ajv@8.20.0.patch
   next-auth@4.24.15: patches/next-auth@4.24.15.patch
+  # CVE-2026-146588: strip credentials when the redirect changes ports.
+  # v3 also handles redirect errors and chained request bodies
+  # without uncaught exceptions (CVE-2022-51037). No patched releases yet.
+  node-fetch@2.7.0: patches/node-fetch@2.7.0.patch
+  node-fetch@3.3.2: patches/node-fetch@3.3.2.patch
   # Document pointer handlers throw while a group is mid-drag or mid-hover:
   # setPointerCapture on a detached separator (InvalidStateError), pointerup
   # looking up a group that is already gone, and stacking-order comparison
