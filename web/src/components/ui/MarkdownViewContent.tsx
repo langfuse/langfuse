@@ -40,7 +40,11 @@ import { LangfuseMediaView } from "@/src/components/ui/LangfuseMediaView";
 import { JSONView } from "@/src/components/ui/CodeJsonViewer";
 import { type MarkdownViewState } from "./MarkdownViewController";
 import { MENTION_USER_PREFIX } from "@/src/features/comments/lib/mentionParser";
-import { getSafeImageUrl, getSafeLinkUrl } from "@/src/components/ui/safe-url";
+import {
+  getSafeImageUrl,
+  getSafeLinkUrl,
+  prependBasePathToInternalHref,
+} from "@/src/components/ui/safe-url";
 import { env } from "@/src/env.mjs";
 import {
   getPromptReferenceMarkdownHref,
@@ -147,24 +151,6 @@ const transformListItemChildren = (children: ReactNode) =>
         })
       : child,
   );
-
-/**
- * A Next.js `<Link>` auto-prepends the configured `NEXT_PUBLIC_BASE_PATH` to
- * root-relative internal hrefs (`/project/...`); a native `<a>` does not. Since
- * markdown links now render as native anchors, replicate that so a hand-authored
- * internal link still resolves under the base path on subpath deployments.
- * Only root-relative paths are rewritten — absolute URLs (with a scheme),
- * protocol-relative (`//`), hash (`#`), search (`?`), and `./`/`../` refs are
- * left untouched (Next's `<Link>` did not prepend the base path to those either).
- * @internal
- */
-export const prependBasePathToInternalHref = (
-  href: string,
-  basePath: string,
-): string =>
-  basePath && href.startsWith("/") && !href.startsWith("//")
-    ? `${basePath}${href}`
-    : href;
 
 const isImageNode = (node?: ReactMarkdownNode): boolean =>
   !!node &&

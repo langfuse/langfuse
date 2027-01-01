@@ -93,3 +93,20 @@ export const getSafeImageUrl = (
   getSafeUrl(value, {
     allowedProtocols: SAFE_IMAGE_PROTOCOLS,
   });
+
+/**
+ * A Next.js `<Link>` auto-prepends the configured `NEXT_PUBLIC_BASE_PATH` to
+ * root-relative internal hrefs (`/project/...`); a native `<a>` does not.
+ * Replicate that so a root-relative user-content URL still resolves under the
+ * base path on subpath deployments. Only root-relative paths are rewritten —
+ * absolute URLs (with a scheme), protocol-relative (`//`), hash (`#`), search
+ * (`?`), and `./`/`../` refs are left untouched (Next's `<Link>` did not
+ * prepend the base path to those either).
+ */
+export const prependBasePathToInternalHref = (
+  href: string,
+  basePath: string,
+): string =>
+  basePath && href.startsWith("/") && !href.startsWith("//")
+    ? `${basePath}${href}`
+    : href;
