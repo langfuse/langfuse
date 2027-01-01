@@ -286,7 +286,7 @@ function getIntervalDuration(interval: IntervalConfig): number {
  * 1. Calculate duration between fromDate and toDate
  * 2. For each allowed interval, calculate how many data points it would produce
  * 3. Score each interval based on proximity to target range (10-16 points, prefer 13)
- * 4. Return the interval with the highest score
+ * 4. Prefer intervals within the target range, then choose the highest score
  *
  * @param fromDate - Start of the time range
  * @param toDate - End of the time range
@@ -311,15 +311,17 @@ export function getOptimalInterval(
 
   let bestInterval: IntervalConfig = { count: 1, unit: "day" };
   let bestScore = -Infinity;
+  let bestInRange = false;
 
   for (const interval of ALLOWED_INTERVALS) {
     const intervalMs = getIntervalDuration(interval);
     const dataPoints = Math.floor(durationMs / intervalMs) + 1;
+    const inRange = dataPoints >= minPoints && dataPoints <= maxPoints;
 
     // Calculate score based on proximity to target range
     let score: number;
 
-    if (dataPoints >= minPoints && dataPoints <= maxPoints) {
+    if (inRange) {
       // Within target range - prefer closer to targetPoints
       // Score from 0 to maxPoints (higher is better)
       score = maxPoints - Math.abs(dataPoints - targetPoints);
@@ -335,8 +337,12 @@ export function getOptimalInterval(
       score = maxPoints - excess * 0.5; // Half penalty for being above max
     }
 
-    // Update best interval if this one scores higher
-    if (score > bestScore) {
+    // Prefer an in-range interval before comparing scores.
+    if (
+      (inRange && !bestInRange) ||
+      (inRange === bestInRange && score > bestScore)
+    ) {
+      bestInRange = inRange;
       bestScore = score;
       bestInterval = interval;
     }

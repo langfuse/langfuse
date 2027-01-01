@@ -8,6 +8,7 @@ import {
   TABLE_AGGREGATION_OPTIONS,
   TIME_RANGES,
   dashboardDefaultDateRangeSchema,
+  getOptimalInterval,
   rangeToString,
   resolveTimeRange,
 } from "@/src/utils/date-range-utils";
@@ -143,5 +144,25 @@ describe("resolveTimeRange (presence-XOR)", () => {
         fallback,
       ),
     ).toEqual({ from, to });
+  });
+});
+
+describe("getOptimalInterval", () => {
+  it.each([
+    [9, { count: 1, unit: "hour" }],
+    [54, { count: 6, unit: "hour" }],
+    [216, { count: 1, unit: "day" }],
+  ])("prefers an in-range interval for %i hours", (hours, expected) => {
+    const from = new Date("2026-01-01T00:00:00.000Z");
+    const to = new Date(from.getTime() + hours * 60 * 60 * 1000);
+
+    expect(getOptimalInterval(from, to)).toEqual(expected);
+  });
+
+  it("keeps the score-based fallback when no interval is in range", () => {
+    const from = new Date("2026-01-01T00:00:00.000Z");
+    const to = new Date("2026-01-01T08:00:00.000Z");
+
+    expect(getOptimalInterval(from, to)).toEqual({ count: 30, unit: "minute" });
   });
 });
