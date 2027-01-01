@@ -2,6 +2,7 @@
 import { useMemo } from "react";
 import { BarChart } from "@/src/components/design-system/charts/BarChart/BarChart";
 import { StackedBarChart } from "@/src/components/design-system/charts/StackedBarChart/StackedBarChart";
+import { buildCategoricalDistributionChartData } from "../../lib/categorical-distribution";
 
 interface CategoricalChartProps {
   distribution1: Array<{ binIndex: number; count: number }>;
@@ -28,50 +29,17 @@ export function ScoreDistributionCategoricalChart({
   score2Source,
   colors,
 }: CategoricalChartProps) {
-  const unmatched = (key: string) =>
-    key === "__unmatched__" || key === "0" || key === "" || key === "null";
-  const { data, series } = useMemo(() => {
-    const stacks = new Set(
-      (score2Categories ?? []).filter((key) => !unmatched(key)),
-    );
-    const grouped = new Map<string, Record<string, number>>();
-    for (const item of stackedDistribution ?? []) {
-      const key = unmatched(item.score2Stack)
-        ? "__unmatched__"
-        : item.score2Stack;
-      stacks.add(key);
-      const values = grouped.get(item.score1Category) ?? {};
-      values[key] = (values[key] ?? 0) + item.count;
-      grouped.set(item.score1Category, values);
-    }
-    const keys = [...stacks].filter((key) => key !== "__unmatched__").sort();
-    if (stacks.has("__unmatched__")) keys.push("__unmatched__");
-    return {
-      data: [...grouped]
-        .sort(([a], [b]) => {
-          if (a === "__unmatched__") return 1;
-          if (b === "__unmatched__") return -1;
-          return a.localeCompare(b);
-        })
-        .map(([key, values]) => ({
-          key: key === "__unmatched__" ? "no match" : key,
-          values: Object.fromEntries(
-            keys.map((stack) => [stack, values[stack] ?? 0]),
-          ),
-        })),
-      series: keys.map((key) => ({
-        id: key,
-        label: key === "__unmatched__" ? "no match" : key,
-        color:
-          key === "__unmatched__"
-            ? "hsl(var(--muted))"
-            : (colors[`${score2Name} (${score2Source}): ${key}`] ??
-              colors[key] ??
-              Object.values(colors)[0] ??
-              "hsl(var(--chart-1))"),
-      })),
-    };
-  }, [stackedDistribution, score2Categories, score2Name, score2Source, colors]);
+  const { data, series } = useMemo(
+    () =>
+      buildCategoricalDistributionChartData({
+        stackedDistribution,
+        score2Categories,
+        score2Name,
+        score2Source,
+        colors,
+      }),
+    [stackedDistribution, score2Categories, score2Name, score2Source, colors],
+  );
 
   if (stackedDistribution?.length && score2Categories) {
     return (
