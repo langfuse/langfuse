@@ -1017,6 +1017,7 @@ describe("call site: admin API handleUpdateMembership", () => {
           projectIds: [],
           isIngestionSuspended: false,
           accessAuditLogEnabled: false,
+          supportAccess: false,
         },
       ],
       boundResource: { orgId: "org-1" },

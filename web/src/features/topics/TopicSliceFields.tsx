@@ -102,10 +102,10 @@ function dailyEstimate(dailyTraces: number, samplePercent: number) {
   return Math.round(perDay).toLocaleString("en-US");
 }
 
-function samplePercentFromInput(value: string) {
+function samplePercentFromInput(value: string, max: number) {
   if (!/^\d+$/.test(value)) return null;
   const percent = Number(value);
-  if (percent < 1 || percent > 100) return null;
+  if (percent < 1 || percent > max) return null;
   return percent;
 }
 
@@ -117,12 +117,14 @@ function dailyVolumeLabel(perDay: string) {
 /** One row: the share of matching traces a scan analyzes, with its daily volume. */
 function TopicSamplingField({
   value,
+  maxPercent = 100,
   onChange,
   dailyTraces,
   disabled,
   tooltip,
 }: {
   value: number;
+  maxPercent?: number;
   onChange: (percent: number) => void;
   /** Matching traces per day; null while unknown. */
   dailyTraces: number | null;
@@ -136,32 +138,45 @@ function TopicSamplingField({
       <SectionHeader
         title="Sampling rate"
         meta={null}
-        description={perDay === null ? null : dailyVolumeLabel(perDay)}
+        description={
+          [
+            perDay === null ? null : dailyVolumeLabel(perDay),
+            maxPercent < 100 ? `Organization limit: ${maxPercent}%.` : null,
+          ]
+            .filter(Boolean)
+            .join(" ") || null
+        }
         tooltip={tooltip}
         trailing={null}
       />
       <div className="flex items-center gap-2">
-        <div className="w-32">
-          <Slider
-            min={1}
-            max={100}
-            step={1}
-            value={[value]}
-            aria-label="Sampling rate"
-            disabled={disabled}
-            onValueChange={(next) => onChange(next[0] ?? value)}
-          />
-        </div>
+        {maxPercent > 1 && (
+          <div className="w-32">
+            <Slider
+              min={1}
+              max={maxPercent}
+              step={1}
+              value={[value]}
+              aria-label="Sampling rate"
+              disabled={disabled}
+              onValueChange={(next) => onChange(next[0] ?? value)}
+            />
+          </div>
+        )}
         <div className="w-16">
           <Input
             type="number"
             min={1}
+            max={maxPercent}
             inputMode="numeric"
             aria-label="Sampling rate percent"
             value={String(value)}
-            disabled={disabled}
+            disabled={disabled || maxPercent === 1}
             onChange={(event) => {
-              const percent = samplePercentFromInput(event.target.value);
+              const percent = samplePercentFromInput(
+                event.target.value,
+                maxPercent,
+              );
               if (percent !== null) onChange(percent);
             }}
           />

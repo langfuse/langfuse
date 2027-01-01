@@ -5,6 +5,7 @@ import preview from "../../../../../.storybook/preview";
 import {
   QueryInput,
   useQueryInputController,
+  type PastedText,
   type QueryCompletionPlan,
 } from "./QueryInput";
 import { WORD_JOINER } from "../../QueryTokens/QueryTokens.constants.pure";
@@ -902,6 +903,95 @@ export const TestLockedTokensShorten = meta.story({
     await userEvent.tab();
     await expect(await body.findByRole("tooltip")).toHaveTextContent(
       "owner:=me env:=prod",
+    );
+  },
+});
+
+export const TestPasteTransform = meta.story({
+  name: "(Test) Paste transform rewrites pasted text before insert",
+  args: {
+    transformPaste: async (text: string) => ({
+      text: text.replace(/sk-lf-[A-Za-z0-9_-]+/g, "pk-lf-public"),
+    }),
+  },
+  play: async ({ canvasElement, args }) => {
+    const input = within(canvasElement).getByRole("combobox");
+    await userEvent.click(input);
+    const clipboard = new DataTransfer();
+    clipboard.setData("text/plain", "key:sk-lf-secret");
+    input.dispatchEvent(
+      new ClipboardEvent("paste", {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: clipboard,
+      }),
+    );
+    await waitFor(() =>
+      expect(args.onValueChange).toHaveBeenLastCalledWith("key:pk-lf-public"),
+    );
+    await expect(input).toHaveTextContent("key:pk-lf-public");
+    await expect(args.onValueChange).not.toHaveBeenCalledWith(
+      expect.stringContaining("sk-lf-"),
+    );
+  },
+});
+
+const slowPaste: { resolve: (pasted: PastedText) => void } = {
+  resolve: () => {},
+};
+
+export const TestPasteTransformDropsStaleResult = meta.story({
+  name: "(Test) Paste transform drops a result once the text changed",
+  args: {
+    transformPaste: () =>
+      new Promise<PastedText>((resolve) => {
+        slowPaste.resolve = resolve;
+      }),
+  },
+  play: async ({ canvasElement, args }) => {
+    const input = within(canvasElement).getByRole("combobox");
+    await userEvent.click(input);
+    const clipboard = new DataTransfer();
+    clipboard.setData("text/plain", "sk-lf-secret");
+    input.dispatchEvent(
+      new ClipboardEvent("paste", {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: clipboard,
+      }),
+    );
+    await userEvent.keyboard("x");
+    const onInserted = fn();
+    slowPaste.resolve({ text: "pk-lf-public", onInserted });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await expect(args.onValueChange).toHaveBeenLastCalledWith("x");
+    await expect(input).toHaveTextContent("x");
+    await expect(input).not.toHaveTextContent("pk-lf-public");
+    await expect(onInserted).not.toHaveBeenCalled();
+  },
+});
+
+export const TestPasteTransformEmptyReplacesSelection = meta.story({
+  name: "(Test) Paste transform with an empty result replaces the selection",
+  args: {
+    value: "status:=open",
+    transformPaste: async () => ({ text: "" }),
+  },
+  play: async ({ canvasElement, args }) => {
+    const input = within(canvasElement).getByRole("combobox");
+    await userEvent.click(input);
+    await userEvent.keyboard("{Control>}a{/Control}");
+    const clipboard = new DataTransfer();
+    clipboard.setData("text/plain", "sk-lf-unmatched");
+    input.dispatchEvent(
+      new ClipboardEvent("paste", {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: clipboard,
+      }),
+    );
+    await waitFor(() =>
+      expect(args.onValueChange).toHaveBeenLastCalledWith(""),
     );
   },
 });

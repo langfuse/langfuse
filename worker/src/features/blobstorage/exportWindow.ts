@@ -1,6 +1,7 @@
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { logger, queryClickhouse } from "@langfuse/shared/src/server";
 import { BLOB_STORAGE_SCHEDULER_INTERVAL_MINUTES } from "@langfuse/shared/src/server";
+import { getOldestAuditLogInsertedAt } from "@langfuse/shared/src/server";
 import { BlobStorageExportMode } from "@langfuse/shared";
 import { resolveFirstExportStart } from "./firstExportStart";
 
@@ -90,6 +91,80 @@ export const getMinTimestampForExport = async (
     exportStartDate,
     historicalMinTimestampMs,
   });
+};
+
+/**
+ * The event-time lower bound of every audit log export run, if any. Bounds
+ * `FROM_TODAY` too, since a backfill inserts old events after the setup time.
+ * A `FROM_TODAY` row without a start date counts from its creation.
+ */
+export const getAuditLogExportMinEventTimestamp = ({
+  exportMode,
+  exportStartDate,
+  createdAt,
+}: {
+  exportMode: BlobStorageExportMode;
+  exportStartDate: Date | null;
+  createdAt: Date;
+}): Date | undefined => {
+  switch (exportMode) {
+    case BlobStorageExportMode.FULL_HISTORY:
+      return undefined;
+    case BlobStorageExportMode.FROM_CUSTOM_DATE:
+      return exportStartDate ?? undefined;
+    case BlobStorageExportMode.FROM_TODAY:
+      return exportStartDate ?? createdAt;
+    default: {
+      const _exhaustiveCheck: never = exportMode;
+      throw new Error(`Invalid export mode: ${_exhaustiveCheck}`);
+    }
+  }
+};
+
+/**
+ * The insert-time start of an audit log export run: after lastSyncAt, the
+ * oldest matching event (`FULL_HISTORY`, `FROM_CUSTOM_DATE`) or the setup time
+ * (`FROM_TODAY`). With no matching event yet it is now, so the run is skipped.
+ */
+export const getAuditLogExportMinInsertedAt = async ({
+  orgId,
+  lastSyncAt,
+  exportMode,
+  exportStartDate,
+  createdAt,
+}: {
+  orgId: string;
+  lastSyncAt: Date | null;
+  exportMode: BlobStorageExportMode;
+  exportStartDate: Date | null;
+  createdAt: Date;
+}): Promise<Date> => {
+  if (lastSyncAt) {
+    return lastSyncAt;
+  }
+  switch (exportMode) {
+    case BlobStorageExportMode.FROM_TODAY:
+      return exportStartDate ?? createdAt;
+    case BlobStorageExportMode.FULL_HISTORY:
+    case BlobStorageExportMode.FROM_CUSTOM_DATE: {
+      const oldest = await getOldestAuditLogInsertedAt({
+        orgId,
+        minEventTimestamp: getAuditLogExportMinEventTimestamp({
+          exportMode,
+          exportStartDate,
+          createdAt,
+        }),
+      });
+      logger.info(
+        `[BLOB INTEGRATION] Oldest audit log insert time for organization ${orgId}: ${oldest?.toISOString() ?? "none"}`,
+      );
+      return oldest ?? new Date();
+    }
+    default: {
+      const _exhaustiveCheck: never = exportMode;
+      throw new Error(`Invalid export mode: ${_exhaustiveCheck}`);
+    }
+  }
 };
 
 /**

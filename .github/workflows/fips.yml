@@ -32,7 +32,7 @@ jobs:
             [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
             echo "sha=$sha" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::No verified previous run. Running both FIPS suites."
+            echo "::notice::No verified previous run. Running all FIPS suites."
           fi
 
   tests:

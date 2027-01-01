@@ -15,7 +15,7 @@ import {
 } from "@langfuse/shared/rbac";
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
-import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import { deleteApiKeys } from "@/src/features/apiKeys/server/fns/deleteApiKeys";
 import { withPrisma } from "@/src/features/context/withPrisma";
 import type { GatewayMetadata } from "@/src/features/ai-gateway/server/provider/registry";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
@@ -23,7 +23,7 @@ import { invalidateGatewayResolveCacheForApiKey } from "@/src/features/ai-gatewa
 import { hasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { GATEWAY_API_KEY_LAST_USED_WINDOW_DAYS } from "@/src/features/ai-gateway/constants/gatewayApiKeyLastUsed";
 import { getEffectiveGatewayIngestionMode } from "@/src/features/ai-gateway/fns/gatewayIngestionModePolicy";
-import { GATEWAY_ROLE } from "@/src/features/ai-gateway/fns/separateGatewayApiKeys";
+import { GATEWAY_ROLE } from "@/src/features/ai-gateway/constants/gatewayApiKeySeparation";
 import { GatewayConfigRepository } from "@/src/features/ai-gateway/server/config/gatewayConfigRepository";
 import { GatewayApiKeyRepository } from "./gatewayApiKeyRepository";
 
@@ -204,14 +204,14 @@ export class GatewayApiKeyService {
     if (!association) {
       throw new LangfuseNotFoundError("Gateway key not found");
     }
-    const [deleted] = await deleteApiKeys(
-      withPrisma(params.session, this.prisma),
-      {
+    const [deleted] = await deleteApiKeys({
+      ctx: withPrisma(params.session, this.prisma),
+      input: {
         id: params.apiKeyId,
         isInAppAgentKey: false,
         orgId: params.organizationId,
       },
-    );
+    });
     if (!deleted) {
       throw new LangfuseNotFoundError("Gateway API key not found");
     }

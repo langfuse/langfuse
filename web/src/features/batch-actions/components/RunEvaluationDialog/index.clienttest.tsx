@@ -16,7 +16,6 @@ const {
   submitted,
   mockReportTrpcErrorWithoutToast,
   capturedOnError,
-  forceV3QueryState,
   previewQueryState,
 } = vi.hoisted(() => ({
   submit: vi.fn<() => Promise<{ id: string }>>(),
@@ -24,13 +23,6 @@ const {
   mockReportTrpcErrorWithoutToast: vi.fn(),
   capturedOnError: {
     current: undefined as ((error: unknown) => void) | undefined,
-  },
-  forceV3QueryState: {
-    data: true as boolean | undefined,
-    isPending: false,
-    isError: false,
-    isFetching: false,
-    refetch: vi.fn(),
   },
   previewQueryState: {
     data: undefined as unknown[] | undefined,
@@ -45,11 +37,6 @@ vi.mock("@/src/utils/api", () => ({
   reportTrpcErrorWithoutToast: (...args: unknown[]) =>
     mockReportTrpcErrorWithoutToast(...args),
   api: {
-    v4Transition: {
-      forceV3Experience: {
-        useQuery: () => forceV3QueryState,
-      },
-    },
     evalsV2: {
       options: {
         useQuery: () => ({
@@ -100,25 +87,21 @@ vi.mock(
 );
 vi.mock("@/src/features/evals/v2/stores/createRuleSetupStore", () => ({
   buildSelectedSampleObject: () => null,
-  createRuleSetupStore: () => createStore(() => ({ assignments: [] })),
+  createRuleSetupStore: () =>
+    createStore(() => ({
+      assignments: [
+        {
+          evaluatorId: "evaluator",
+          evaluatorType: "CODE",
+          variableMapping: null,
+          defaultVariableMapping: [],
+        },
+      ],
+    })),
   findUnreadableAssignments: () => [],
 }));
 vi.mock("./EvaluatorMappingStep", () => ({
   EvaluatorMappingStep: () => <div />,
-}));
-vi.mock("./EvaluatorSelectionStep", () => ({
-  EvaluatorSelectionStep: ({
-    onToggleEvaluator,
-  }: {
-    onToggleEvaluator: (id: string) => void;
-  }) => (
-    <button onClick={() => onToggleEvaluator("evaluator")}>
-      Select Accuracy
-    </button>
-  ),
-}));
-vi.mock("./ConfirmationStep", () => ({
-  ConfirmationStep: () => <p>Confirm evaluation</p>,
 }));
 
 function SelectionHarness() {
@@ -165,10 +148,6 @@ describe("Run evaluation lifecycle", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     capturedOnError.current = undefined;
-    forceV3QueryState.data = true;
-    forceV3QueryState.isPending = false;
-    forceV3QueryState.isError = false;
-    forceV3QueryState.isFetching = false;
     previewQueryState.data = undefined;
     previewQueryState.isLoading = false;
     previewQueryState.isError = false;
@@ -187,19 +166,17 @@ describe("Run evaluation lifecycle", () => {
   it("shows failure inline, retains selection, and focuses queued status pill on retry", async () => {
     submit.mockRejectedValueOnce(new Error("Temporarily unavailable"));
     render(<SelectionHarness />);
-    fireEvent.click(screen.getByRole("button", { name: "Select Accuracy" }));
-    fireEvent.click(screen.getByRole("button", { name: /Continue with/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Run Evaluation" }));
+    fireEvent.click(screen.getByRole("button", { name: /Run Evaluation/ }));
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Temporarily unavailable",
     );
     expect(mockReportTrpcErrorWithoutToast).toHaveBeenCalledTimes(1);
     expect(screen.getByText("2 rows selected")).toBeInTheDocument();
-    expect(screen.getByText("Confirm evaluation")).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(submitted).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Run Evaluation" }));
+    fireEvent.click(screen.getByRole("button", { name: /Run Evaluation/ }));
     await waitFor(() => expect(submitted).toHaveBeenCalledTimes(1));
     expect(submitted).toHaveBeenCalledWith({
       itemCount: 2,
@@ -213,21 +190,9 @@ describe("Run evaluation lifecycle", () => {
     );
   });
 
-  it("renders inline error states when experience settings or sample preview fail to load", () => {
-    forceV3QueryState.data = undefined;
-    forceV3QueryState.isError = true;
-    const { rerender } = render(<SelectionHarness />);
-
-    expect(
-      screen.getByText("Couldn't load evaluation settings"),
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(forceV3QueryState.refetch).toHaveBeenCalledTimes(1);
-
-    forceV3QueryState.data = true;
-    forceV3QueryState.isError = false;
+  it("renders an inline error state when the sample preview fails to load", () => {
     previewQueryState.isError = true;
-    rerender(<SelectionHarness />);
+    render(<SelectionHarness />);
 
     expect(
       screen.getByText("Couldn't load sample observation preview"),

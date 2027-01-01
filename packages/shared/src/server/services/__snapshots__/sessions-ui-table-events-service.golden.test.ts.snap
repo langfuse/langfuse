@@ -42,7 +42,10 @@ exports[`golden: sessions simple aggregates family > getSessionTracesFromEvents 
             ) AS latency_milliseconds,
             length(
                 groupUniqArrayIf(e.span_id, ((e.span_id != '') AND (e.span_id != concat('t-', e.trace_id))))
-            ) AS observation_count
+            ) AS observation_count,
+            sum(e.total_cost) AS total_cost,
+            sumMap(e.usage_details) AS usage_details,
+            sumMap(e.cost_details) AS cost_details
         FROM events_core AS e
         WHERE (e.project_id = {param1:String})
             AND (e.session_id = {param2:String})
@@ -108,7 +111,10 @@ exports[`golden: sessions simple aggregates family > getSessionTracesFromEvents 
             ) AS latency_milliseconds,
             length(
                 groupUniqArrayIf(e.span_id, ((e.span_id != '') AND (e.span_id != concat('t-', e.trace_id))))
-            ) AS observation_count
+            ) AS observation_count,
+            sum(e.total_cost) AS total_cost,
+            sumMap(e.usage_details) AS usage_details,
+            sumMap(e.cost_details) AS cost_details
         FROM events_core AS e
         WHERE (e.project_id = {param1:String})
             AND (e.session_id = {param2:String})
@@ -155,7 +161,10 @@ exports[`golden: sessions simple aggregates family > getSessionTracesFromEvents 
     ) AS latency_milliseconds,
     length(
         groupUniqArrayIf(e.span_id, ((e.span_id != '') AND (e.span_id != concat('t-', e.trace_id))))
-    ) AS observation_count
+    ) AS observation_count,
+    sum(e.total_cost) AS total_cost,
+    sumMap(e.usage_details) AS usage_details,
+    sumMap(e.cost_details) AS cost_details
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
     AND (e.session_id = {param2:String})
@@ -217,7 +226,10 @@ exports[`golden: sessions simple aggregates family > getSessionTracesFromEvents 
             ) AS latency_milliseconds,
             length(
                 groupUniqArrayIf(e.span_id, ((e.span_id != '') AND (e.span_id != concat('t-', e.trace_id))))
-            ) AS observation_count
+            ) AS observation_count,
+            sum(e.total_cost) AS total_cost,
+            sumMap(e.usage_details) AS usage_details,
+            sumMap(e.cost_details) AS cost_details
         FROM events_core AS e
         WHERE (e.project_id = {param1:String})
             AND (e.session_id = {param2:String})
@@ -278,7 +290,10 @@ exports[`golden: sessions simple aggregates family > getSessionTracesFromEvents 
     ) AS latency_milliseconds,
     length(
         groupUniqArrayIf(e.span_id, ((e.span_id != '') AND (e.span_id != concat('t-', e.trace_id))))
-    ) AS observation_count
+    ) AS observation_count,
+    sum(e.total_cost) AS total_cost,
+    sumMap(e.usage_details) AS usage_details,
+    sumMap(e.cost_details) AS cost_details
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
     AND (e.session_id = {param2:String})
@@ -324,7 +339,10 @@ exports[`golden: sessions simple aggregates family > getSessionTracesFromEvents 
     ) AS latency_milliseconds,
     length(
         groupUniqArrayIf(e.span_id, ((e.span_id != '') AND (e.span_id != concat('t-', e.trace_id))))
-    ) AS observation_count
+    ) AS observation_count,
+    sum(e.total_cost) AS total_cost,
+    sumMap(e.usage_details) AS usage_details,
+    sumMap(e.cost_details) AS cost_details
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
     AND (e.session_id = {param2:String})

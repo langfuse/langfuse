@@ -99,6 +99,7 @@ function toPrincipalOrganization(org: FixtureOrg) {
     rateLimitOverrides: [],
     isIngestionSuspended: false,
     accessAuditLogEnabled: false,
+    supportAccess: false,
   };
 }
 

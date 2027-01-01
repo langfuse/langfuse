@@ -38,6 +38,9 @@ const trace = {
   userId: null,
   observationCount: 1,
   latencyMs: 1000,
+  totalCost: 0,
+  usageDetails: {},
+  costDetails: {},
   scores: [],
 } satisfies EventSessionTrace;
 

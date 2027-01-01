@@ -43,7 +43,7 @@ describe("useEvaluatorTestAvailability", () => {
     initialEvaluator: null,
     mode: "create",
   });
-  const sessionWindow = { from: new Date(0), to: new Date(0) };
+  const timeRange = { from: new Date(0), to: new Date(0) };
   const wrapper = ({ children }: { children: ReactNode }) => (
     <EvaluatorSetupStoreProvider store={store}>
       {children}
@@ -67,7 +67,7 @@ describe("useEvaluatorTestAvailability", () => {
       () =>
         useEvaluatorTestAvailability({
           projectId: "project-1",
-          sessionWindow,
+          timeRange,
         }),
       { wrapper },
     );
@@ -110,7 +110,7 @@ describe("useEvaluatorTestAvailability", () => {
       () =>
         useEvaluatorTestAvailability({
           projectId: "project-1",
-          sessionWindow,
+          timeRange,
         }),
       { wrapper },
     );

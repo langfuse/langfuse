@@ -1,5 +1,6 @@
+import { startCase } from "lodash";
 import { InvalidRequestError, type FilterState } from "@langfuse/shared";
-import { homeCategoryQuery } from "./homeCategoryQuery";
+import { homeCategoryQuery, isHomeCategoryMeasure } from "./homeCategoryQuery";
 import { homeScoreAggregate } from "./homeScoreAggregate";
 import {
   multiQueryTabSaveSchema,
@@ -15,7 +16,10 @@ import {
   type QueryType,
   type ViewVersion,
 } from "@langfuse/shared/query";
-import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
+import {
+  displayNameForViewField,
+  mapLegacyUiTableFilterToView,
+} from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { mergeWidgetAndDashboardFilters } from "@/src/features/widgets/utils";
 import { isTimeSeriesChart } from "@/src/features/widgets/chart-library/utils";
 import {
@@ -27,6 +31,11 @@ import {
   dashboardDateRangeAggregationSettings,
   findClosestDashboardInterval,
 } from "@/src/utils/date-range-utils";
+import {
+  applyTimeBucketLimit,
+  isFixedTimeBucket,
+  type FixedTimeBucket,
+} from "./timeBuckets";
 
 export type MultiQuerySource = MultiQueryTab["queries"][number];
 export type MultiQueryContext = {
@@ -45,13 +54,81 @@ export type PlannedMultiQuery = {
 export type MultiQueryPlan = {
   queries: PlannedMultiQuery[];
   warnings: string[];
+  /** Set when the chart's fixed bucket size is too fine for the range. */
+  coarsenedTimeBuckets?: {
+    requested: FixedTimeBucket;
+    applied: FixedTimeBucket;
+  };
 };
 export type MultiQueryResult = {
   data: Record<string, unknown>[] | undefined;
   isPending: boolean;
   isError: boolean;
   error: string | null;
+  /** True when this slot streams ClickHouse progress instead of a one-shot fetch. */
+  usesBackendProgress?: boolean;
+  progress?: {
+    read_rows: number;
+    total_rows_to_read: number;
+    percent: number;
+  } | null;
 };
+
+const spinnerProgress = { type: "spinner" as const };
+
+export type MultiQueryLoadingProgress =
+  | typeof spinnerProgress
+  | { type: "indeterminate" }
+  | {
+      type: "determinate";
+      fraction: number;
+      read_rows: number;
+      total_rows_to_read: number;
+    };
+
+/**
+ * ClickHouse progress for a chart that is still loading. The fraction is the
+ * mean of each streaming query's monotonic percent. A query that already
+ * finished stays in that mean, and a failed query stays at the percent it
+ * reported (zero when it reported none), so the bar neither rewinds nor
+ * counts a failure as complete. A one-shot fetch keeps the spinner.
+ */
+export function multiQueryLoadingProgress(
+  plan: MultiQueryPlan,
+  results: MultiQueryResult[],
+): MultiQueryLoadingProgress {
+  const slots = plan.queries.map((_, index) => results[index]);
+  if (slots.every((result) => result && !result.isPending))
+    return spinnerProgress;
+  const streaming = slots.filter((result): result is MultiQueryResult =>
+    Boolean(result?.usesBackendProgress),
+  );
+  const pending = streaming.filter((result) => result.isPending);
+  if (pending.length === 0) return spinnerProgress;
+  if (pending.some((result) => !result.progress))
+    return { type: "indeterminate" as const };
+  const read_rows = streaming.reduce(
+    (sum, result) => sum + (result.progress?.read_rows ?? 0),
+    0,
+  );
+  const total_rows_to_read = streaming.reduce(
+    (sum, result) => sum + (result.progress?.total_rows_to_read ?? 0),
+    0,
+  );
+  const fraction =
+    streaming.reduce((sum, result) => {
+      const reported = result.progress?.percent;
+      const percent = reported ?? (result.isError || result.isPending ? 0 : 1);
+      return sum + Math.min(1, Math.max(0, percent));
+    }, 0) / streaming.length;
+  return {
+    type: "determinate",
+    fraction,
+    read_rows,
+    total_rows_to_read,
+  };
+}
+
 export type MultiQueryValue = {
   seriesId: string;
   queryId: string;
@@ -76,10 +153,20 @@ export type MultiQuerySeries = {
 };
 
 export const readableMultiQueryField = (field: string) => {
-  if (field === "providedModelName") return "Model";
-  if (field === "aiGatewayMcpServerName") return "Server";
   const words = field.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
   return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+/** The breakdown field's name: the filter name of the same field, if it has one. */
+export const multiQueryDimensionLabel = (
+  view: MultiQuerySource["view"],
+  field: string,
+) => {
+  if (field === "aiGatewayMcpServerName") return "Server";
+  return (
+    displayNameForViewField(getWidgetQueryView(view), field) ??
+    startCase(field).replace(/\bId\b/g, "ID")
+  );
 };
 export const readableMultiQueryMeasure = (measure: string) =>
   measureLabelOverride(measure) ?? readableMultiQueryField(measure);
@@ -147,6 +234,26 @@ export function buildMultiQueryPlan(
   if (!(context.dateRange.from < context.dateRange.to))
     throw new InvalidRequestError("Choose a valid time range");
   const warnings: string[] = [];
+  const timeSeries = isTimeSeriesChart(config.display.chartType);
+  const { timeBuckets } = config.display;
+  // The v3 endpoint behind Home category measures picks its own buckets. Every
+  // query of the chart follows, so that they share one time axis.
+  const automaticOnly =
+    context.readPath === "v3" &&
+    config.queries.some((source) =>
+      source.metrics.some(({ measure }) => isHomeCategoryMeasure(measure)),
+    );
+  const fixedTimeBucket =
+    timeSeries && !automaticOnly && isFixedTimeBucket(timeBuckets)
+      ? applyTimeBucketLimit(timeBuckets, context.dateRange)
+      : undefined;
+  const granularity: NonNullable<QueryType["timeDimension"]>["granularity"] =
+    fixedTimeBucket ??
+    (timeBuckets === "dashboard"
+      ? (dashboardDateRangeAggregationSettings[
+          findClosestDashboardInterval(context.dateRange) ?? "last7Days"
+        ].dateTrunc ?? "day")
+      : "auto");
   const queries = config.queries
     .filter(
       (source) => !selectedQueryIds || selectedQueryIds.includes(source.id),
@@ -213,13 +320,10 @@ export function buildMultiQueryPlan(
         measure,
         aggregation,
       }));
-      const timeSeries = isTimeSeriesChart(config.display.chartType);
       const needsBucketCount =
         (timeSeries &&
           dimensions.length > 0 &&
-          !metrics.some((metric) =>
-            ["usageByType", "costByType"].includes(metric.measure),
-          )) ||
+          !metrics.some((metric) => isHomeCategoryMeasure(metric.measure))) ||
         metrics.some(
           (metric) =>
             !["count", "sum", "uniq", "histogram"].includes(metric.aggregation),
@@ -241,17 +345,7 @@ export function buildMultiQueryPlan(
           widgetFilters: source.filters,
           dashboardFilters: context.filterState,
         }),
-        timeDimension: timeSeries
-          ? {
-              granularity:
-                config.display.timeBuckets === "dashboard"
-                  ? (dashboardDateRangeAggregationSettings[
-                      findClosestDashboardInterval(context.dateRange) ??
-                        "last7Days"
-                    ].dateTrunc ?? "day")
-                  : "auto",
-            }
-          : null,
+        timeDimension: timeSeries ? { granularity } : null,
         fromTimestamp: context.dateRange.from.toISOString(),
         toTimestamp: context.dateRange.to.toISOString(),
         orderBy:
@@ -297,7 +391,16 @@ export function buildMultiQueryPlan(
         homeScoreFilters,
       };
     });
-  return { queries, warnings };
+  return {
+    queries,
+    warnings,
+    coarsenedTimeBuckets:
+      isFixedTimeBucket(timeBuckets) &&
+      fixedTimeBucket &&
+      fixedTimeBucket !== timeBuckets
+        ? { requested: timeBuckets, applied: fixedTimeBucket }
+        : undefined,
+  };
 }
 
 const finite = (value: unknown): number | null =>

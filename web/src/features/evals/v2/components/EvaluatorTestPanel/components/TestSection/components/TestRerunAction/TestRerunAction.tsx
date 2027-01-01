@@ -4,18 +4,18 @@ import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
 
 export function TestRerunAction({
   projectId,
-  sessionWindow,
+  timeRange,
   isPending,
   onRerun,
 }: {
   projectId: string;
-  sessionWindow: AbsoluteTimeRange;
+  timeRange: AbsoluteTimeRange | null;
   isPending: boolean;
   onRerun: () => void;
 }) {
   const disabledReason = useEvaluatorTestAvailability({
     projectId,
-    sessionWindow,
+    timeRange,
   });
 
   return (

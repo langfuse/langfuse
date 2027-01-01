@@ -93,7 +93,7 @@ up_to_date  ← fallthrough
 | **running**     | Worker: export fails, retries exhausted                                                            | `lastError=msg`, `lastErrorAt=now`, `runStartedAt=null` (+ cooldown-gated "failed" email)                                                 | **error**                                                                                     |
 | **running**     | Worker: retries exhausted on a customer-config/credential failure                                  | `lastError=msg`, `lastErrorAt=now`, `runStartedAt=null`, `enabled=false` (+ one-time "disabled" email, no cooldown)                       | **disabled**                                                                                  |
 | **error**       | User saves (enabled, same mode)                                                                    | `runStartedAt=null`, `nextSyncAt=now`                                                                                                     | stays **error** (`lastError` preserved; scheduler re-enqueues via `nextSyncAt`)               |
-| **error**       | User clicks Run Now                                                                                | Enqueues manual job (no DB write)                                                                                                         | stays **error** until worker clears `lastError` (success or empty-window)                     |
+| **error**       | User clicks Run now                                                                                | Enqueues manual job (no DB write)                                                                                                         | stays **error** until worker clears `lastError` (success or empty-window)                     |
 | **running**     | Stale `runStartedAt` > 2h                                                                          | (no write — derived only)                                                                                                                 | falls through to **queued**, **idle**, or **up_to_date**                                      |
 | **up_to_date**  | Clock passes `nextSyncAt`                                                                          | (no write — derived only)                                                                                                                 | **queued**                                                                                    |
 
@@ -106,9 +106,9 @@ If a worker crashes without clearing `runStartedAt`, the 2h TTL in
 fields indicate (typically **queued**, since the scheduler will re-enqueue on
 the next tick). No explicit cleanup is needed.
 
-## Run Now (manual trigger)
+## Run now (manual trigger)
 
-Run Now only enqueues a BullMQ job with a unique `manual-` jobId. It does not
+Run now only enqueues a BullMQ job with a unique `manual-` jobId. It does not
 write any DB state. The worker then follows the normal running → success/failure
 path. The UI shows the current status (error/up_to_date/queued) until the
 worker picks up the job and sets `runStartedAt`.
@@ -140,7 +140,7 @@ feature components below.
 
 | File                                  | Role                                                                                                                                                   |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `BlobStorageIntegrationContainer.tsx` | State layer: export-source policy context assembly, the four mutations, entity-action buttons (Validate / Run Now / Reset), loading gate, identity key |
+| `BlobStorageIntegrationContainer.tsx` | State layer: export-source policy context assembly, the four mutations, entity-action buttons (Validate / Run now / Reset), loading gate, identity key |
 | `BlobStorageIntegrationForm.tsx`      | Disposable draft layer: `useForm` + schema, fields, Save; no tRPC                                                                                      |
 | `formValues.ts`                       | Pure `buildBlobStorageFormValues()` and the presentational field change types                                                                          |
 | `StorageProviderFields.tsx`           | Provider select + provider-dependent connection fields                                                                                                 |

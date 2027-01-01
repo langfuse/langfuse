@@ -41,11 +41,15 @@ import {
   createEvalSchedulerDeps,
   scheduleEvals,
 } from "../evaluation/scheduleEvals";
-import {
-  isTraceDispatchSampled,
-  resolveTraceDispatchSamplingRate,
-} from "../traceDispatch/traceDispatchSampling";
+import { isDispatchSampled } from "../evaluation/deterministicSampling";
+import { resolveTraceDispatchSamplingRate } from "../eventsDispatch/trace/sampling";
 import { isEventsDispatchEnabled } from "../eventsDispatch/config";
+import { isSessionExperimentProject } from "../eventsDispatch/session/experiment";
+import {
+  isSessionDispatchSampled,
+  resolveSessionDispatchSamplingRate,
+  sessionDispatchActivity,
+} from "../eventsDispatch/session/sampling";
 import type { OtelMediaPresence } from "../otel-media/processOtelMedia";
 import {
   recordExtractedMediaUpload,
@@ -55,6 +59,8 @@ import {
 type EvalRuleResolution = {
   traceDispatchSamplingRate: number;
   sampledTraceIds: string[];
+  sessionDispatchSamplingRate: number;
+  sampledSessionIds: string[];
   evalConfigs: EvalRules;
 };
 
@@ -69,13 +75,22 @@ export async function processRustOtelEvents(params: {
   const samplingRate = isEventsDispatchEnabled()
     ? resolveTraceDispatchSamplingRate(projectId)
     : Promise.resolve(0);
+  const sessionSamplingRate = isEventsDispatchEnabled()
+    ? resolveSessionDispatchSamplingRate(projectId)
+    : Promise.resolve(0);
   const prepared = await batch.process(context);
   const processing = prepared.batch;
   try {
     const [mediaResults, lookups, rules] = await waitForServiceWork([
       uploadRequestedMedia(batch, processing, prepared.mediaRequests, context),
       resolveLookups(prepared.lookupRequests, context),
-      fetchSampledEvalRules(projectId, prepared.traceIds, samplingRate),
+      fetchSampledEvalRules(
+        projectId,
+        prepared.traceIds,
+        prepared.sessionIds,
+        samplingRate,
+        sessionSamplingRate,
+      ),
     ] as const);
     const finalized = await completeOrFinalizeBatch(
       processing,
@@ -94,26 +109,46 @@ export async function processRustOtelEvents(params: {
 function fetchSampledEvalRules(
   projectId: string,
   traceIds: string[],
+  sessionIds: string[],
   traceDispatchSamplingRatePromise: Promise<number>,
+  sessionDispatchSamplingRatePromise: Promise<number>,
 ): Promise<EvalRuleResolution> {
   return traceDispatchSamplingRatePromise.then(
     async (traceDispatchSamplingRate) => {
-      // Select transcript rules using `process`'s trace IDs. Pass selected IDs to
-      // `complete`/`finalize` to measure rows after oversized fields are replaced.
+      // Select transcript rules using `process`'s trace and session IDs. Pass selected
+      // IDs to `complete`/`finalize` to measure rows after oversized fields are replaced.
       const sampledTraceIds = traceIds.filter((traceId) =>
-        isTraceDispatchSampled(traceId, traceDispatchSamplingRate),
+        isDispatchSampled(traceId, traceDispatchSamplingRate),
+      );
+      const sessionDispatchSamplingRate =
+        await sessionDispatchSamplingRatePromise;
+      const sampledSessionIds = sessionIds.filter((sessionId) =>
+        isSessionDispatchSampled(sessionId, sessionDispatchSamplingRate),
       );
       const evalConfigs = await fetchEvalRules(projectId, {
         includeTraceTranscriptRules: sampledTraceIds.length > 0,
+        includeSessionTranscriptRules:
+          sampledSessionIds.length > 0 &&
+          !isSessionExperimentProject(projectId),
       }).catch((error) => {
         traceException(error);
         logger.warn(
           `Failed to fetch eval rules for project ${projectId}`,
           error,
         );
-        return { observationRules: [], traceTranscriptRules: [] };
+        return {
+          observationRules: [],
+          traceTranscriptRules: [],
+          sessionTranscriptRules: [],
+        };
       });
-      return { traceDispatchSamplingRate, sampledTraceIds, evalConfigs };
+      return {
+        traceDispatchSamplingRate,
+        sampledTraceIds,
+        sessionDispatchSamplingRate,
+        sampledSessionIds,
+        evalConfigs,
+      };
     },
   );
 }
@@ -134,21 +169,34 @@ async function completeOrFinalizeBatch(
   processing: RustOtelBatch,
   mediaResults: OtelMediaResolution[],
   lookups: OtelLookupResult[],
-  { evalConfigs, sampledTraceIds }: EvalRuleResolution,
+  {
+    evalConfigs,
+    sampledTraceIds,
+    sessionDispatchSamplingRate,
+    sampledSessionIds,
+  }: EvalRuleResolution,
   projectId: string,
 ): Promise<FinalizedOtelBatch> {
   const overflowLimitBytes =
     env.LANGFUSE_OBSERVATION_FIELD_OVERFLOW_ENABLED === "true"
       ? env.LANGFUSE_OBSERVATION_FIELD_SIZE_LIMIT_BYTES
       : undefined;
-  // With rules, Rust returns these columns of every row for matching.
-  const evaluationFilterColumns =
+  // With rules, Rust returns these columns of every row for matching. Asking for
+  // any column makes Rust hold a full copy of every row, so batches without rules
+  // ask for none.
+  const hasRules =
     evalConfigs.observationRules.length > 0 ||
-    evalConfigs.traceTranscriptRules.length > 0
-      ? observationEvalFilterRecordColumns
-      : undefined;
+    evalConfigs.traceTranscriptRules.length > 0 ||
+    evalConfigs.sessionTranscriptRules.length > 0;
+  const evaluationFilterColumns = hasRules
+    ? observationEvalFilterRecordColumns
+    : undefined;
   const traceActivityIds =
     sampledTraceIds.length > 0 ? sampledTraceIds : undefined;
+  // Also without a sampled session, so that each event returns its session ID and
+  // over-length ones are counted as skipped spans.
+  const sessionActivityIds =
+    sessionDispatchSamplingRate > 0 ? sampledSessionIds : undefined;
   const encodedLookups = encodeOtelLookups(lookups);
   const completion = await processing.complete(
     mediaResults,
@@ -156,6 +204,7 @@ async function completeOrFinalizeBatch(
     overflowLimitBytes,
     evaluationFilterColumns,
     traceActivityIds,
+    sessionActivityIds,
   );
   if (completion.finalized) {
     return completion.finalized;
@@ -170,6 +219,7 @@ async function completeOrFinalizeBatch(
     overflowResults,
     evaluationFilterColumns,
     traceActivityIds,
+    sessionActivityIds,
   );
 }
 
@@ -311,12 +361,16 @@ async function writeRecordsAndScheduleEvals(
   {
     traceDispatchSamplingRate,
     sampledTraceIds,
+    sessionDispatchSamplingRate,
+    sampledSessionIds,
     evalConfigs,
   }: EvalRuleResolution,
   { projectId, fileKey }: OtelProcessingContext,
 ): Promise<void> {
   const needsScheduler =
-    evalConfigs.observationRules.length > 0 || sampledTraceIds.length > 0;
+    evalConfigs.observationRules.length > 0 ||
+    sampledTraceIds.length > 0 ||
+    sampledSessionIds.length > 0;
   const schedulerDeps = needsScheduler
     ? createEvalSchedulerDeps(projectId, evalConfigs)
     : null;
@@ -326,7 +380,7 @@ async function writeRecordsAndScheduleEvals(
   recordIngestionCounts(records);
   await Promise.all(
     records.map(async (record, index) => {
-      const traceActivity = isTraceDispatchSampled(
+      const traceActivity = isDispatchSampled(
         record.traceId,
         traceDispatchSamplingRate,
       )
@@ -335,12 +389,18 @@ async function writeRecordsAndScheduleEvals(
             spanStartTimeISO: record.startTimeIso,
           }
         : undefined;
-      const matchedRuleIds = schedulerDeps
+      const sessionActivity = sessionDispatchActivity({
+        sessionId: record.sessionId,
+        spanStartTimeISO: record.startTimeIso,
+        samplingRate: sessionDispatchSamplingRate,
+      });
+      const scheduled = schedulerDeps
         ? await scheduleEvals({
             parseObservation: () =>
               observationForScheduling(processing, filterRows[index], index),
             environment: record.environment,
             traceActivity,
+            sessionActivity,
             rules: evalConfigs,
             schedulerDeps,
             buildFailureContext: () => ({
@@ -358,14 +418,26 @@ async function writeRecordsAndScheduleEvals(
         );
         if (
           traceActivity &&
-          matchedRuleIds !== undefined &&
+          scheduled?.traceRuleIds !== undefined &&
           schedulerDeps &&
           record.serializedEventBytes !== undefined
         ) {
           schedulerDeps.collectTraceActivity({
             ...traceActivity,
-            ruleIds: matchedRuleIds,
+            ruleIds: scheduled.traceRuleIds,
             serializedEventBytes: record.serializedEventBytes,
+          });
+        }
+        if (
+          sessionActivity &&
+          scheduled?.sessionRuleIds !== undefined &&
+          schedulerDeps
+        ) {
+          schedulerDeps.collectSessionActivity({
+            ...sessionActivity,
+            ruleIds: scheduled.sessionRuleIds,
+            // Native measures every row whose session is in `sessionActivityIds`.
+            serializedEventBytes: record.serializedEventBytes ?? 0,
           });
         }
       } catch (error) {
@@ -381,6 +453,7 @@ async function writeRecordsAndScheduleEvals(
     }),
   );
   await schedulerDeps?.flushTraceActivity();
+  await schedulerDeps?.flushSessionActivity();
 }
 
 async function uploadRequestedMedia(

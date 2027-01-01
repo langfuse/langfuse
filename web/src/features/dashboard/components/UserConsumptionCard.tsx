@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 import { useState } from "react";
 import { type FilterState, getGenerationLikeTypes } from "@langfuse/shared";
 import type { PresetSelectionActions } from "./home-preset-registry";
@@ -14,7 +13,6 @@ import { isChartDataEmpty } from "@/src/features/widgets/chart-library/isChartDa
 import { traceViewQuery } from "@/src/features/dashboard/lib/dashboard-utils";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import { formatDashboardQueryError } from "@/src/features/dashboard/lib/formatDashboardError";
-import { cn } from "@/src/utils/tailwind";
 
 // Cap on bars fetched and rendered; matches TracesBarListCard. The top list
 // scrolls within the tile when they don't all fit.
@@ -23,7 +21,7 @@ const MAX_BARS = 20;
 export const UserConsumptionCard = ({
   actions,
   actionsForSelection,
-  className,
+  fillHeight = false,
   projectId,
   globalFilterState,
   fromTimestamp,
@@ -34,7 +32,7 @@ export const UserConsumptionCard = ({
 }: {
   actions?: DataCardActions;
   actionsForSelection?: PresetSelectionActions;
-  className?: string;
+  fillHeight?: boolean;
   projectId: string;
   globalFilterState: FilterState;
   fromTimestamp: Date;
@@ -190,7 +188,7 @@ export const UserConsumptionCard = ({
   const chartData = item.data;
 
   return (
-    <div className={cn(className, "h-full")}>
+    <div className={fillHeight ? "h-full" : "min-h-full"}>
       <WidgetChartCard
         chartType="HORIZONTAL_BAR"
         actions={actionsForSelection?.({ activeTab: tabs.value }) ?? actions}

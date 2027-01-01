@@ -275,6 +275,20 @@ describe("default OpenAI cache-write prices", () => {
   );
 });
 
+describe("default GPT-6.2 Cyber match pattern", () => {
+  it.each([
+    { modelName: "gpt-6.2-cyber", expected: ["gpt-6.2-cyber"] },
+    { modelName: "gpt-6-2-cyber", expected: [] },
+  ])("matches $modelName to $expected", ({ modelName, expected }) => {
+    const matches = defaultModelPrices.filter(({ matchPattern }) =>
+      // Both catalogue patterns and model names are checked-in test fixtures.
+      // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+      new RegExp(matchPattern.replace(/^\(\?i\)/, ""), "i").test(modelName),
+    );
+    expect(matches.map((model) => model.modelName)).toEqual(expected);
+  });
+});
+
 describe("default Gemini Helium prices", () => {
   // Gemini API reports `serviceTier`; Vertex AI reports `trafficType`.
   it.each([

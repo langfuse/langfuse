@@ -319,6 +319,7 @@ export const TestClickActions = meta.story({
 });
 
 const onDisabledAction = fn();
+const onHostKeyDown = fn();
 
 export const TestDisabledAction = meta.story({
   name: "(Test) Disabled action",
@@ -333,8 +334,17 @@ export const TestDisabledAction = meta.story({
       },
     ],
   },
+  decorators: [
+    (Story) => (
+      // A host that acts on keys, like a selectable row holding the menu.
+      <div role="presentation" onKeyDown={onHostKeyDown}>
+        <Story />
+      </div>
+    ),
+  ],
   play: async ({ canvasElement }) => {
     onDisabledAction.mockClear();
+    onHostKeyDown.mockClear();
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
 
@@ -351,6 +361,11 @@ export const TestDisabledAction = meta.story({
     );
 
     await userEvent.click(body.getByRole("button", { name: "Edit" }));
+    await expect(onDisabledAction).not.toHaveBeenCalled();
+
+    menuItem.focus();
+    await userEvent.keyboard("{Enter}");
+    await expect(onHostKeyDown).not.toHaveBeenCalled();
     await expect(onDisabledAction).not.toHaveBeenCalled();
   },
 });

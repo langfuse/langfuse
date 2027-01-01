@@ -5,7 +5,7 @@ import type { GeneratedFilters } from "@/src/features/search-bar/server/parseFil
 
 // Only `.length` of `filters` matters to the derivation, so a loosely-typed
 // stand-in keeps these cases focused on the outcome shape rather than real
-// `FilterState` entries (already covered by parseFilterCompletion.servertest.ts).
+// `FilterState` entries (already covered by parseFilterCompletion.unit.test.ts).
 function fakeFilters(count: number): GeneratedFilters["filters"] {
   return Array.from(
     { length: count },

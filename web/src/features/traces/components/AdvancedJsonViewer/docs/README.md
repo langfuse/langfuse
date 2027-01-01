@@ -256,7 +256,7 @@ AdvancedJsonViewer/
 
 ### Testing
 
-Tests use `.clienttest.ts` extension and are colocated with utils:
+Tests use `.unit.test.ts` extension and are colocated with utils:
 
 ```bash
 pnpm --filter=web run test-client "AdvancedJsonViewer"
@@ -264,10 +264,10 @@ pnpm --filter=web run test-client "AdvancedJsonViewer"
 
 Key test files:
 
-- `treeStructure.clienttest.ts` - Tree building, passes 1-4
-- `treeNavigation.clienttest.ts` - getNodeByIndex, binary search
-- `treeExpansion.clienttest.ts` - Expand/collapse operations
-- `searchJson.clienttest.ts` - Search algorithm
+- `treeStructure.unit.test.ts` - Tree building, passes 1-4
+- `treeNavigation.unit.test.ts` - getNodeByIndex, binary search
+- `treeExpansion.unit.test.ts` - Expand/collapse operations
+- `searchJson.unit.test.ts` - Search algorithm
 
 ### Debug Mode
 

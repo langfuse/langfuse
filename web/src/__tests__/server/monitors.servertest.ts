@@ -7,8 +7,11 @@ vi.hoisted(() => {
   process.env.LANGFUSE_MIGRATION_V4_WRITE_MODE = "dual";
 });
 
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { monitorsRouter } from "@/src/server/api/routers/monitors";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import { entitlementAccess } from "@langfuse/shared";
 import { prisma, type Role } from "@langfuse/shared/src/db";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
@@ -20,6 +23,8 @@ import {
   MonitorThresholdOperatorSchema,
 } from "@langfuse/shared/monitors";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+
+const testRouter = createTRPCRouter({ monitors: monitorsRouter });
 
 type RoleName = keyof typeof Role;
 
@@ -60,7 +65,7 @@ const prepare = async (overrides?: { projectRole?: RoleName }) => {
   });
 
   const ctx = createInnerTRPCContext({ session, headers: {} });
-  const caller = appRouter.createCaller({ ...ctx, prisma });
+  const caller = testRouter.createCaller({ ...ctx, prisma });
 
   return { project, org, user, session, caller };
 };
@@ -83,7 +88,7 @@ const validMonitorInput = (projectId: string) => ({
 });
 
 const seedMonitors = async (
-  caller: ReturnType<typeof appRouter.createCaller>,
+  caller: ReturnType<typeof testRouter.createCaller>,
   projectId: string,
   count: number,
 ) => {
@@ -740,7 +745,7 @@ describe("monitors trpc", () => {
         environment: { selfHostedInstancePlan: "cloud:hobby" },
       });
       const ctxAB = createInnerTRPCContext({ session: sessionAB, headers: {} });
-      const callerAB = appRouter.createCaller({ ...ctxAB, prisma });
+      const callerAB = testRouter.createCaller({ ...ctxAB, prisma });
 
       await callerA.monitors.create(validMonitorInput(projectA.id));
 

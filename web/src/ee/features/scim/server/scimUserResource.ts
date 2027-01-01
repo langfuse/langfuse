@@ -7,7 +7,7 @@ import {
 } from "@langfuse/shared/memberships";
 import { Prisma, prisma, type User, type Role } from "@langfuse/shared/src/db";
 import { logger, withSerializableRetry } from "@langfuse/shared/src/server";
-import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import { deleteApiKeys } from "@/src/features/apiKeys/server/fns/deleteApiKeys";
 import { withPrisma } from "@/src/features/context/withPrisma";
 import { evictUserAccessCaches } from "@/src/features/rbac/server/evictUserAccessCaches";
 import {
@@ -297,7 +297,10 @@ async function deprovisionOrReject(
         from: membership.role,
       });
       await deleteOrgMembership(tx, { orgId, userId });
-      await deleteApiKeys(withPrisma(ctx, tx), { userId, orgId });
+      await deleteApiKeys({
+        ctx: withPrisma(ctx, tx),
+        input: { userId, orgId },
+      });
       await deleteSessionViewsWithoutProjectAccess(tx, { userId, orgId });
       return { result: "deleted" as const, membership };
     });

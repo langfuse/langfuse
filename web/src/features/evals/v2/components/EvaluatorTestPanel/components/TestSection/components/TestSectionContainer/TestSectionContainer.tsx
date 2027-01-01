@@ -24,13 +24,13 @@ const RESULT_TITLES: Record<
 
 export function TestSectionContainer({
   projectId,
-  sessionWindow,
+  timeRange,
   testResult,
   testPending,
   onRunTest,
 }: {
   projectId: string;
-  sessionWindow: AbsoluteTimeRange;
+  timeRange: AbsoluteTimeRange | null;
   testResult: unknown;
   testPending: boolean;
   onRunTest: () => void;
@@ -57,7 +57,7 @@ export function TestSectionContainer({
         testResult === null && !testPending ? (
           <TestRunCard
             projectId={projectId}
-            sessionWindow={sessionWindow}
+            timeRange={timeRange}
             onRunTest={onRunTest}
           />
         ) : (
@@ -84,7 +84,7 @@ export function TestSectionContainer({
             rerunAction={
               <TestRerunAction
                 projectId={projectId}
-                sessionWindow={sessionWindow}
+                timeRange={timeRange}
                 isPending={testPending}
                 onRerun={onRunTest}
               />

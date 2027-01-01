@@ -36,11 +36,11 @@ const SESSION_TEST_UNAVAILABLE_MESSAGES: Record<
 
 export function useEvaluatorTestAvailability({
   projectId,
-  sessionWindow,
+  timeRange,
 }: {
   projectId: string;
-  /** The session sample's window, so a session test runs on the session the panel shows. */
-  sessionWindow: AbsoluteTimeRange;
+  /** The sample time range, so a session test runs on the session the panel shows. */
+  timeRange: AbsoluteTimeRange | null;
 }) {
   const sampleObject = useEvaluatorSetupSample(projectId);
   const isTraceTarget = useEvaluatorSetupStore(
@@ -52,7 +52,7 @@ export function useEvaluatorTestAvailability({
   const traceSample = useEvaluatorTraceSample(projectId);
   const sessionSample = useEvaluatorSessionSample({
     projectId,
-    sessionWindow,
+    timeRange,
   });
   const selectedObservation = useEvaluatorSetupStore(
     (state) => state.selectedObservation,

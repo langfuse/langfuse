@@ -53,12 +53,17 @@ export default async function handler(
   const returnTab = parsedBody.data.tab ?? GATEWAY_MCP_DETAIL_TABS.connect;
 
   const session = await getServerAuthSession({ req, res });
-  if (!session?.user) {
+  if (!session?.user || !session.principal) {
     res.status(401).json({ error: "Authentication required" });
     return;
   }
 
-  const orgSession = { ...session, user: session.user, orgId };
+  const orgSession = {
+    ...session,
+    user: session.user,
+    principal: session.principal,
+    orgId,
+  };
 
   try {
     requireGatewayInvoke({ session: orgSession, orgId });

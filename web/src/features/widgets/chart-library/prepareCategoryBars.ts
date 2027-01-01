@@ -12,6 +12,11 @@ import { seriesFillColor } from "@/src/features/widgets/chart-library/seriesColo
  */
 export const CATEGORY_COLOR_LIMIT = 8;
 
+/** True while each category can have a palette colour that still names it. */
+export function categoriesFitPalette(count: number) {
+  return count > 0 && count <= CATEGORY_COLOR_LIMIT;
+}
+
 type CategoryBarRow = DataPoint & { fill?: string };
 
 export type CategoryBars = {
@@ -46,7 +51,7 @@ export function prepareCategoryBars(data: DataPoint[]): CategoryBars {
   }
 
   const total = order.size;
-  if (total === 0 || total > CATEGORY_COLOR_LIMIT) {
+  if (!categoriesFitPalette(total)) {
     return { rows: data, legend: [], total };
   }
 

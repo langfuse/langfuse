@@ -29,7 +29,7 @@ Run every line that applies against the finished illustration; each is pass or f
 - [ ] **both** No new filters, images or fonts; the shared shadow blur is the only filter.
 - [ ] **both** Playback goes through `usePlayback` (one observer, disconnected after the entrance).
 - [ ] **drawing** The server render is the finished frame, sized by its `viewBox`, so nothing shifts on hydration.
-- [ ] **scene** Its defaults fill `SCENE_FRAMES.<name>`, so the placeholder shown while its code loads has the same size (`scenes.clienttest.ts`).
+- [ ] **scene** Its defaults fill `SCENE_FRAMES.<name>`, so the placeholder shown while its code loads has the same size (`scenes.unit.test.ts`).
 
 ## Responsiveness
 

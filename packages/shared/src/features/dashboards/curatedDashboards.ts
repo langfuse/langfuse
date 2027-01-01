@@ -10,7 +10,7 @@ import { type MultiQueryConfig } from "./multiQuery";
 import { type DashboardDefinition } from "./index";
 
 export const langfuseDashboardCatalog = catalog;
-const publishedAt = "2026-12-14T12:00:00.000Z";
+const publishedAt = "2026-12-21T12:00:00.000Z";
 type Chart = MultiQueryConfig;
 type Source = Chart["queries"][number];
 
@@ -74,11 +74,18 @@ type Section = {
   charts: {
     key: string;
     definition: EditableWidgetDefinition;
+    /** Column span; a row's charts share the 12 columns evenly when omitted. */
     width?: number;
+    /** Row span for the whole row. */
+    height?: number;
   }[];
 };
 const widgetsById = new Map<string, EditableWidgetDefinition>();
 const layouts = new Map<string, DashboardDefinition>();
+
+const isNumberChart = (definition: EditableWidgetDefinition) =>
+  definition.kind === "multiQuery" &&
+  definition.config.display.chartType === "NUMBER";
 
 function publishSections(
   dashboardId: string,
@@ -116,20 +123,38 @@ function publishSections(
       2,
     );
     y += 2;
-    for (let index = 0; index < section.charts.length; index += 2) {
-      const row = section.charts.slice(index, index + 2);
-      const isNumber = row.every(
-        ({ definition }) =>
-          definition.kind === "multiQuery" &&
-          definition.config.display.chartType === "NUMBER",
-      );
-      const height = isNumber ? 3 : 6;
+    const { charts } = section;
+    let index = 0;
+    while (index < charts.length) {
+      let numbers = 0;
+      while (
+        numbers < 4 &&
+        index + numbers < charts.length &&
+        isNumberChart(charts[index + numbers]!.definition)
+      ) {
+        numbers += 1;
+      }
+      const remaining = charts.length - index;
+      // Up to four number tiles share a row; charts pair up, and a trailing
+      // odd chart joins or spans the last row so no row ends with a gap.
+      let count = 2;
+      if (numbers >= 2) count = numbers;
+      else if (remaining === 3 || remaining === 1) count = remaining;
+      const row = charts.slice(index, index + count);
+      const height =
+        row.find((item) => item.height)?.height ??
+        (row.every(({ definition }) => isNumberChart(definition)) ? 3 : 4);
       let x = 0;
-      for (const { key: widgetKey, definition, width = 6 } of row) {
+      for (const {
+        key: widgetKey,
+        definition,
+        width = 12 / row.length,
+      } of row) {
         add(widgetKey, definition, x, width, height);
         x += width;
       }
       y += height;
+      index += row.length;
     }
   }
   layouts.set(layoutKey, {
@@ -150,29 +175,30 @@ function homeSections(v4: boolean): Section[] {
   return [
     {
       title: "Traffic",
-      content:
-        "Understand how much your application is used and where requests originate. Counts use the selected time range; distinct traces are counted across that whole range.",
+      content: "How much your application is used.",
       charts: [
         item(
           "observations",
-          chart(
-            "Observations",
-            "All observation records in the selected period.",
-            query("count", "count"),
-            "NUMBER",
-          ),
+          chart("Observations", "", query("count", "count"), "NUMBER"),
         ),
-        item(
-          "traces",
-          chart(
-            "Traces",
-            v4
-              ? "Distinct trace IDs among observations in the selected period."
-              : "Trace records in the selected period.",
-            traces(),
-            "NUMBER",
-          ),
-        ),
+        item("traces", chart("Traces", "", traces(), "NUMBER")),
+        ...(v4
+          ? [
+              item(
+                "users",
+                chart("Users", "", query("uniqueUserIds", "uniq"), "NUMBER"),
+              ),
+              item(
+                "sessions",
+                chart(
+                  "Sessions",
+                  "",
+                  query("uniqueSessionIds", "uniq"),
+                  "NUMBER",
+                ),
+              ),
+            ]
+          : []),
         item(
           "traffic",
           chart(
@@ -202,8 +228,7 @@ function homeSections(v4: boolean): Section[] {
     },
     {
       title: "Cost and usage",
-      content:
-        "Compare models and token categories using the same dashboard filters. Each chart is independent: cost is measured in USD and usage in tokens. Click a legend item to hide or show it.",
+      content: "Cost in USD and usage in tokens.",
       charts: [
         item(
           "model-cost",
@@ -280,8 +305,7 @@ function homeSections(v4: boolean): Section[] {
     },
     {
       title: "Latency",
-      content:
-        "Compare generation duration by model at different percentiles. p50 describes the median; higher percentiles reveal slower requests. These are independent charts, so all comparisons stay visible.",
+      content: "Generation duration by model, p50 to p99.",
       charts: [
         ...(["p50", "p75", "p90", "p95", "p99"] as const).map((p) =>
           item(
@@ -309,8 +333,7 @@ function homeSections(v4: boolean): Section[] {
     },
     {
       title: "Scores",
-      content:
-        "Scores use their own timestamps and include all matching attachment targets. Numeric and categorical scores are shown separately. Grouping by score name and source keeps different evaluators distinguishable; edit a copy to select a specific target or score definition.",
+      content: "Scores use their own timestamps.",
       charts: [
         item(
           "numeric-scores",
@@ -392,18 +415,61 @@ function homeSections(v4: boolean): Section[] {
 publishSections(LANGFUSE_HOME_DASHBOARD_ID, "home-v3", homeSections(false));
 publishSections(LANGFUSE_HOME_DASHBOARD_ID, "home-v4", homeSections(true));
 
+// Charts the Home page shows beside its dashboard's own; no layout places them.
+for (const key of ["home-v3", "home-v4"]) {
+  widgetsById.set(
+    `langfuse-chart-${key}-model-cost-share`,
+    chart(
+      "Cost by model",
+      "",
+      {
+        ...query("totalCost", "sum", ["providedModelName"], generationFilters),
+        orderBy: [{ field: "sum_totalCost", direction: "desc" }],
+      },
+      "PIE",
+    ),
+  );
+  widgetsById.set(
+    `langfuse-chart-${key}-observation-types`,
+    chart(
+      "Observations by type",
+      "",
+      {
+        ...query("count", "count", ["type"]),
+        orderBy: [{ field: "count_count", direction: "desc" }],
+      },
+      "PIE",
+    ),
+  );
+  const isV4 = key === "home-v4";
+  widgetsById.set(
+    `langfuse-chart-${key}-trace-cost`,
+    chart(
+      "Top trace names by cost",
+      "The top 20 trace names by generation cost.",
+      {
+        ...(isV4
+          ? query("totalCost", "sum", ["traceName"], generationFilters)
+          : query("totalCost", "sum", ["name"], [], "traces")),
+        orderBy: [{ field: "sum_totalCost", direction: "desc" }],
+      },
+      "HORIZONTAL_BAR",
+    ),
+  );
+}
+
 const usageBillableUnitsSection: Section = {
   key: "billable-units",
   title: "Billable units",
   content:
-    "Counts from the append-only billing ledger by ingestion time across traces, observations, all score types, and topic facet summaries. The ledger is not backfilled — earlier periods appear in Activity below. Only the dashboard environment filter applies.",
+    "Counted by ingestion time. Not backfilled: earlier periods are in Activity below. Only the environment filter applies.",
   charts: [
     {
       key: "billable-units-total",
       width: 4,
       definition: chart(
         "Total billable units",
-        "Distinct billable units ingested across traces, observations, scores, and topic facet summaries.",
+        "Traces, observations, scores and topic facet summaries.",
         query("count", "count", [], [], "billable-units"),
         "NUMBER",
       ),
@@ -413,7 +479,7 @@ const usageBillableUnitsSection: Section = {
       width: 8,
       definition: chart(
         "Billable units by type",
-        "Distinct billable units over time, grouped by unit type.",
+        "",
         query("count", "count", ["unitType"], [], "billable-units"),
         "BAR_TIME_SERIES",
       ),
@@ -421,36 +487,73 @@ const usageBillableUnitsSection: Section = {
   ],
 };
 
+/** Rows that read better uneven, by chart title. */
+const spans: Record<string, { width: number; height?: number }> = {
+  "Cost by Model Name": { width: 7 },
+  "Cost by Environment": { width: 5 },
+  "Total Tool Calls": { width: 4 },
+  "Top 20 Called Tools": { width: 8 },
+  "Observations by Type": { width: 4, height: 5 },
+  "Total Tool Calls (over time)": { width: 8, height: 5 },
+};
+
 for (const dashboard of catalog.dashboards) {
   const sections: Section[] = [];
   const placements = [...dashboard.definition.widgets].sort(
     (a, b) => a.y - b.y || a.x - b.x,
   );
-  const titles = [
+  const headings = [
     {
       match: "Latency",
-      titles: ["Application latency", "Model responsiveness"],
+      headings: [
+        {
+          title: "Application latency",
+          content: "Latency by use case, level, user and prompt.",
+        },
+        {
+          title: "Model responsiveness",
+          content: "Time to first token, latency and output speed by model.",
+        },
+      ],
     },
     {
       match: "Usage",
-      titles: ["Activity", "Activity over time", "Environments"],
+      headings: [
+        { title: "Activity", content: "Totals for the selected time range." },
+        { title: "Activity over time", content: "The same counts over time." },
+        {
+          title: "Environments",
+          content: "Traces and observations by environment.",
+        },
+      ],
     },
     {
       match: "Cost",
-      titles: ["Spend", "Cost distribution", "Volume and models"],
+      headings: [
+        {
+          title: "Spend",
+          content: "Volume and cost by model and environment.",
+        },
+        {
+          title: "Cost distribution",
+          content: "Cost over time, by user and by use case.",
+        },
+        {
+          title: "Volume and models",
+          content: "95th percentile cost per trace and observation.",
+        },
+      ],
     },
-  ].find(({ match }) => dashboard.name.includes(match))?.titles ?? [
-    "Agent activity",
-    "Tool reliability",
+  ].find(({ match }) => dashboard.name.includes(match))?.headings ?? [
+    { title: "Agent activity", content: "Tool calls and observation types." },
+    { title: "Tool reliability", content: "Latency and errors per tool." },
   ];
-  const groupSize = Math.ceil(placements.length / titles.length);
+  const groupSize = Math.ceil(placements.length / headings.length);
   for (let offset = 0; offset < placements.length; offset += groupSize) {
     const sectionIndex = Math.floor(offset / groupSize);
     sections.push({
       key: String(sectionIndex),
-      title: titles[sectionIndex]!,
-      content:
-        "Each chart uses the dashboard time range and filters. Duplicate a chart or clone this dashboard to tailor its series and formulas to your application.",
+      ...headings[sectionIndex]!,
       charts: placements.slice(offset, offset + groupSize).map((placement) => {
         const widget = catalog.widgets.find(
           (candidate) => candidate.id === placement.widgetId,
@@ -461,9 +564,29 @@ for (const dashboard of catalog.dashboards) {
         });
         if (definition.kind !== "multiQuery")
           throw new Error("Curated charts must have a single visualization");
-        return { key: widget.id, definition };
+        return {
+          key: widget.id,
+          definition,
+          ...spans[definition.config.title],
+        };
       }),
     });
+  }
+  if (dashboard.name.includes("Cost")) {
+    // Two more totals complete the row of number tiles.
+    const charts = sections[0]!.charts;
+    charts.splice(
+      charts.findLastIndex(({ definition }) => isNumberChart(definition)) + 1,
+      0,
+      {
+        key: "total-cost",
+        definition: chart("Total cost", "", query("totalCost"), "NUMBER"),
+      },
+      {
+        key: "total-tokens",
+        definition: chart("Total tokens", "", query("totalTokens"), "NUMBER"),
+      },
+    );
   }
   publishSections(dashboard.id, dashboard.id, sections);
   if (dashboard.name.includes("Usage")) {

@@ -1,8 +1,10 @@
+use std::time::Duration;
+
 use axum::http::{HeaderName, HeaderValue};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 
-use crate::mcp::policy::McpToolPolicySet;
+use crate::{guardrails::Guardrail, mcp::policy::McpToolPolicySet};
 
 use super::{
     ResolutionError,
@@ -282,18 +284,23 @@ struct WireMcpResolutionResponse {
     version: u8,
     server: McpServerTarget,
     tool_policies: McpToolPolicySet,
+    #[serde(default)]
+    guardrails: Vec<Guardrail>,
     attribution: GatewayAttribution,
     #[serde(deserialize_with = "string_enum")]
     ingestion_mode: IngestionMode,
     ingestion: Option<IngestionGrant>,
+    login_provider_wait_ms: Option<u64>,
 }
 
 pub(crate) struct McpResolvedContext {
     server: McpServerTarget,
     tool_policy: McpToolPolicySet,
+    guardrails: Vec<Guardrail>,
     attribution: GatewayAttribution,
     ingestion_mode: IngestionMode,
     ingestion: Option<IngestionGrant>,
+    login_provider_wait: Option<Duration>,
 }
 
 impl McpResolvedContext {
@@ -305,12 +312,22 @@ impl McpResolvedContext {
         &self.tool_policy
     }
 
+    pub(crate) fn guardrails(&self) -> &[Guardrail] {
+        &self.guardrails
+    }
+
     pub(crate) fn attribution(&self) -> &GatewayAttribution {
         &self.attribution
     }
 
     pub(crate) fn ingestion_mode(&self) -> IngestionMode {
         self.ingestion_mode
+    }
+
+    /// How long Web waited on the customer's login provider for an OAuth token during
+    /// this lookup. Absent if it did not call one.
+    pub(crate) fn login_provider_wait(&self) -> Option<Duration> {
+        self.login_provider_wait
     }
 
     pub(crate) fn delivery_target(&self) -> Option<(&ProjectId, &IngestionGrant)> {
@@ -360,6 +377,7 @@ pub(super) fn decode_mcp(bytes: &[u8], now: u64) -> Result<McpResolvedContext, R
         serde_json::from_slice(bytes).map_err(|_| ResolutionError::InvalidResponse)?;
     if wire.version != 1
         || !valid_server_target(&wire.server)
+        || !wire.guardrails.iter().all(Guardrail::is_valid_from_resolve)
         || !wire.attribution.has_valid_identifiers()
         || !valid_ingestion_for_tenant(
             wire.ingestion.as_ref(),
@@ -374,9 +392,11 @@ pub(super) fn decode_mcp(bytes: &[u8], now: u64) -> Result<McpResolvedContext, R
     Ok(McpResolvedContext {
         server: wire.server,
         tool_policy: wire.tool_policies,
+        guardrails: wire.guardrails,
         attribution: wire.attribution,
         ingestion_mode: wire.ingestion_mode,
         ingestion: wire.ingestion,
+        login_provider_wait: wire.login_provider_wait_ms.map(Duration::from_millis),
     })
 }
 

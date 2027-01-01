@@ -47,6 +47,8 @@ export const viewDeclaration = z.object({
         .optional(),
       highCardinality: z.boolean().optional(),
       uiHidden: z.boolean().optional(),
+      // A missing value is stored as '' as well as NULL. Filters treat both as missing.
+      emptyEqualsNull: z.boolean().optional(),
       // Expands dimension.sql independently with arrayJoin(), producing one row
       // per array element. Duplicate elements duplicate the source row; use
       // arrayDistinct(...) in sql when the intended grain is entity + distinct value.

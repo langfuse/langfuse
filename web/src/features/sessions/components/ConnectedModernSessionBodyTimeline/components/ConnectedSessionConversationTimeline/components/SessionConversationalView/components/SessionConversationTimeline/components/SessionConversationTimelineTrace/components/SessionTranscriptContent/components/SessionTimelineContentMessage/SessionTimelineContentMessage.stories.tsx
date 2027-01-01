@@ -5,7 +5,6 @@ import { SessionTimelineContentMessage } from "@/src/features/sessions/component
 
 const meta = preview.meta({
   component: SessionTimelineContentMessage,
-  args: { senderName: undefined },
   parameters: { layout: "padded", a11y: { test: "error" } },
 });
 
@@ -111,6 +110,7 @@ export const ReasoningActions = meta.story({
       await pointer.hover(header);
       await pointer.click(actions[index]!);
     }
+    if (args.variant === "loading") return;
     await expect(args.onOpenObservation).toHaveBeenCalledTimes(4);
     await expect(
       canvas.queryByRole("button", { name: "Expand Encrypted reasoning" }),

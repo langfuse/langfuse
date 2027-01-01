@@ -10,6 +10,7 @@ import {
 } from "@langfuse/icons";
 import { PromptLabelSchema, SKILL_LATEST_LABEL } from "@langfuse/shared";
 import { toPromptLabelListItems } from "@/src/features/prompts/utils";
+import { commitsImeComposition } from "@/src/utils/commitsImeComposition.pure";
 import { LabelList } from "@/src/components/design-system/LabelList/LabelList";
 import { Badge, BadgeShell } from "@/src/components/design-system/Badge/Badge";
 import { FormError } from "@/src/components/design-system/FormError/FormError";
@@ -412,6 +413,7 @@ export function SkillTagsSelect({
               disabled={isBusy}
               onChange={(event) => handleSearchChange(event.target.value)}
               onKeyDown={(event) => {
+                if (commitsImeComposition(event.nativeEvent)) return;
                 if (event.key === "Enter" && canCreate) {
                   event.preventDefault();
                   createTag();

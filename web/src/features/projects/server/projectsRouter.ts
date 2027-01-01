@@ -192,7 +192,7 @@ export const projectsRouter = createTRPCRouter({
         organizationId: ctx.session.orgId,
         projectId: input.projectId,
         actor: { session: ctx.session },
-        context: ctx.session,
+        context: ctx,
         canManageGateway: hasOrganizationAccess({
           session: ctx.session,
           organizationId: ctx.session.orgId,
@@ -201,6 +201,24 @@ export const projectsRouter = createTRPCRouter({
       });
 
       return true;
+    }),
+
+  transferProtection: protectedProjectProcedure
+    .input(z.object({ projectId: z.string() }))
+    .query(async ({ input, ctx }) => {
+      throwIfNoOrganizationAccess({
+        session: ctx.session,
+        organizationId: ctx.session.orgId,
+        scope: "projects:transfer_org",
+      });
+      return {
+        isGatewayIngestionProject: await new GatewayConfigService(
+          ctx.prisma,
+        ).isDefaultIngestionProject({
+          organizationId: ctx.session.orgId,
+          projectId: input.projectId,
+        }),
+      };
     }),
 
   transfer: protectedProjectProcedure

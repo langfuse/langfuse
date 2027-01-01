@@ -302,7 +302,6 @@ export function AsyncAutocompleteInput<V extends string = string>({
                 <Tag
                   text={emptyTag.label}
                   icon={emptyTag.icon}
-                  corners="nested"
                   remove={
                     emptyTag.onRemove
                       ? { onRemove: emptyTag.onRemove }

@@ -618,3 +618,53 @@ export const Table = meta.story({
     );
   },
 });
+
+const editNarrowWidget = fn();
+
+export const NarrowWithActions = meta.story({
+  name: "(Test) Narrow with actions",
+  args: {
+    title: "Observations by environment",
+    actions: {
+      menu: [
+        {
+          type: "item",
+          id: "edit",
+          title: "Edit widget",
+          onClick: editNarrowWidget,
+        },
+      ],
+    },
+  },
+  render: (args) => (
+    <div className="h-96 w-64">
+      <DataCard {...args} />
+    </div>
+  ),
+  play: async ({ canvas, canvasElement }) => {
+    const heading = canvas.getByRole("heading", {
+      name: "Observations by environment",
+    });
+    await expect(heading).toBeVisible();
+    await expect(heading.scrollWidth).toBeLessThanOrEqual(heading.clientWidth);
+
+    const menuButton = canvas.getByRole("button", { name: "Card actions" });
+    const menu = menuButton.getBoundingClientRect();
+    const page = canvasElement.ownerDocument;
+    await expect(
+      menuButton.contains(
+        page.elementFromPoint(
+          menu.left + menu.width / 2,
+          menu.top + menu.height / 2,
+        ),
+      ),
+    ).toBe(false);
+
+    menuButton.focus();
+    await userEvent.click(menuButton);
+    await userEvent.click(
+      await within(page.body).findByRole("menuitem", { name: "Edit widget" }),
+    );
+    await expect(editNarrowWidget).toHaveBeenCalledOnce();
+  },
+});

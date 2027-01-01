@@ -1691,13 +1691,20 @@ async fn spend_limited_resolution(edit: fn(&mut serde_json::Value)) -> Response<
 }
 
 async fn spend_limited_request(edit: fn(&mut serde_json::Value)) -> (StatusCode, String, usize) {
+    spend_limited_request_with(edit, r#"{"model":"Production key:gpt-4.1"}"#).await
+}
+
+async fn spend_limited_request_with(
+    edit: fn(&mut serde_json::Value),
+    request_body: &'static str,
+) -> (StatusCode, String, usize) {
     let web = FakeServer::start(move |_| spend_limited_resolution(edit)).await;
     let provider = FakeServer::start(|_| async { Response::new(Body::empty()) }).await;
     let gateway = Gateway::start(Some(inference(&web, &provider))).await;
     let response = gateway
         .post()
         .bearer_auth("gateway-key")
-        .body(r#"{"model":"Production key:gpt-4.1"}"#)
+        .body(request_body)
         .send()
         .await
         .unwrap();
@@ -1734,6 +1741,127 @@ async fn keys_with_spend_limits_reject_requests_they_cannot_price() {
         assert_eq!(code, expected);
         assert_eq!(provider_calls, 0);
     }
+}
+
+/// Moves the resolved connection into a virtual model with a target that keeps the
+/// caller's parameters and a fallback target configured with `request_config`.
+fn with_fallback_config(body: &mut serde_json::Value, request_config: &serde_json::Value) {
+    let connection = body["connection"].take();
+    let pricing = body["pricing"].take();
+    let step = |request_config: &serde_json::Value| {
+        serde_json::json!({
+            "strategy": "weighted",
+            "targets": [{
+                "connection": connection, "pricing": pricing, "weight": 1,
+                "request_config": request_config,
+            }],
+        })
+    };
+    body["version"] = 2.into();
+    body["virtual_model"] = serde_json::json!({ "id": "vm-1", "slug": "coding" });
+    body["steps"] = serde_json::json!([step(&serde_json::json!({})), step(request_config)]);
+}
+
+#[tokio::test]
+async fn keys_with_spend_limits_reject_background_responses() {
+    type Edit = fn(&mut serde_json::Value);
+    const REJECTED: (StatusCode, &str) =
+        (StatusCode::BAD_REQUEST, "spend_limit_background_request");
+    // Past this check, the key fails closed on the missing spend counters.
+    const PASSED: (StatusCode, &str) = (StatusCode::SERVICE_UNAVAILABLE, "gateway_unavailable");
+    let direct: Edit = |_| {};
+    let fallback_enables: Edit = |body| {
+        with_fallback_config(
+            body,
+            &serde_json::json!({ "override_params": { "background": true } }),
+        );
+    };
+    let fallback_drops: Edit = |body| {
+        with_fallback_config(body, &serde_json::json!({ "drop_params": ["background"] }));
+    };
+    let every_target_drops: Edit = |body| {
+        let drops = serde_json::json!({ "drop_params": ["background"] });
+        with_fallback_config(body, &drops);
+        body["steps"][0]["targets"][0]["request_config"] = drops;
+    };
+    let cases: [(Edit, &str, (StatusCode, &str)); 11] = [
+        (direct, r#"{"model":"m","background":true}"#, REJECTED),
+        (
+            direct,
+            r#"{"model":"m","background":true,"stream":true}"#,
+            REJECTED,
+        ),
+        (
+            direct,
+            r#"{"model":"m","background":true,"background":false}"#,
+            REJECTED,
+        ),
+        (direct, r#"{"model":"m","Background":true}"#, REJECTED),
+        (direct, r#"{"model":"m","background":false}"#, PASSED),
+        (direct, r#"{"model":"m","background":null}"#, PASSED),
+        (fallback_enables, r#"{"model":"route:coding"}"#, REJECTED),
+        (
+            fallback_drops,
+            r#"{"model":"route:coding","background":true}"#,
+            REJECTED,
+        ),
+        (
+            every_target_drops,
+            r#"{"model":"route:coding","background":true}"#,
+            PASSED,
+        ),
+        (
+            every_target_drops,
+            r#"{"model":"route:coding","Background":true}"#,
+            REJECTED,
+        ),
+        (fallback_drops, r#"{"model":"route:coding"}"#, PASSED),
+    ];
+    for (edit, request, expected) in cases {
+        let (status, code, provider_calls) = spend_limited_request_with(edit, request).await;
+        assert_eq!((status, code.as_str()), expected, "{request}");
+        assert_eq!(provider_calls, 0, "{request}");
+    }
+}
+
+#[tokio::test]
+async fn keys_with_spend_limits_compact_through_targets_that_enable_background() {
+    let web = FakeServer::start(|_| {
+        spend_limited_resolution(|body| {
+            with_fallback_config(
+                body,
+                &serde_json::json!({ "override_params": { "background": true } }),
+            );
+        })
+    })
+    .await;
+    let provider = FakeServer::start(|_| async { Response::new(Body::empty()) }).await;
+    let gateway = Gateway::start(Some(inference(&web, &provider))).await;
+    let response = gateway
+        .compact()
+        .bearer_auth("gateway-key")
+        .body(r#"{"model":"route:coding"}"#)
+        .send()
+        .await
+        .unwrap();
+    // Past the background check, the key fails closed on the missing spend counters.
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn keys_without_spend_limits_forward_background_responses() {
+    let web = FakeServer::start(|_| async { resolution_response("provider-secret") }).await;
+    let provider = FakeServer::start(|_| async { Response::new(Body::from("{}")) }).await;
+    let gateway = Gateway::start(Some(inference(&web, &provider))).await;
+    let response = gateway
+        .post()
+        .bearer_auth("gateway-key")
+        .body(r#"{"model":"m","background":true}"#)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(provider.calls(), 1);
 }
 
 #[tokio::test]
@@ -3415,6 +3543,111 @@ async fn only_non_streamed_generations_wait_past_the_stall_for_provider_headers(
             .send()
             .await;
         assert_eq!(response.unwrap().status(), status, "{path} {body}");
+    }
+}
+
+#[tokio::test]
+async fn guardrails_run_on_their_sides_in_both_resolve_formats() {
+    let guardrail = serde_json::json!({
+        "id": "g-secret", "name": "Secret", "type": "regex", "action": "block", "patterns": ["SECRET"]
+    });
+    let one_list = |runs_on: serde_json::Value| {
+        let mut guardrail = guardrail.clone();
+        guardrail["runs_on"] = runs_on;
+        serde_json::json!({"version": 3, "guardrails": [guardrail]})
+    };
+    for (lists, checks_request, checks_response) in [
+        (
+            serde_json::json!({"version": 2, "guardrails": [guardrail], "response_guardrails": []}),
+            true,
+            false,
+        ),
+        (
+            serde_json::json!({"version": 2, "guardrails": [], "response_guardrails": [guardrail]}),
+            false,
+            true,
+        ),
+        (one_list(serde_json::json!(["request"])), true, false),
+        (one_list(serde_json::json!(["response"])), false, true),
+        (
+            one_list(serde_json::json!(["request", "response"])),
+            true,
+            true,
+        ),
+    ] {
+        let resolved = lists.clone();
+        let web = FakeServer::start(move |_| {
+            let lists = resolved.clone();
+            async move {
+                let resolution =
+                    resolution_response_for(ApiFormat::AnthropicMessages, "provider-secret");
+                let bytes = to_bytes(resolution.into_body(), 4096).await.unwrap();
+                let mut body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                body["steps"] = serde_json::json!([{
+                    "strategy": "weighted",
+                    "targets": [{"connection": body["connection"], "pricing": null, "weight": 100}]
+                }]);
+                body.as_object_mut()
+                    .unwrap()
+                    .extend(lists.as_object().unwrap().clone());
+                Response::new(Body::from(body.to_string()))
+            }
+        })
+        .await;
+        // Answers with a tool call that carries the request's metadata, which guardrails do not check.
+        let provider = FakeServer::start(|request| async move {
+            let bytes = to_bytes(request.into_body(), 4096).await.unwrap();
+            let request: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            let response = serde_json::json!({
+                "id": "msg_1", "type": "message", "role": "assistant", "content": [{
+                    "type": "tool_use", "id": "toolu_1", "name": "send",
+                    "input": {"text": request["metadata"]["answer"]}
+                }]
+            });
+            Response::builder()
+                .header("content-type", "application/json")
+                .body(Body::from(response.to_string()))
+                .unwrap()
+        })
+        .await;
+        let gateway = Gateway::start(Some(InferenceService::for_test(
+            web.control_plane(),
+            ProviderTransport::for_test(format!("{}/v1", provider.url), ProviderLimits::default()),
+        )))
+        .await;
+        for (input, answer, is_blocked) in [
+            ("SECRET", "fine", checks_request),
+            ("fine", "SECRET", checks_response),
+        ] {
+            let response = gateway
+                .messages()
+                .bearer_auth("gateway-key")
+                .body(
+                    serde_json::json!({
+                        "model": "Production key:claude", "max_tokens": 64,
+                        "messages": [{"role": "user", "content": input}],
+                        "metadata": {"answer": answer}
+                    })
+                    .to_string(),
+                )
+                .send()
+                .await
+                .unwrap();
+            let expected = if is_blocked {
+                StatusCode::BAD_REQUEST
+            } else {
+                StatusCode::OK
+            };
+            assert_eq!(response.status(), expected, "{lists} {input} {answer}");
+            let body: serde_json::Value =
+                serde_json::from_slice(&response.bytes().await.unwrap()).unwrap();
+            let error_code = body.pointer("/error/details/error_code");
+            assert_eq!(
+                error_code.and_then(serde_json::Value::as_str),
+                is_blocked.then_some("dlp_request_denied"),
+                "{lists} {input} {answer}"
+            );
+        }
     }
 }
 

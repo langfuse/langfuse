@@ -128,14 +128,24 @@ Model Availability" in `automated-audit.md` for the removal criteria.
   Re-read the footnote whenever a Claude model is added or changed.
 - **Fast mode** — The request field is `speed: "fast"`, matched as
   `modelParameters.speed in ["fast"]` (Anthropic's `service_tier` controls
-  capacity, not Fast mode). The pricing page's Fast mode section lists only
-  Fable 5.2, Mythos 5.2, Opus 5.5, and Opus 5 (in research preview) as
-  Fast-mode-capable; Fable 5.2 and Mythos 5.2 share one $16/$80 rate distinct
-  from the Opus family's. Opus 4.8 is not listed in that section and has no
-  Fast mode tier. Opus 4.7 rejects it and Opus 4.6 bills it at standard rates,
-  so neither gets a tier. Earlier Fable/Mythos generations (5.1, 5) have no
-  Fast mode. Fast-mode cache prices come from applying the cache multipliers
-  to the Fast-mode base input price.
+  capacity, not Fast mode). The pricing page's Fast mode section lists Fable
+  5.2, Mythos 5.2, Opus 5.6, Opus 5.5, and Opus 5 (in research preview) as
+  Fast-mode-capable, each at 2x its own Standard tier; Fable 5.2 and Mythos
+  5.2 share one $16/$80 rate distinct from the Opus family's. **Opus 5.6 Fast
+  mode is not available on the direct Claude API** — the Fast mode feature
+  page's availability table lists only Fable 5.2, Mythos 5.2, and Opus 5.5 on
+  the Messages API (Opus 5 in research preview); Opus 5.6 Fast mode is
+  confirmed only on "Claude Models on Google Cloud" (both Anthropic-managed
+  and Google-managed). Still price a Fast mode tier on the base
+  `claude-opus-5-6` entry: Langfuse matches by model ID regardless of
+  platform, and a `speed: "fast"` request against that ID can only exist if a
+  supporting platform actually processed it. Opus 5.6 also has no dedicated
+  Microsoft Foundry `-fast` model ID the way `claude-opus-5-5-fast` does;
+  don't add one without official evidence. Opus 4.8 is not listed in that
+  section and has no Fast mode tier. Opus 4.7 rejects it and Opus 4.6 bills
+  it at standard rates, so neither gets a tier. Earlier Fable/Mythos
+  generations (5.1, 5) have no Fast mode. Fast-mode cache prices come from
+  applying the cache multipliers to the Fast-mode base input price.
 - **Batch** — Not represented for any Anthropic model; it is a separate
   endpoint that ordinary ingestion does not identify.
 - **Claude Sonnet 5** — $2/$10 is the standard price; the previously announced
@@ -151,10 +161,24 @@ Model Availability" in `automated-audit.md` for the removal criteria.
   Sonnet 5, Mythos 5, Mythos 5.1, and Haiku 5.5 are reachable on Bedrock.
   `bedrock-runtime` (`InvokeModel`/`Converse`) serves the older
   region-prefixed, `-v1(:0)?`-suffixed form, and is the only endpoint that
-  serves Fable 5.2 and Mythos 5.2. Every current Claude `matchPattern` should
-  accept both forms (bare `anthropic.<id>` and optional
-  `(eu\.|us\.|apac\.|au\.|jp\.|global\.)?anthropic\.<id>(-v1(:0)?)?`) unless a
-  model is confirmed absent from one endpoint.
+  serves Fable 5.2, Mythos 5.2, Opus 5.6, and Sonnet 5.6 (absent from the
+  `bedrock-mantle` supported-models table entirely). Every current Claude
+  `matchPattern` should accept both forms (bare `anthropic.<id>` and optional
+  `(eu\.|us\.|apac\.|au\.|jp\.|in\.|ca\.|global\.)?anthropic\.<id>(-v1(:0)?)?`)
+  unless a model is confirmed absent from one endpoint. Use the full standard
+  CRIS prefix set rather than restricting to launch-day prefixes, because AWS
+  rolls out additional regional prefixes (`eu.`, `jp.`, `au.`, `apac.`, `in.`,
+  `ca.`) over time.
+- **Regional/CRIS 10% premium (not modeled as separate entries)** — The
+  pricing page's "Regional and multi-region endpoint pricing" note says Claude
+  4.5-and-later models carry a 10% premium on non-`global` Bedrock endpoints,
+  but Langfuse intentionally keeps default model names consistent without
+  adding `-bedrock-regional` or other regional-suffix entries. Fold all
+  Bedrock CRIS prefixes for a model into its single base entry at the
+  standard/global rate; regional surcharges are tracked separately
+  (LFE-17091). Leave the existing `claude-opus-5-bedrock-regional` and
+  `claude-opus-5-5-bedrock-regional` entries as-is for now, and do not copy
+  that pattern to other models.
 
 ### OpenAI
 
@@ -208,14 +232,20 @@ Model Availability" in `automated-audit.md` for the removal criteria.
   (both remain selectable). Cache writes are 1.25x input (30m default) and
   2.5x input (12h), consistent with the family's 1.25x/2.5x cache-write
   convention.
-- **Cyber models** — `gpt-6-cyber` and `gpt-5.6-cyber` have public model pages
-  and prices, so they are priced (Standard and Large Context only; neither page
-  lists Fast or Flex). Both price cache writes at 1.25x the tier's own input
-  rate (the 30m default), in both the Standard and Large Context tiers;
-  `gpt-6-cyber`'s own model page now publishes the Large Context cache-write
-  rate explicitly ($50/MTok 30m, $100/MTok 12h on a $40/MTok Large Context
-  input rate), confirming the same 1.25x relationship as Standard ($25/MTok on
-  $20/MTok input).
+- **Cyber models** — `gpt-6-cyber`, `gpt-5.6-cyber`, and `gpt-6.2-cyber` have
+  public model pages and prices, so they are priced (Standard and Large
+  Context only; neither page lists Fast or Flex). All three price cache
+  writes at 1.25x the tier's own input rate (the 30m default) and 2.5x for the
+  12h TTL, in both the Standard and Large Context tiers; `gpt-6-cyber`'s own
+  model page publishes the Large Context cache-write rate explicitly ($50/MTok
+  30m, $100/MTok 12h on a $40/MTok Large Context input rate), confirming the
+  same relationship as Standard ($25/MTok on $20/MTok input). `gpt-6.2-cyber`
+  requires gated "Daybreak Red" access-program approval and is priced at
+  double `gpt-6-cyber`'s input, cache-write, and output rates, with the same
+  cache-read rate: Standard $40/$2(cache read)/$200,
+  cache writes $50(30m)/$100(12h); Large Context $80/$4/$300, cache writes
+  $100(30m)/$200(12h). None of the three are in `openAIModels` (gated/
+  specialized access, not general playground availability).
 - **Out of scope** — The deprecated `gpt-5.5-cyber-preview` and
   `gpt-5.4-cyber`, GPT-Rosalind (`gpt-rosalind-research`,
   `gpt-rosalind-discovery`, `gpt-6-rosalind`), and the open-weight `gpt-oss-*`
@@ -324,6 +354,14 @@ Model Availability" in `automated-audit.md` for the removal criteria.
   `jev-1.16.0`) and the `jev-latest` / `jev-preview` aliases. `typeSafeModels`
   in `types.ts` is not an audit-editable array; report a new Jev version that
   should become selectable as unresolved.
+- **US-only endpoint premium (unrepresentable)** — TypeSafe's docs say
+  requests against the "US-only endpoint" cost 1.1x whichever model's rate,
+  for every Jev version. There is no separate model ID for that endpoint (the
+  same request ID is billed at either rate depending on which endpoint
+  handled it), so Langfuse cannot represent it without a second overlapping
+  `jev` entry — the same limitation already noted for Claude 3.5 Sonnet
+  Public Extended Access under AWS Bedrock above. Report it, do not add an
+  entry.
 - **`jev-1.16.0` introductory pricing** — TypeSafe's own docs list a temporary,
   lower introductory price for this version distinct from the uniform `jev`
   family rate already in the pricing file, confirmed ending December 31, 2026

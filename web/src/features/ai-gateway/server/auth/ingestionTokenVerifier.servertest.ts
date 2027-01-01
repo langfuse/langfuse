@@ -1,12 +1,13 @@
-import { createHash, generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync } from "node:crypto";
 
+import type { NextApiRequest } from "next";
 import { describe, expect, it, vi } from "vitest";
 
-import { signHmacSha256 } from "@/src/server/utils/hmac";
 import { createEs256JwtSigner, deriveEs256KeyId } from "@/src/server/utils/jwt";
 import { UnauthorizedError } from "@langfuse/shared";
 import type { PrismaClient } from "@langfuse/shared/src/db";
 
+import { signGatewayAuthorization } from "./__tests__/signGatewayRequest";
 import { verifyGatewayIngestionAuthorization } from "./ingestionTokenVerifier";
 
 const { privateKey, publicKey } = vi.hoisted(() => ({
@@ -39,6 +40,8 @@ vi.mock("@/src/env.mjs", () => ({
   },
 }));
 
+const INGESTION_PATH = "/api/public/otel/v1/traces";
+
 const signer = createEs256JwtSigner({
   privateKey,
   keyId: "current",
@@ -61,27 +64,53 @@ function token(organizationId = "org-1") {
 
 function gatewayAuthorization(
   ingestionToken: string,
-  overrides: { timestamp?: number; secret?: string } = {},
+  overrides: {
+    timestamp?: number;
+    secret?: string;
+    pathAndQuery?: string;
+  } = {},
 ) {
-  const timestamp = overrides.timestamp ?? Math.floor(Date.now() / 1000);
-  const tokenHash = createHash("sha256")
-    .update(ingestionToken, "utf8")
-    .digest("hex");
-  const signature = signHmacSha256(
-    ["gateway-web-v1", timestamp.toString(), tokenHash].join("\n"),
-    overrides.secret ?? "current-service-key",
-  );
-  return `HMAC timestamp=${timestamp},signature=${signature}`;
+  return signGatewayAuthorization({
+    secret: overrides.secret ?? "current-service-key",
+    credential: ingestionToken,
+    timestamp: overrides.timestamp ?? Math.floor(Date.now() / 1000),
+    pathAndQuery: overrides.pathAndQuery ?? INGESTION_PATH,
+  });
+}
+
+function ingestionRequest(input: {
+  authorization?: string;
+  gatewayAuthorization?: string | string[];
+  method?: string;
+  url?: string;
+}): Pick<NextApiRequest, "headers" | "method" | "url"> {
+  return {
+    method: input.method ?? "POST",
+    url: input.url ?? INGESTION_PATH,
+    headers: {
+      authorization: input.authorization,
+      "langfuse-gateway-authorization": input.gatewayAuthorization,
+    },
+  };
 }
 
 function signedRequest(
   organizationId = "org-1",
-  overrides: { timestamp?: number; secret?: string } = {},
+  overrides: {
+    timestamp?: number;
+    secret?: string;
+    pathAndQuery?: string;
+  } = {},
 ) {
   const ingestionToken = token(organizationId);
+  const authHeader = gatewayAuthorization(ingestionToken, overrides);
   return {
     authorization: `Bearer ${ingestionToken}`,
-    gatewayAuthorization: gatewayAuthorization(ingestionToken, overrides),
+    gatewayAuthorization: authHeader,
+    req: ingestionRequest({
+      authorization: `Bearer ${ingestionToken}`,
+      gatewayAuthorization: authHeader,
+    }),
   };
 }
 
@@ -153,8 +182,10 @@ describe("verifyGatewayIngestionAuthorization with derived key config", () => {
 
       await expect(
         verifyWithDerivedKeys(
-          `Bearer ${ingestionToken}`,
-          gatewayAuthorization(ingestionToken),
+          ingestionRequest({
+            authorization: `Bearer ${ingestionToken}`,
+            gatewayAuthorization: gatewayAuthorization(ingestionToken),
+          }),
           database(),
         ),
       ).resolves.toMatchObject({ scope: { projectId: "project-1" } });
@@ -202,8 +233,10 @@ describe("verifyGatewayIngestionAuthorization with derived key config", () => {
 
     await expect(
       verifyWithRotatedKeys(
-        `Bearer ${ingestionToken}`,
-        gatewayAuthorization(ingestionToken),
+        ingestionRequest({
+          authorization: `Bearer ${ingestionToken}`,
+          gatewayAuthorization: gatewayAuthorization(ingestionToken),
+        }),
         database(),
       ),
     ).resolves.toMatchObject({ scope: { projectId: "project-1" } });
@@ -229,8 +262,10 @@ describe("verifyGatewayIngestionAuthorization with derived key config", () => {
 
     await expect(
       verifyWithInvalidKey(
-        `Bearer ${token()}`,
-        undefined,
+        ingestionRequest({
+          authorization: `Bearer ${token()}`,
+          gatewayAuthorization: undefined,
+        }),
         {} as unknown as PrismaClient,
       ),
     ).resolves.toBeNull();
@@ -254,8 +289,10 @@ describe("verifyGatewayIngestionAuthorization without signing keys", () => {
 
     await expect(
       verifyWithoutKeys(
-        `Bearer ${token()}`,
-        undefined,
+        ingestionRequest({
+          authorization: `Bearer ${token()}`,
+          gatewayAuthorization: undefined,
+        }),
         {} as unknown as PrismaClient,
       ),
     ).resolves.toBeNull();
@@ -271,11 +308,7 @@ describe("verifyGatewayIngestionAuthorization", () => {
 
     const request = signedRequest("org-not-allowed");
     await expect(
-      verifyGatewayIngestionAuthorization(
-        request.authorization,
-        request.gatewayAuthorization,
-        db,
-      ),
+      verifyGatewayIngestionAuthorization(request.req, db),
     ).rejects.toThrow("AI Gateway is not enabled for this organization");
     expect(db.project.findFirst).not.toHaveBeenCalled();
   });
@@ -291,7 +324,10 @@ describe("verifyGatewayIngestionAuthorization", () => {
     const db = database();
 
     await expect(
-      verifyGatewayIngestionAuthorization(authorization, undefined, db),
+      verifyGatewayIngestionAuthorization(
+        ingestionRequest({ authorization, gatewayAuthorization: undefined }),
+        db,
+      ),
     ).resolves.toBeNull();
     expect(db.project.findFirst).not.toHaveBeenCalled();
   });
@@ -300,11 +336,11 @@ describe("verifyGatewayIngestionAuthorization", () => {
     const db = database();
 
     const request = signedRequest();
-    const result = await verifyGatewayIngestionAuthorization(
-      `  ${request.authorization.replace("Bearer", "Bearer   ")}  `,
-      request.gatewayAuthorization,
-      db,
-    );
+    const req = ingestionRequest({
+      authorization: `  ${request.authorization.replace("Bearer", "Bearer   ")}  `,
+      gatewayAuthorization: request.gatewayAuthorization,
+    });
+    const result = await verifyGatewayIngestionAuthorization(req, db);
     expect(result).toMatchObject({
       validKey: true,
       scope: {
@@ -338,11 +374,7 @@ describe("verifyGatewayIngestionAuthorization", () => {
     });
 
     const request = signedRequest();
-    const result = await verifyGatewayIngestionAuthorization(
-      request.authorization,
-      request.gatewayAuthorization,
-      db,
-    );
+    const result = await verifyGatewayIngestionAuthorization(request.req, db);
 
     expect(result).toMatchObject({
       validKey: true,
@@ -358,8 +390,7 @@ describe("verifyGatewayIngestionAuthorization", () => {
     const request = signedRequest();
     await expect(
       verifyGatewayIngestionAuthorization(
-        request.authorization,
-        request.gatewayAuthorization,
+        request.req,
         database({ project: null }),
       ),
     ).rejects.toBeInstanceOf(UnauthorizedError);
@@ -371,12 +402,18 @@ describe("verifyGatewayIngestionAuthorization", () => {
     });
 
     await expect(
-      verifyGatewayIngestionAuthorization(
-        request.authorization,
-        request.gatewayAuthorization,
-        database(),
-      ),
+      verifyGatewayIngestionAuthorization(request.req, database()),
     ).resolves.toMatchObject({ validKey: true });
+  });
+
+  it("rejects a signature minted for another endpoint", async () => {
+    const request = signedRequest("org-1", {
+      pathAndQuery: "/api/internal/ai-gateway/v1/resolve",
+    });
+
+    await expect(
+      verifyGatewayIngestionAuthorization(request.req, database()),
+    ).rejects.toBeInstanceOf(UnauthorizedError);
   });
 
   it.each([
@@ -387,8 +424,10 @@ describe("verifyGatewayIngestionAuthorization", () => {
 
     await expect(
       verifyGatewayIngestionAuthorization(
-        `Bearer ${ingestionToken}`,
-        authorization,
+        ingestionRequest({
+          authorization: `Bearer ${ingestionToken}`,
+          gatewayAuthorization: authorization,
+        }),
         database(),
       ),
     ).rejects.toBeInstanceOf(UnauthorizedError);
@@ -400,11 +439,7 @@ describe("verifyGatewayIngestionAuthorization", () => {
     });
 
     await expect(
-      verifyGatewayIngestionAuthorization(
-        request.authorization,
-        request.gatewayAuthorization,
-        database(),
-      ),
+      verifyGatewayIngestionAuthorization(request.req, database()),
     ).rejects.toBeInstanceOf(UnauthorizedError);
   });
 
@@ -413,8 +448,10 @@ describe("verifyGatewayIngestionAuthorization", () => {
 
     await expect(
       verifyGatewayIngestionAuthorization(
-        `Bearer ${token()}`,
-        signed.gatewayAuthorization,
+        ingestionRequest({
+          authorization: `Bearer ${token()}`,
+          gatewayAuthorization: signed.gatewayAuthorization,
+        }),
         database(),
       ),
     ).rejects.toBeInstanceOf(UnauthorizedError);
@@ -439,8 +476,10 @@ describe("verifyGatewayIngestionAuthorization", () => {
   ])("rejects %s", async (_label, ingestionToken) => {
     await expect(
       verifyGatewayIngestionAuthorization(
-        `Bearer ${ingestionToken}`,
-        gatewayAuthorization(ingestionToken),
+        ingestionRequest({
+          authorization: `Bearer ${ingestionToken}`,
+          gatewayAuthorization: gatewayAuthorization(ingestionToken),
+        }),
         database(),
       ),
     ).rejects.toBeInstanceOf(UnauthorizedError);

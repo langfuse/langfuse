@@ -7,7 +7,7 @@ import {
   validateQueryParams,
   handleDeleteApiKey,
 } from "@/src/ee/features/admin-api/server/projects/projectById/apiKeys/apiKeyById";
-import { hasEntitlementBasedOnPlan } from "@langfuse/shared";
+import { hasEntitlementBasedOnPlan, isBaseError } from "@langfuse/shared";
 import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import { writeProjectError } from "@/src/features/public-api/server/writeError";
 
@@ -86,6 +86,7 @@ export default async function handler(
         return;
     }
   } catch (e) {
+    if (isBaseError(e)) return writeProjectError(res, e);
     logger.error("Failed to process project API key request", e);
     res.status(500).json({ message: "Internal server error" });
   }

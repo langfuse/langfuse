@@ -4,6 +4,19 @@ import { type ReactNode } from "react";
 import { cn } from "@/src/utils/tailwind";
 import type { InAppAgentActivityState } from "@/src/features/in-app-agent/lib/inAppAgentActivity";
 
+const ACTIVITY_LABELS = {
+  approval: "Needs your approval",
+  running: "Working",
+  "failed-unread": "Failed",
+  "done-unread": "Finished",
+} as const satisfies Record<InAppAgentActivityState, string>;
+
+export function getConversationActivityLabel(
+  state: InAppAgentActivityState,
+): string {
+  return ACTIVITY_LABELS[state];
+}
+
 /**
  * Trailing state for one recent-conversation row. Exactly one can show, so the
  * caller's priority order is the design: needs you, then doing, then did.
@@ -13,9 +26,11 @@ export function ConversationActivityIndicator({
 }: {
   state: InAppAgentActivityState;
 }) {
+  const label = ACTIVITY_LABELS[state];
+
   if (state === "approval") {
     return (
-      <ConversationActivityIndicatorSlot label="Needs your approval">
+      <ConversationActivityIndicatorSlot label={label}>
         <CircleAlert size="sm" __rawClassName="text-primary-accent " />
       </ConversationActivityIndicatorSlot>
     );
@@ -23,16 +38,14 @@ export function ConversationActivityIndicator({
 
   if (state === "running") {
     return (
-      <ConversationActivityIndicatorSlot label="Working">
+      <ConversationActivityIndicatorSlot label={label}>
         <Loader2 size="sm" color="muted" __rawClassName="animate-spin" />
       </ConversationActivityIndicatorSlot>
     );
   }
 
   return (
-    <ConversationActivityIndicatorSlot
-      label={state === "failed-unread" ? "Failed" : "Finished"}
-    >
+    <ConversationActivityIndicatorSlot label={label}>
       <span
         className={cn(
           "size-1.5 rounded-full",

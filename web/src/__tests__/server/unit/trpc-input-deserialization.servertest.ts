@@ -9,7 +9,6 @@ vi.mock("@langfuse/shared/src/server", async () => ({
   traceException: vi.fn(),
 }));
 
-import type { Session } from "next-auth";
 import * as z from "zod";
 import { traceException } from "@langfuse/shared/src/server";
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
@@ -17,8 +16,9 @@ import { reportTRPCError } from "@/src/server/utils/trpc-utils";
 import {
   createInnerTRPCContext,
   createTRPCRouter,
-  protectedProcedureWithoutTracing,
+  authenticatedProcedure,
 } from "@/src/server/api/trpc";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 describe("tRPC input deserialization over HTTP", () => {
   beforeEach(() => {
@@ -27,7 +27,7 @@ describe("tRPC input deserialization over HTTP", () => {
 
   it("rejects a superjson payload that targets a reserved key with a 400", async () => {
     const router = createTRPCRouter({
-      echo: protectedProcedureWithoutTracing
+      echo: authenticatedProcedure
         .input(z.object({ value: z.unknown() }))
         .query(({ input }) => input),
     });
@@ -43,7 +43,7 @@ describe("tRPC input deserialization over HTTP", () => {
       router,
       createContext: () =>
         createInnerTRPCContext({
-          session: { user: { id: "user-1" } } as Session,
+          session: createSession(),
           headers: {},
         }),
       onError: reportTRPCError,

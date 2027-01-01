@@ -82,7 +82,7 @@ export function AnnotationQueuesOnboarding({
           }}
           secondaryAction={{
             label: "Learn More",
-            href: "https://langfuse.com/docs/scores/annotation",
+            href: "https://langfuse.com/docs/evaluation/evaluation-methods/annotation-queues",
           }}
           videoSrc="https://static.langfuse.com/prod-assets/onboarding/annotation-queue-overview-v2.mp4"
         />
