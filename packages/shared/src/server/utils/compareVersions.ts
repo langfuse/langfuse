@@ -20,7 +20,9 @@ export type ParsedVersion = {
 export const parseVersionString = (
   rawVersion: string,
 ): ParsedVersion | null => {
-  const match = rawVersion.trim().match(/^v?(\d+)\.(\d+)\.(\d+)(?:[.+-].+)?$/);
+  const match = rawVersion
+    .trim()
+    .match(/^v?(\d+)\.(\d+)\.(\d+)(?:([.+-]).+)?$/);
   if (!match) return null;
 
   const major = Number(match[1]);
@@ -35,7 +37,7 @@ export const parseVersionString = (
     minor,
     patch,
     tuple: [major, minor, patch],
-    isPreRelease: /[-+]/.test(rawVersion),
+    isPreRelease: match[4] === "-",
   };
 };
 
