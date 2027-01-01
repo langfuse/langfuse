@@ -105,8 +105,9 @@ function fillGapsInSingleUnitData<
       ? (date: Date) => addWeeks(date, 1)
       : addSingleUnit;
 
-  // Normalize the from date to interval boundary
+  // Normalize both ends of the requested range to interval boundaries
   const normalizedFrom = toStartOfInterval(fromDate);
+  const normalizedTo = toStartOfInterval(toDate);
 
   // Create a map of existing data points keyed by normalized timestamp
   const dataMap = new Map<number, T>();
@@ -123,14 +124,9 @@ function fillGapsInSingleUnitData<
     return filledData;
   }
 
-  // Find the last timestamp in the actual data
-  const lastDataTimestamp = Math.max(
-    ...data.map((d) => toStartOfInterval(d.timestamp).getTime()),
-  );
-
   let currentTime = normalizedFrom;
 
-  while (currentTime.getTime() <= lastDataTimestamp) {
+  while (currentTime.getTime() <= normalizedTo.getTime()) {
     const timestamp = currentTime.getTime();
     const existingData = dataMap.get(timestamp);
 
