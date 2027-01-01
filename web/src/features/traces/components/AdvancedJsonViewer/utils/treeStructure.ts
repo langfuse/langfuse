@@ -100,6 +100,12 @@ interface StackItem {
   isLastChild: boolean;
 }
 
+function childNodeId(parentId: string, key: string | number) {
+  // Expansion splits IDs on dots. Escape literal dots and the escape marker.
+  const segment = String(key).replaceAll("%", "%25").replaceAll(".", "%2E");
+  return joinPath([parentId, segment]);
+}
+
 /**
  * Build tree structure from JSON data (PASS 1: Structure only)
  *
@@ -159,19 +165,16 @@ function buildTreeStructureIterative(
     },
   ];
 
-  // Track nodes to populate children arrays
-  const nodesToPopulate = new Map<string, TreeNode>();
-  nodesToPopulate.set(rootId, rootNode);
-
   while (stack.length > 0) {
     const current = stack.pop()!;
     const { value, pathArray, depth } = current;
 
-    const currentId = joinPath(pathArray);
-    const currentNode = nodesToPopulate.get(currentId);
+    const currentNode = current.parentNode
+      ? current.parentNode.children[current.indexInParent]
+      : rootNode;
 
     // Skip if this is root (already created)
-    if (currentId === rootId) {
+    if (currentNode === rootNode) {
       // Process children
       if (rootExpandable) {
         const children = getChildren(data);
@@ -185,7 +188,7 @@ function buildTreeStructureIterative(
         for (let i = 0; i < children.length; i++) {
           const [childKey, childValue] = children[i]!;
           const childPathArray = [...pathArray, childKey];
-          const childId = joinPath(childPathArray);
+          const childId = childNodeId(rootId, childKey);
           const isChildLast = i === children.length - 1;
 
           // Create child node
@@ -214,7 +217,6 @@ function buildTreeStructureIterative(
 
           nodeMap.set(childId, childNode);
           rootNode.children[i] = childNode; // Insert at correct index
-          nodesToPopulate.set(childId, childNode);
         }
 
         // ITERATIVE LOOP 2: Push to stack in REVERSE order (length-1 → 0)
@@ -247,7 +249,7 @@ function buildTreeStructureIterative(
       for (let i = 0; i < children.length; i++) {
         const [childKey, childValue] = children[i]!;
         const childPathArray = [...pathArray, childKey];
-        const childId = joinPath(childPathArray);
+        const childId = childNodeId(currentNode.id, childKey);
         const isChildLast = i === children.length - 1;
 
         // Create child node
@@ -276,7 +278,6 @@ function buildTreeStructureIterative(
 
         nodeMap.set(childId, childNode);
         currentNode.children[i] = childNode; // Insert at correct index
-        nodesToPopulate.set(childId, childNode);
       }
 
       // ITERATIVE LOOP 2: Push to stack in REVERSE order (length-1 → 0)

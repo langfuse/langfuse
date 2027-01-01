@@ -539,6 +539,24 @@ describe("Tree Structure Building", () => {
   });
 
   describe("Node Map", () => {
+    it("keeps dotted keys separate from nested paths", () => {
+      const tree = buildTreeFromJSON(
+        {
+          http: { response: { status_code: 503 } },
+          "http.response": { status_code: 200 },
+          "http%2Eresponse": { status_code: 201 },
+        },
+        { rootKey: "output", initialExpansion: true },
+      );
+
+      const statuses = getAllVisibleNodes(tree.rootNode).filter(
+        (node) => node.key === "status_code",
+      );
+      expect(statuses.map((node) => tree.nodeMap.get(node.id)?.value)).toEqual([
+        503, 200, 201,
+      ]);
+    });
+
     it("should build nodeMap with all nodes", () => {
       const data = { a: 1, b: { c: 2 } };
       const tree = buildTreeFromJSON(data, {
