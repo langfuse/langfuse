@@ -1,10 +1,8 @@
 /* eslint-disable @repo/prefer-stories-over-client-tests */
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MarkdownView } from "@/src/components/ui/MarkdownView";
-import {
-  MarkdownViewContent,
-  prependBasePathToInternalHref,
-} from "./MarkdownViewContent";
+import { MarkdownViewContent } from "./MarkdownViewContent";
+import { prependBasePathToInternalHref } from "./safe-url";
 import { MarkdownJsonView } from "@/src/components/ui/MarkdownJsonView";
 import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
 import { CodeHighlightingProvider } from "@/src/context/CodeHighlightingContext/CodeHighlightingProvider";

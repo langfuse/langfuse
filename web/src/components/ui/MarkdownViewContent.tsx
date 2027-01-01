@@ -59,8 +59,6 @@ import { useMarkdownRenderCharacterLimit } from "@/src/hooks/useMarkdownRenderCh
 import { classifyMediaValue } from "@/src/components/ui/media/mediaUtils";
 import { MediaReferenceTag } from "@/src/components/ui/media/MediaReferenceTag";
 
-export { prependBasePathToInternalHref };
-
 type ReactMarkdownNode = ReactMarkdownExtraProps["node"];
 type ReactMarkdownNodeChildren = Exclude<
   ReactMarkdownNode,
