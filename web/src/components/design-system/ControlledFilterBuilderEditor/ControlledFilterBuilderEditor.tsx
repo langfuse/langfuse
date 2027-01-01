@@ -408,6 +408,7 @@ function FilterRow({
   );
 
   const changeColumn = ({ value: name }: Option) => {
+    if (column?.name === name) return;
     const selected = columns.find((column) => column.name === name);
     if (!selected) return;
     const operator = getOperators(selected.type)[0];

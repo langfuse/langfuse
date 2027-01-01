@@ -179,6 +179,37 @@ export const KeyboardOperatorSelection = meta.story({
   },
 });
 
+export const ReselectColumn = meta.story({
+  name: "(Test) Keep the filter when reselecting its column",
+  args: {
+    ...defaultArgs,
+    value: [
+      { column: "name", type: "string", operator: "contains", value: "chat" },
+    ],
+    onChange: fn(),
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const page = within(canvasElement.ownerDocument.body);
+    const column = canvas.getByRole("combobox", { name: "Column" });
+
+    await userEvent.click(column);
+    await userEvent.click(await page.findByRole("option", { name: "Name" }));
+    await expect(
+      canvas.getByRole("combobox", { name: "Operator" }),
+    ).toHaveTextContent("contains");
+    await expect(canvas.getByRole("textbox", { name: "Value" })).toHaveValue(
+      "chat",
+    );
+    await expect(args.onChange).not.toHaveBeenCalled();
+
+    await userEvent.click(column);
+    await userEvent.click(await page.findByRole("option", { name: "Tags" }));
+    await expect(column).toHaveTextContent("Tags");
+    await expect(args.onChange).toHaveBeenLastCalledWith([]);
+  },
+});
+
 export const ExternalFilters = meta.story({
   name: "(Test) Apply external filters after an edit",
   args: { ...defaultArgs, value: initialFilters, onChange: fn() },
