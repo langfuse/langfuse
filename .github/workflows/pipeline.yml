@@ -2359,8 +2359,11 @@ jobs:
     needs:
       - build-docker-image-release
       - publish-docker-image-release
-    # Job-level `!cancelled()` skips whole-run cancels; see notify-ci-failure.
-    if: ${{ !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    # always() is required, not just !cancelled(): when the build fails,
+    # publish is skipped, and a skipped need skip-propagates to this job
+    # unless the condition starts with always(). !cancelled() then keeps
+    # whole-run cancels quiet, as in notify-ci-failure.
+    if: ${{ always() && !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     permissions:
       contents: read
