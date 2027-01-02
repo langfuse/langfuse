@@ -14,30 +14,35 @@ audit date. Durable facts belong in `provider-sources-and-price-keys.md`.
 
 ## Latest useful snapshot
 
-Audit date: 2026-12-23. Trigger: scheduled run. Re-verified the full active
+Audit date: 2027-01-02. Trigger: scheduled run. Re-verified the full active
 Anthropic Claude lineup, OpenAI lineup, Google Gemini lineup, and TypeSafe Jev
-against official sources, two days after the 2026-12-21 exhaustive audit.
+against official sources.
 
-One new pricing entry added, no removals, no price changes:
+Two pricing entries updated, no removals, no `types.ts` changes. The
+2027-01-01 introductory-to-standard pricing step for the Gemini 3.x flash
+trio (announced and tracked since the prior audit) came due:
 
-- `gpt-6.2-cyber` — newly confirmed priced OpenAI model (gated "Daybreak Red"
-  access program, same specialized-access tier as `gpt-6-cyber` and
-  `gpt-5.6-cyber`). Standard $40/$2(cache read)/$200 per MTok, cache writes
-  $50(30m)/$100(12h); Large Context (>272K) $80/$4/$300, cache writes
-  $100(30m)/$200(12h) — double `gpt-6-cyber`'s input, cache-write, and output
-  rates, with the same cache-read rate. Added to
-  `default-model-prices.json` only; not added to `openAIModels` (gated/
-  specialized access, consistent with its `gpt-6-cyber`/`gpt-5.6-cyber`
-  siblings, which are also priced-but-not-selectable).
+- `gemini-3.6-flash` — input/output/cache-read doubled across Standard,
+  Priority, and Flex tiers ($0.75→$1.50 input, $3.75→$7.50 output,
+  $0.075→$0.15 cache read, and proportionally for Priority/Flex); grounding
+  unchanged at $14/1K queries. Confirmed on `aistudio.google.com/docs/pricing`
+  (redirected from `ai.google.dev/pricing`), which shows both the pre- and
+  post-2027-01-01 rates explicitly.
+- `gemini-3.8-flash` — same change, same source.
+- `gemini-3.7-flash` left unchanged: it auto-routes to `gemini-3.8-flash` and
+  has no pricing-page row of its own to confirm the same step against. See
+  "Auto-routed IDs" in `provider-sources-and-price-keys.md`; unresolved.
 
 Every other active price, tier, and lifecycle date across Anthropic, OpenAI,
-and Google Gemini re-confirmed unchanged from the 2026-12-21 snapshot
-(full table below). No new GA model, no newly triggered deprecation/shutdown,
-and no scheduled-change date came due.
+and Google Gemini re-confirmed unchanged from the 2026-12-23 snapshot
+(full table below). The `jev-1.16.0` introductory-pricing window (previously a
+known gap) has also passed, resolving that gap with no code change needed.
 
-| Provider  | Model                                | Change  | Comments                                                                      |
-| --------- | ------------------------------------- | ------- | ------------------------------------------------------------------------------ |
-| OpenAI    | gpt-6.2-cyber                         | added   | New gated model, priced at double `gpt-6-cyber`'s input, cache-write, and output rates, with the same cache-read rate. See above. Not selectable. |
+| Provider  | Model                                 | Change  | Comments                                                                      |
+| --------- | -------------------------------------- | ------- | ------------------------------------------------------------------------------ |
+| Google    | gemini-3.6-flash                      | updated | Introductory step passed 2027-01-01: $1.50/$7.50/$0.15 Standard (was $0.75/$3.75/$0.075); Priority/Flex doubled proportionally; grounding unchanged. |
+| Google    | gemini-3.8-flash                      | updated | Same step as gemini-3.6-flash; same source.                                   |
+| Google    | gemini-3.7-flash                      | none    | Unresolved: no pricing-page row of its own; auto-routes to gemini-3.8-flash; left at old introductory rate pending official evidence. |
 | Anthropic | claude-sonnet-5-6                     | none    | Confirmed unchanged: $2/$10 Standard, cache write $2.50(5m)/$4(1h), cache read $0.10 (0.05x). |
 | Anthropic | claude-opus-5-6                       | none    | Confirmed unchanged: $4/$20, cache write $5(5m)/$8(1h), cache read $0.20 (0.05x); Fast mode $8/$40 confirmed available only via Claude Models on Google Cloud (both Anthropic- and Google-managed), not the direct Messages API; no Foundry `-fast` ID. |
 | Anthropic | claude-opus-5-5                       | none    | Confirmed unchanged: $4/$20, cache read $0.20 (0.05x); Fast mode $8/$40, available directly on the Messages API. |
@@ -58,6 +63,7 @@ and no scheduled-change date came due.
 | Anthropic | claude-haiku-5-5                      | none    | Confirmed unchanged: <=100K $0.10/$0.50; >100K $0.50/$2.50 (5x tier).         |
 | Anthropic | claude-haiku-4-5-20251001             | none    | Confirmed unchanged: $1/$5, cache read $0.10. Still only a floor date, no dated retirement. |
 | OpenAI    | gpt-6.3-astra                         | none    | Confirmed unchanged: $8/$0.40(cache read)/$40 Standard; Large Context 2x/2x/1.5x; Fast mode 2x Standard at either context length; cache writes 1.25x(30m)/2.5x(12h) input; no Ultrafast or Flex tier. |
+| OpenAI    | gpt-6.2-cyber                         | none    | Confirmed unchanged: Standard $40/$2(cache read)/$200, cache writes $50(30m)/$100(12h); Large Context $80/$4/$300, cache writes $100(30m)/$200(12h). Gated access, not selectable. |
 | OpenAI    | gpt-6.2-astra                         | none    | Confirmed unchanged: $8/$0.40/$40 Standard; Large Context 2x/2x/1.5x; Ultrafast 3x promo through 2027-02-28 then 6x; no Flex tier. |
 | OpenAI    | gpt-6.2-sol                           | none    | Confirmed unchanged: $2/$0.10/$10.                                            |
 | OpenAI    | gpt-6-astra                           | none    | Confirmed unchanged: $10/$1(cache)/$50, Large Context 2x/2x/1.5x; Ultrafast/Fast/Flex tiers unchanged. |
@@ -87,11 +93,9 @@ and no scheduled-change date came due.
 | Google    | gemini-4-neon                         | none    | Confirmed unchanged: $3/$15/$0.15 Standard; Priority 1.8x; grounding $14/1K. Vertex cache-write pricing still future-dated (2027-01-12, not yet due). |
 | Google    | gemini-4-hydrogen                     | none    | Confirmed unchanged: $1.50/$7.50/$0.075 Standard; Priority 1.8x; grounding $14/1K. Vertex cache-write pricing still future-dated (2027-01-12). |
 | Google    | gemini-helium                         | none    | Confirmed unchanged: $1.50/$7.50/$0.075(cache read, 5%) Standard; Priority 1.8x; Flex 0.5x.  |
-| Google    | gemini-3.8-flash                      | none    | Confirmed unchanged: $0.75/$3.75 introductory through 2026-12-31, steps to $1.50/$7.50 on 2027-01-01 (not yet due). |
-| Google    | gemini-3.6-flash                      | none    | Confirmed unchanged: same introductory schedule as gemini-3.8-flash.          |
 | Google    | gemini-3.5-flash-lite                 | none    | Confirmed unchanged: $0.30/$2.50/$0.03(cache read).                           |
 | Google    | gemini-3.1-pro-preview                | none    | Confirmed unchanged: <=200K $2/$12/$0.20; >200K $4/$18/$0.40; Priority 1.8x.  |
 | Google    | gemini-3.1-flash-lite                 | none    | Confirmed unchanged: $0.25(text/image)/$0.50(audio) input, $1.50 output, cache read $0.025/$0.05; scheduled shutdown 2027-05-07 not yet due. |
 | Google    | gemini-3-flash-preview                | none    | Confirmed unchanged: $0.50(text/image)/$1.00(audio) input, $3 output, cache read $0.05/$0.10. |
 | Google    | gemini-2.5-flash-lite                 | none    | Confirmed unchanged: $0.10(text/image)/$0.30(audio) input, $0.40 output, cache read $0.01/$0.03, grounding $35/1K. |
-| TypeSafe  | jev                                   | none    | Confirmed unchanged family rate: $0.042/MTok input (4.2e-8/token), output free. `jev-1.16.0`'s unrepresentable temporary introductory price still ends 2026-12-31 UTC (see Known Gaps). |
+| TypeSafe  | jev                                   | none    | Confirmed unchanged family rate: $0.042/MTok input (4.2e-8/token), output free. `jev-1.16.0`'s introductory price window ended 2026-12-31 UTC; family rate now correct for it too (gap resolved). |
