@@ -127,6 +127,22 @@ const normalizeOpenAiFunctionCall: PartHandler = (value) => {
   );
 };
 
+// Custom tools take free-form string input, so it must be preserved verbatim
+// instead of going through toolCallPart's JSON-string parsing.
+const customToolCallPart = (fields: {
+  toolCallId: unknown;
+  toolName: unknown;
+  input: unknown;
+}): ToolCallPart | null => {
+  const part = toolCallPart({
+    toolCallId: fields.toolCallId,
+    toolName: fields.toolName,
+    input: undefined,
+    toolType: "custom",
+  });
+  return part ? { ...part, input: toJsonValue(fields.input ?? {}) } : null;
+};
+
 const normalizeOpenAiCustomToolCall: PartHandler = (value) => {
   // OpenAI custom tool call: { id, type: "custom", custom: { name, input } }.
   const custom = asRecord(value.custom);
@@ -134,11 +150,10 @@ const normalizeOpenAiCustomToolCall: PartHandler = (value) => {
     return unmatched;
   }
   return claimed(
-    toolCallPart({
+    customToolCallPart({
       toolCallId: value.id,
       toolName: custom.name,
       input: custom.input,
-      toolType: "custom",
     }),
   );
 };
@@ -271,11 +286,10 @@ const normalizeOpenAiToolResult: PartHandler = (value) => {
 // { type: "custom_tool_call", call_id, name, input }.
 const normalizeOpenAiResponsesCustomToolCall: PartHandler = (value) =>
   claimed(
-    toolCallPart({
+    customToolCallPart({
       toolCallId: value.call_id ?? value.id,
       toolName: value.name,
       input: value.input ?? value.arguments,
-      toolType: "custom",
     }),
   );
 
