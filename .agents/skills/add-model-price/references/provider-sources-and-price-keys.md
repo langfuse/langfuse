@@ -309,7 +309,14 @@ Model Availability" in `automated-audit.md` for the removal criteria.
   `gemini-3.6-flash` and `gemini-3.8-flash`, and neither ID has its own pricing
   row anymore. This meets no removal criterion and stays unresolved for a human
   decision, especially because `gemini-3.5-flash` is the first (default)
-  `vertexAIModels` entry.
+  `vertexAIModels` entry. `gemini-3.6-flash` and `gemini-3.8-flash` stepped from
+  introductory to standard pricing (input/output/cache-read doubled across
+  Standard, Priority, and Flex) on 2027-01-01, confirmed on
+  `aistudio.google.com/docs/pricing`; `gemini-3.7-flash`'s entry still prices
+  the old introductory rate because it has no pricing-page row of its own to
+  confirm the same step against, which may now undercharge if auto-routed
+  `gemini-3.7-flash` traffic is actually billed at `gemini-3.8-flash`'s new
+  rate. Needs official evidence before changing it.
 - **Gemini 2.5 access notice** — The pricing and deprecations pages limit 2.5
   model access to existing users. This is not a shutdown.
 - **`gemini-2.5-pro` / `gemini-2.5-flash` status** — Both are in the
@@ -362,16 +369,11 @@ Model Availability" in `automated-audit.md` for the removal criteria.
   `jev` entry — the same limitation already noted for Claude 3.5 Sonnet
   Public Extended Access under AWS Bedrock above. Report it, do not add an
   entry.
-- **`jev-1.16.0` introductory pricing** — TypeSafe's own docs list a temporary,
-  lower introductory price for this version distinct from the uniform `jev`
-  family rate already in the pricing file, confirmed ending December 31, 2026
-  (UTC), reverting to the standard $0.042/MTok family rate on January 1, 2027.
-  The schema has no date- or version-conditional pricing tier (see
-  `schema-and-tiers.md`) and the match-precedence rules do not support a
-  second overlapping `jev` entry, so the lower introductory price cannot be
-  represented without mispricing other `jev` versions; the single `jev` entry
-  stays at the family rate, which overcharges `jev-1.16.0` until the window
-  ends and needs no further action once it does. Report the gap until then.
+- **`jev-1.16.0` introductory pricing (resolved)** — TypeSafe's docs listed a
+  temporary, lower introductory price for this version, ending December 31,
+  2026 (UTC) and reverting to the standard $0.042/MTok family rate on January
+  1, 2027. That window has passed; the single `jev` entry at the family rate
+  is now correct for `jev-1.16.0` too, confirmed on `docs.typesafe.ai/models`.
 
 ## Known Gaps
 
@@ -402,7 +404,6 @@ need action.
 | Date       | Change                                                                                                                                                                                                                                                                           |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 2027-01-22 | `claude-opus-4-5-20251101` retires (announced 2026-11-23, replacement `claude-opus-5-5`). Remove it from `anthropicModels`.                                                                                                                                                      |
-| 2027-01-01 | `gemini-3.6-flash`, `gemini-3.7-flash`, and `gemini-3.8-flash` introductory pricing ($0.75/$3.75/$0.075) steps up to $1.50/$7.50/$0.15. Re-check their Priority and Flex rates too.                                                                                              |
 | 2027-01-14 | OpenAI "GPT-4 series" batch shuts down (`gpt-4o-2024-08-06`, `gpt-4o-2024-11-20`, `gpt-4o-mini-2024-07-18`, `gpt-4.1-2025-04-14`, `gpt-4.1-mini-2025-04-14`). Remove those snapshots and their aliases (`gpt-4o`, `gpt-4o-mini`, `gpt-4.1`, `gpt-4.1-mini`) from `openAIModels`. |
 | 2027-04-01 | OpenAI batch shuts down `gpt-5.3-codex`, `gpt-5.4-nano`, `gpt-5.4-nano-2026-03-17`, `gpt-5.1`, and `gpt-5.1-2025-11-13`. Remove them from `openAIModels`.                                                                                                                        |
 | 2027-03-01 | `gpt-6.2-astra` and `gpt-6.2-sol` Ultrafast promotional pricing (3x Standard) steps up to 6x Standard. Re-check and update their Ultrafast and Ultrafast · Large context tier prices.                                                                                            |
