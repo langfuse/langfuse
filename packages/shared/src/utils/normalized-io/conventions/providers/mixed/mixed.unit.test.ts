@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { normalizeSpanIO } from "../../../parser";
+import { toToolColumns } from "../../../../../server/normalized-io/projections/tool-call-columns";
 import { mixedNormalizedIOFixtures } from "./__tests__/fixtures";
 
 describe("mixed normalized I/O", () => {
@@ -47,12 +48,15 @@ describe("mixed normalized I/O", () => {
     }
   });
 
-  it.each(mixedNormalizedIOFixtures)("$name", ({ spanIO, expected }) => {
-    expect(normalizeSpanIO(spanIO)).toEqual({
-      ...expected,
-      span: spanIO,
-    });
-  });
+  it.each(mixedNormalizedIOFixtures)(
+    "$name",
+    ({ spanIO, expected }: (typeof mixedNormalizedIOFixtures)[number]) => {
+      expect(normalizeSpanIO(spanIO)).toEqual({
+        ...expected,
+        span: spanIO,
+      });
+    },
+  );
 
   it("prefers root messages over nested params messages", () => {
     const params = { messages: [{ role: "user", content: "Nested" }] };
@@ -84,6 +88,54 @@ describe("mixed normalized I/O", () => {
         source: "input",
         parts: [{ type: "data", value: input }],
       },
+    ]);
+  });
+
+  it("keeps JSON-encoded tool-call examples as text outside legacy tool messages", () => {
+    const call = {
+      type: "function",
+      id: "call_example",
+      function: { name: "get_weather", arguments: '{"city":"Berlin"}' },
+    };
+    const content = JSON.stringify([call]);
+    const ordinaryMessageSpans = [
+      {
+        input: [{ role: "user", content }],
+        output: undefined,
+      },
+      {
+        input: [{ role: "system", content }],
+        output: undefined,
+      },
+      {
+        input: undefined,
+        output: { role: "assistant", content },
+      },
+    ];
+
+    for (const { input, output } of ordinaryMessageSpans) {
+      const io = normalizeSpanIO({ input, output, metadata: undefined });
+
+      expect(io.messages[0]?.parts).toEqual([{ type: "text", text: content }]);
+      expect(toToolColumns(io).tool_call_names).toEqual([]);
+    }
+
+    const legacyToolBatch = normalizeSpanIO({
+      input: [{ role: "tool", content }],
+      output: undefined,
+      metadata: undefined,
+    });
+    expect(legacyToolBatch.messages[0]?.parts).toMatchObject([
+      { type: "tool-call" },
+    ]);
+
+    const nativeToolCall = normalizeSpanIO({
+      input: undefined,
+      output: { role: "assistant", content: "", tool_calls: [call] },
+      metadata: undefined,
+    });
+    expect(toToolColumns(nativeToolCall).tool_call_names).toEqual([
+      "get_weather",
     ]);
   });
 });
