@@ -21,40 +21,52 @@ function normalizeMessageContent(
   value: Record<string, unknown>,
   nestedContent: Record<string, unknown> | undefined,
   parserContext: ParserContext,
+  role: string,
 ): NormalizedMessagePart[] {
   const rawParts = (() => {
     if (Array.isArray(value.parts)) {
       return value.parts;
     }
+
     if (Array.isArray(value.content)) {
       return value.content;
     }
+
     if (Array.isArray(nestedContent?.parts)) {
       return nestedContent.parts;
     }
+
     return undefined;
   })();
-  if (rawParts) return normalizePartList(rawParts, parserContext);
+
+  if (rawParts) {
+    return normalizePartList(rawParts, parserContext);
+  }
 
   if (typeof value.content === "string" && value.content.length > 0) {
-    // Koog can serialize an assistant tool-call batch into a string under a
-    // tool-role message. Only treat it as parts when every item is a tool.
-    const parsedContent = parseArray(value.content);
-    if (parsedContent?.length) {
-      const parsedParts = parsedContent.map((part) =>
-        normalizePartValue(part, parserContext),
-      );
-      if (
-        parsedParts.every(
-          (parts) =>
-            parts.length > 0 &&
-            parts.every(
-              (part) =>
-                part.type === "tool-call" || part.type === "tool-result",
-            ),
-        )
-      ) {
-        return parsedParts.flat();
+
+    // Only parse legacy tool-call JSON for tool-role messages.
+    if (role === "tool") {
+      const parsedContent = parseArray(value.content);
+
+      if (parsedContent?.length) {
+        const parsedParts = parsedContent.map((part) =>
+          normalizePartValue(part, parserContext),
+        );
+
+        if (
+          parsedParts.every(
+            (parts) =>
+              parts.length > 0 &&
+              parts.every(
+                (part) =>
+                  part.type === "tool-call" ||
+                  part.type === "tool-result",
+              ),
+          )
+        ) {
+          return parsedParts.flat();
+        }
       }
     }
 
@@ -220,7 +232,7 @@ export function normalizeMessage(
     (nestedContent ? normalizeRole(nestedContent) : undefined) ??
     fallbackRole;
 
-  const parts = normalizeMessageContent(value, nestedContent, parserContext);
+  const parts = normalizeMessageContent(value, nestedContent, parserContext, role);
   applySiblingFields(value, parts, parserContext);
   role = coerceRole(role, value, parts);
 
